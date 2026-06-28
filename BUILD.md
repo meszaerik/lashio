@@ -26,11 +26,11 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: a backend elindul, es a `/health` endpoint `{"ok": true}` valaszt ad.
 
 ### 1.3 Frontend alap letrehozasa
-- [ ] Next.js app letrehozasa `frontend/` mappaban
-- [ ] TypeScript bekapcsolasa
-- [ ] PWA manifest alap letrehozasa
-- [ ] Alap layout es mobil viewport beallitasa
-- [ ] Ures dashboard oldal megjelenitese
+- [x] Next.js app letrehozasa `frontend/` mappaban
+- [x] TypeScript bekapcsolasa
+- [x] PWA manifest alap letrehozasa
+- [x] Alap layout es mobil viewport beallitasa
+- [x] Ures dashboard oldal megjelenitese
 
 **Ellenorzes**: a frontend elindul, telefon meretu nezetben megjelenik egy ures Dreamlashes ONE dashboard.
 

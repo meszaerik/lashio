@@ -20,6 +20,7 @@ node_modules/
 out/
 dist/
 coverage/
+*.tsbuildinfo
 
 # Local databases
 data/*.sqlite3

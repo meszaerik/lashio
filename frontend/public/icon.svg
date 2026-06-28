@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Dreamlashes ONE icon">
+  <rect width="512" height="512" rx="96" fill="#164D23"/>
+  <path d="M130 282C180 211 332 211 382 282C332 345 180 345 130 282Z" fill="#F7FAF6"/>
+  <path d="M162 279C207 245 305 245 350 279" fill="none" stroke="#D8C6A8" stroke-width="28" stroke-linecap="round"/>
+  <path d="M177 238L160 202M221 225L216 184M256 222V176M291 225L296 184M335 238L352 202" stroke="#F7FAF6" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="256" cy="282" r="34" fill="#164D23"/>
+</svg>
