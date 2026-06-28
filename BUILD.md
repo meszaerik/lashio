@@ -17,11 +17,11 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: a projekt mappastrukturaja tiszta, a dokumentumok megvannak, es a secret/adat fajlok nem kerulnek gitbe.
 
 ### 1.2 Backend alap letrehozasa
-- [ ] Python virtualis kornyezet letrehozasa
-- [ ] `backend/requirements.txt` letrehozasa az ellenorzott fuggosegekkel
-- [ ] FastAPI app alap letrehozasa `backend/app/main.py` fajlban
-- [ ] `GET /health` endpoint letrehozasa
-- [ ] Alap konfiguracio `backend/app/config.py` fajlban
+- [x] Python virtualis kornyezet letrehozasa
+- [x] `backend/requirements.txt` letrehozasa az ellenorzott fuggosegekkel
+- [x] FastAPI app alap letrehozasa `backend/app/main.py` fajlban
+- [x] `GET /health` endpoint letrehozasa
+- [x] Alap konfiguracio `backend/app/config.py` fajlban
 
 **Ellenorzes**: a backend elindul, es a `/health` endpoint `{"ok": true}` valaszt ad.
 
