@@ -1,0 +1,308 @@
+# Dreamlashes ONE - Epitesi Utmutato
+
+## Hogyan Hasznald Ezt A Dokumentumot
+Ez a fajl lepesrol lepesre leirja, hogyan epul fel a Dreamlashes ONE. Minden lepes egy onallo feladat: elvegezzuk, teszteljuk, es csak utana lepunk tovabb.
+
+A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodokepesnek: PDF-ek, styling abrak, tudasbazis, jovahagyas, lashmap logika. Az elofizeteses SaaS resz csak akkor jon, ha ez a mag mar megbizhato.
+
+## 1. Fazis: Projekt Alapok
+
+### 1.1 Projekt struktura es Git alapok
+- [x] Git inicializalas a `Dreamlashes_ONE` mappaban
+- [x] `backend/`, `frontend/`, `data/`, `knowledge/`, `docs/` mappak letrehozasa
+- [x] `AGENTS.md` letrehozasa projektleirassal es fejlesztesi szabalyokkal
+- [x] `.env.example` letrehozasa API kulcsok es beallitasok sablonjaval
+- [x] `.gitignore` letrehozasa, amely kizarja a `.env`, adatbazis, feltoltott fotok es renderelt PDF-kepek fajljait
+
+**Ellenorzes**: a projekt mappastrukturaja tiszta, a dokumentumok megvannak, es a secret/adat fajlok nem kerulnek gitbe.
+
+### 1.2 Backend alap letrehozasa
+- [ ] Python virtualis kornyezet letrehozasa
+- [ ] `backend/requirements.txt` letrehozasa az ellenorzott fuggosegekkel
+- [ ] FastAPI app alap letrehozasa `backend/app/main.py` fajlban
+- [ ] `GET /health` endpoint letrehozasa
+- [ ] Alap konfiguracio `backend/app/config.py` fajlban
+
+**Ellenorzes**: a backend elindul, es a `/health` endpoint `{"ok": true}` valaszt ad.
+
+### 1.3 Frontend alap letrehozasa
+- [ ] Next.js app letrehozasa `frontend/` mappaban
+- [ ] TypeScript bekapcsolasa
+- [ ] PWA manifest alap letrehozasa
+- [ ] Alap layout es mobil viewport beallitasa
+- [ ] Ures dashboard oldal megjelenitese
+
+**Ellenorzes**: a frontend elindul, telefon meretu nezetben megjelenik egy ures Dreamlashes ONE dashboard.
+
+### 1.4 Lokalis adatbazis es alap modellek
+- [ ] SQLite adatbazis helyenek kijelolese: `data/dreamlashes.sqlite3`
+- [ ] Alap tabla/modellek: user, workspace, client, photo, analysis, lashmap, knowledge item
+- [ ] Egyszeru adatbazis inicializalo script
+- [ ] Tesztadat letrehozasa egy demo felhasznaloval es egy demo vendeggel
+
+**Ellenorzes**: az adatbazis letrejon, a demo adatok bekerulnek, es egyszeru lekerdezessel olvashatok.
+
+## 2. Fazis: Szakmai Tudasbazis Mag
+
+### 2.1 Oktatasi PDF-ek rendezese
+- [ ] `knowledge/sources/` mappa letrehozasa
+- [ ] A harom oktatasi PDF athelyezese vagy hivatkozasa ebbe a mappaba
+- [ ] `SourceDocument` rekordok letrehozasa a PDF-ekhez
+- [ ] Oldalszam es fajlmeret rogzites
+
+**Ellenorzes**: a rendszer latja mindharom PDF-et, es ki tudja listazni nev, oldalszam es statusz alapjan.
+
+### 2.2 PDF oldalak renderelese kepekre
+- [ ] PyMuPDF alapu renderelo script letrehozasa
+- [ ] Minden PDF oldal PNG kepkent mentese `data/rendered-pages/` ala
+- [ ] Renderelt oldal rekordok mentese adatbazisba
+- [ ] Hiba kezeles serult vagy nem olvashato oldalnal
+
+**Ellenorzes**: legalabb 5 oldal PDF-enkent kepkent megnyithato, eles es olvashato.
+
+### 2.3 PDF szoveg es oldaladat kinyerese
+- [ ] pdfplumber alapu szovegkinyeres letrehozasa
+- [ ] Oldalankenti szoveg mentese
+- [ ] Egyszeru tisztitas: felesleges sortoresek, tul nagy betukozok, ures oldalak jelolese
+- [ ] Forras PDF es oldalszam megtartasa minden elemnel
+
+**Ellenorzes**: a rendszer ki tudja listazni egy PDF adott oldalanak szoveget es a hozza tartozo renderelt kepet.
+
+### 2.4 Tudaselem adatmodell es admin lista
+- [ ] `ExtractedKnowledgeItem` modell letrehozasa
+- [ ] Statuszok: ellenorzesre var, jovahagyva, javitando, elutasitva
+- [ ] Tipusok: styling szabaly, szemforma szabaly, lashmap minta, iv ajanlas, figyelmeztetes
+- [ ] Backend API a tudaselemek listazasara es szuresere
+- [ ] Frontend admin lista a tudaselemekhez
+
+**Ellenorzes**: az admin feluleten latszanak a kinyert elemek, szurhetoek statusz es tipus alapjan.
+
+### 2.5 Emberi jovahagyasi workflow
+- [ ] Tudaselem reszletezo nezet
+- [ ] Forras PDF oldal kepenek megjelenitese
+- [ ] Kinyert szabaly szerkesztheto szovegmezokkel
+- [ ] Jovahagyas, javitando, elutasitas muveletek
+- [ ] Jovahagyott elemek kulon listaja
+
+**Ellenorzes**: egy kinyert szabaly jovahagyhato, es utana csak jovahagyott statuszban hasznalhato a dontesi logikaban.
+
+## 3. Fazis: Lashmap Es Styling Mag
+
+### 3.1 Styling es szemforma sablonok
+- [ ] Styling tipusok rogzítese: Doll, Cat Eye, Squirrel, Wet, Lami, Anime, Fox, Eyeliner
+- [ ] Szemforma tipusok rogzítese a SCOPE.md alapjan
+- [ ] Sablon rekordok letrehozasa styling es szemforma szerint
+- [ ] Sablontar API es frontend lista
+
+**Ellenorzes**: a sablontarban lehet styling es szemforma szerint szurni.
+
+### 3.2 Lashmap adatmodell
+- [ ] `Lashmap` es `LashmapZone` modellek letrehozasa
+- [ ] Zona, hossz, iv es jegyzet mezok rogzítese
+- [ ] Egy alap lashmap pelda letrehozasa
+- [ ] Lashmap mentese vendeghez
+
+**Ellenorzes**: egy vendeghez mentheto egy tobb zonas lashmap, es ujranyitaskor ugyanazok az adatok jelennek meg.
+
+### 3.3 Lashmap kirajzolas
+- [ ] SVG vagy canvas alapu lashmap rajzkomponens
+- [ ] Zonavonalak es hosszak megjelenitese
+- [ ] Ivek megjelenitese zonankent
+- [ ] Stabil meret mobil nezetben
+
+**Ellenorzes**: ugyanaz a lashmap adat mindig ugyanazt a rajzot adja, es mobilon nem csuszik szet.
+
+### 3.4 Lashmap szerkesztes
+- [ ] Zona hatar modositasa
+- [ ] Hossz modositasa
+- [ ] Iv modositasa
+- [ ] Jegyzet szerkesztese
+- [ ] Mentes vendeghez es mentes sablonkent
+
+**Ellenorzes**: egy generalt vagy sablonbol inditott lashmap kezzel modositva mentheto es kesobb visszatoltheto.
+
+## 4. Fazis: AI Feldolgozas
+
+### 4.1 OpenAI backend integracio
+- [ ] OpenAI API kulcs csak backend oldalon
+- [ ] AI kliens letrehozasa `backend/app/ai.py` fajlban
+- [ ] Strukturalt Pydantic valaszmodellek az AI kimenetekhez
+- [ ] AI hiba es timeout kezeles
+
+**Ellenorzes**: egy egyszeru teszt prompt strukturalt JSON/Pydantic valaszt ad, es hiba eseten ertheto backend hiba keletkezik.
+
+### 4.2 PDF es abra AI elemzes
+- [ ] Egy PDF oldal szovegenek es kepenek elkuldese AI elemzesre
+- [ ] Styling szabalyok kinyerese strukturalt formatumban
+- [ ] Lashmap minta vagy abra felismeresenek jelolese
+- [ ] Forras PDF es oldalszam kotelezo mentese
+- [ ] AI kimenet mindig ellenorzesre var statuszba kerul
+
+**Ellenorzes**: egy styling oldalbol letrejon legalabb egy ellenorzesre varo tudaselem, forrasoldallal egyutt.
+
+### 4.3 Fotoelemzes prototipus
+- [ ] Teljes arc foto feltoltese
+- [ ] Szemkozeli foto feltoltese
+- [ ] AI altal visszaadott szemjellemzok strukturalt modellje
+- [ ] Bizonyossagi szint es figyelmeztetesek
+- [ ] Rossz foto eseten uj kep kerese
+
+**Ellenorzes**: egy tesztfotohoz letrejon egy elemzesi rekord szemforma, szemallas es figyelmeztetes mezokkel.
+
+### 4.4 Styling ajanlas jovahagyott tudasbol
+- [ ] Felismert szemjellemzok osszevetese jovahagyott szabalyokkal
+- [ ] Tobb styling ajanlas letrehozasa
+- [ ] Szakmai indoklas es vendegbarat magyarazat
+- [ ] Alacsony bizonyossag jelzese
+
+**Ellenorzes**: az app csak jovahagyott tudasbol ajanl stylingot, es latszik, melyik szabalyra tamaszkodott.
+
+### 4.5 Lashmap generalas AI ajanlasbol
+- [ ] Kivalasztott styling alapjan lashmap adat generalasa
+- [ ] Zonalista, hosszak es ivek visszaadasa
+- [ ] Figyelmeztetesek es jegyzetek mentese
+- [ ] Generalt lashmap megnyitasa szerkesztoben
+
+**Ellenorzes**: egy styling ajanlasbol szerkesztheto lashmap lesz, amely nem kepkent, hanem strukturalt adatknt tarolodik.
+
+## 5. Fazis: Mobil Webapp Felulet
+
+### 5.1 Dreamlashes design rendszer
+- [ ] Vilagos es sotet tema beallitasa
+- [ ] Dreamlashes zold paletta alkalmazasa
+- [ ] Tipografia es spacing beallitasa
+- [ ] Lucide ikonok hasznalata
+- [ ] Also mobil navigacio
+
+**Ellenorzes**: a felulet megfelel a DESIGN.md markaszineinek, es a tema kapcsolhato.
+
+### 5.2 Fooldal / Dashboard
+- [ ] Modul gombok: Elemzes, Tar, Vendegek, Fiok
+- [ ] Legutobbi vendegek
+- [ ] Legutobbi lashmapek
+- [ ] Erofizetesi statusz helye
+
+**Ellenorzes**: telefon meretu nezetben a dashboard attekintheto es nem zsufolt.
+
+### 5.3 AI Styling Elemzes kepernyo
+- [ ] Teljes arc foto feltolto
+- [ ] Szemkozeli foto feltolto
+- [ ] Foto minoseg es statusz jelzes
+- [ ] Elemzes inditasa
+- [ ] Eredmenyek megjelenitese
+
+**Ellenorzes**: a felhasznalo vegig tud menni a foto feltoltes -> elemzes -> eredmeny folyamaton.
+
+### 5.4 Styling ajanlasok es osszehasonlito
+- [ ] Styling ajanlas kartyak
+- [ ] Szakmai indoklas
+- [ ] Vendegbarat magyarazat
+- [ ] Osszehasonlito nezet 2-4 stylinghoz
+- [ ] Lashmap generalas gomb
+
+**Ellenorzes**: tobb styling egymas mellett ertelmezheto, es egy valasztott stylingbol lashmap indithato.
+
+### 5.5 Vendegprofilok
+- [ ] Vendeg lista
+- [ ] Vendeg adatlap
+- [ ] Fotok listaja
+- [ ] AI elemzesek listaja
+- [ ] Lashmapek listaja
+- [ ] Jegyzetek
+
+**Ellenorzes**: egy vendeghez tobb lashmap es tobb foto mentheto.
+
+### 5.6 Styling & Lashmap Tar
+- [ ] Styling szerinti szurok
+- [ ] Szemforma szerinti szurok
+- [ ] Sajat sablonok ful
+- [ ] Sablon megnyitasa szerkesztoben
+
+**Ellenorzes**: a sablontarbol valasztott lashmap szerkesztheto es mentheto.
+
+## 6. Fazis: Lokalis Validalas
+
+### 6.1 PDF-ek mely szakmai feldolgozasa
+- [ ] Mindharom oktatasi PDF teljes feldolgozasa
+- [ ] Styling reszek kulon jelolese
+- [ ] Abra- es lashmap oldalak kulon ellenorzese
+- [ ] Kinyert szabalyok kezi atnezese
+
+**Ellenorzes**: minden fontos styling oldalhoz tartozik ellenorzott vagy javitando tudasbazis elem.
+
+### 6.2 Szakmai tesztesetek
+- [ ] Kerek szem teszteset
+- [ ] Kozel ulo szem teszteset
+- [ ] Tavol ulo szem teszteset
+- [ ] Lefele ivelo szem teszteset
+- [ ] Melyen ulo szem teszteset
+- [ ] Megereszkedett szemhej teszteset
+- [ ] Aszimmetrikus szem teszteset
+
+**Ellenorzes**: minden tesztesethez szakmailag elfogadhato styling ajanlas es lashmap keszul.
+
+### 6.3 Biztonsagi es adatkezelesi ellenorzes
+- [ ] API kulcs nincs frontendben
+- [ ] Feltoltott fotok nem kerulnek gitbe
+- [ ] `.env` nincs gitben
+- [ ] Vendegadatok exportalhatoak vagy torolhetoek kesobbi GDPR igenyekhez
+
+**Ellenorzes**: nincs secret vagy erzekeny foto a verziozott fajlok kozott.
+
+## 7. Fazis: Eles SaaS Elokeszites
+
+### 7.1 PostgreSQL adapter
+- [ ] SQLite mellett PostgreSQL kapcsolat
+- [ ] Migracios script vagy schema fajl
+- [ ] Tesztadatok Postgres alatt
+- [ ] Backend indulas `DATABASE_URL` alapjan
+
+**Ellenorzes**: ugyanazok a fo muveletek mukodnek SQLite es PostgreSQL alatt.
+
+### 7.2 Hetzner deployment terv
+- [ ] `docs/deployment.md` reszletes Hetzner terv
+- [ ] Caddy reverse proxy konfiguracio
+- [ ] Cloudflare DNS/SSL/WAF iranyelvek
+- [ ] Backup terv: adatbazis es fajlok
+- [ ] Snapshot terv
+
+**Ellenorzes**: egy fejleszto a deployment dokumentum alapjan fel tudja allitani az eles kornyezetet.
+
+### 7.3 Fiokok, jogosultsagok es elofizetes
+- [ ] Egyeni szakember fiok
+- [ ] Szalon/studio fiok
+- [ ] Szalonon beluli szakember szerepek
+- [ ] Elofizetesi statusz adatmodell
+- [ ] Fizetesi szolgaltato kivalasztasa kesobbi lepesben
+
+**Ellenorzes**: a rendszer meg tudja kulonboztetni az egyeni es szalon fiokot, es tud elofizetesi statuszt tarolni.
+
+## 8. Fazis: Vegso Csiszolas
+
+### 8.1 Tesztek es regresszio
+- [ ] Backend unit tesztek
+- [ ] API tesztek
+- [ ] Lashmap adatmodell tesztek
+- [ ] PDF feldolgozasi tesztek
+- [ ] Alap frontend manualis teszt mobil nezetben
+
+**Ellenorzes**: a fo tesztek lefutnak, es a kritikus folyamatok nem tornek el.
+
+### 8.2 UI finomitas
+- [ ] DESIGN.md szerinti szinek ellenorzese
+- [ ] Vilagos/sotet mod ellenorzese
+- [ ] Mobil nezet ellenorzese
+- [ ] Szovegek nem lognak ki gombokbol vagy kartyakbol
+- [ ] Lashmap szerkeszto stabil meretu
+
+**Ellenorzes**: a felulet mobilon es desktop keskeny nezetben is professzionalis.
+
+### 8.3 Vegso MVP ellenorzes
+- [ ] PDF feldolgozas mukodik
+- [ ] Tudaselem jovahagyas mukodik
+- [ ] Styling ajanlas jovahagyott tudason alapul
+- [ ] Lashmap generalas es szerkesztes mukodik
+- [ ] Vendeghez mentes mukodik
+- [ ] Alap dashboard es modulok mukodnek
+
+**Ellenorzes**: a Dreamlashes ONE elso prototipusa vegigmutathato egy valodi szakmai demon.

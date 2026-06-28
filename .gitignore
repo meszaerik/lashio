@@ -1,0 +1,51 @@
+# OS files
+.DS_Store
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+coverage/
+
+# Local databases
+data/*.sqlite3
+data/*.db
+data/*.db-*
+
+# User uploads and generated files
+data/uploads/*
+!data/uploads/.gitkeep
+data/rendered-pages/*
+!data/rendered-pages/.gitkeep
+data/exports/*
+!data/exports/.gitkeep
+
+# Knowledge pipeline artifacts
+knowledge/sources/*
+!knowledge/sources/.gitkeep
+knowledge/extracted/*
+!knowledge/extracted/.gitkeep
+knowledge/approved/*
+!knowledge/approved/.gitkeep
+
+# Original training materials and large PDF files stay local.
+*.pdf
+Oktata*/
+
+# Logs
+*.log
+logs/
