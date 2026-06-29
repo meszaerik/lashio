@@ -100,6 +100,20 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS source_documents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        filename TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        file_path TEXT NOT NULL UNIQUE,
+        version TEXT NOT NULL DEFAULT 'local',
+        page_count INTEGER NOT NULL,
+        file_size_bytes INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'registered',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS knowledge_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         workspace_id INTEGER,
@@ -124,6 +138,7 @@ BASE_TABLES: tuple[str, ...] = (
     "photos",
     "analyses",
     "lashmaps",
+    "source_documents",
     "knowledge_items",
 )
 

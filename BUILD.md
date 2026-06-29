@@ -45,10 +45,10 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 ## 2. Fazis: Szakmai Tudasbazis Mag
 
 ### 2.1 Oktatasi PDF-ek rendezese
-- [ ] `knowledge/sources/` mappa letrehozasa
-- [ ] A harom oktatasi PDF athelyezese vagy hivatkozasa ebbe a mappaba
-- [ ] `SourceDocument` rekordok letrehozasa a PDF-ekhez
-- [ ] Oldalszam es fajlmeret rogzites
+- [x] `knowledge/sources/` mappa letrehozasa
+- [x] A harom oktatasi PDF athelyezese vagy hivatkozasa ebbe a mappaba
+- [x] `SourceDocument` rekordok letrehozasa a PDF-ekhez
+- [x] Oldalszam es fajlmeret rogzites
 
 **Ellenorzes**: a rendszer latja mindharom PDF-et, es ki tudja listazni nev, oldalszam es statusz alapjan.
 

@@ -51,6 +51,12 @@ class KnowledgeItemType(StrEnum):
     WARNING = "warning"
 
 
+class SourceDocumentStatus(StrEnum):
+    REGISTERED = "registered"
+    FAILED = "failed"
+    MISSING = "missing"
+
+
 class User(BaseModel):
     id: int
     name: str
@@ -117,3 +123,19 @@ class KnowledgeItem(BaseModel):
     source_document: str | None = None
     source_page: int | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class SourceDocumentMetadata(BaseModel):
+    page_count: int = Field(ge=0)
+    file_size_bytes: int = Field(ge=0)
+
+
+class SourceDocument(BaseModel):
+    id: int
+    filename: str
+    display_name: str
+    file_path: str
+    version: str = "local"
+    page_count: int = Field(ge=0)
+    file_size_bytes: int = Field(ge=0)
+    status: SourceDocumentStatus = SourceDocumentStatus.REGISTERED
