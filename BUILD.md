@@ -35,10 +35,10 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: a frontend elindul, telefon meretu nezetben megjelenik egy ures Dreamlashes ONE dashboard.
 
 ### 1.4 Lokalis adatbazis es alap modellek
-- [ ] SQLite adatbazis helyenek kijelolese: `data/dreamlashes.sqlite3`
-- [ ] Alap tabla/modellek: user, workspace, client, photo, analysis, lashmap, knowledge item
-- [ ] Egyszeru adatbazis inicializalo script
-- [ ] Tesztadat letrehozasa egy demo felhasznaloval es egy demo vendeggel
+- [x] SQLite adatbazis helyenek kijelolese: `data/dreamlashes.sqlite3`
+- [x] Alap tabla/modellek: user, workspace, client, photo, analysis, lashmap, knowledge item
+- [x] Egyszeru adatbazis inicializalo script
+- [x] Tesztadat letrehozasa egy demo felhasznaloval es egy demo vendeggel
 
 **Ellenorzes**: az adatbazis letrejon, a demo adatok bekerulnek, es egyszeru lekerdezessel olvashatok.
 
