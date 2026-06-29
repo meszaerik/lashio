@@ -1,17 +1,25 @@
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
 from app.database import BASE_TABLES, connect, initialize_database, table_counts
 from app.knowledge import (
     RenderedPageImage,
+    create_extracted_knowledge_item,
     extract_registered_source_page_texts,
-    list_rendered_pages,
+    list_extracted_knowledge_items,
     list_extracted_pages,
+    list_rendered_pages,
     list_source_documents,
     register_source_documents,
     render_registered_source_documents,
 )
+from app.main import create_app
 from app.models import (
     ExtractedPageStatus,
+    KnowledgeItemStatus,
+    KnowledgeItemType,
     RenderedPageStatus,
     SourceDocumentMetadata,
     SourceDocumentStatus,
@@ -423,6 +431,171 @@ def test_extract_registered_source_page_texts_marks_failed_pages(tmp_path: Path)
     assert extracted_pages[1].raw_text == ""
     assert extracted_pages[1].cleaned_text == ""
     assert extracted_pages[1].error_message == "page 2 text could not be extracted"
+
+
+def test_create_extracted_knowledge_item_preserves_source_page_links(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: "Cat eye rovid belso ivvel.",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        item = create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            title="Cat eye alap szabaly",
+            body="A cat eye kulso iranyba nyujtja a tekintetet.",
+            source_quote="Cat eye rovid belso ivvel.",
+            metadata={"confidence": "manual-test"},
+        )
+        listed = list_extracted_knowledge_items(connection)
+    finally:
+        connection.close()
+
+    assert len(listed) == 1
+    assert item.extracted_page_id is not None
+    assert item.rendered_page_id is not None
+    assert item.source_document_name == "Alap oktatas"
+    assert item.source_page == 1
+    assert item.rendered_page_image_path is not None
+    assert item.rendered_page_image_path.endswith("page-0001.png")
+    assert listed[0].metadata == {"confidence": "manual-test"}
+
+
+def test_list_extracted_knowledge_items_filters_by_status_and_type(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Styling szabaly",
+            body="Styling tartalom.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.CURL_RECOMMENDATION,
+            status=KnowledgeItemStatus.NEEDS_REVISION,
+            title="Iv ajanlas",
+            body="Iv tartalom.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Figyelmeztetes",
+            body="Figyelmezteto tartalom.",
+        )
+
+        pending_items = list_extracted_knowledge_items(
+            connection,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+        )
+        warning_items = list_extracted_knowledge_items(
+            connection,
+            item_type=KnowledgeItemType.WARNING,
+        )
+        approved_warnings = list_extracted_knowledge_items(
+            connection,
+            status=KnowledgeItemStatus.APPROVED,
+            item_type=KnowledgeItemType.WARNING,
+            source_document_id=document.id,
+        )
+    finally:
+        connection.close()
+
+    assert [item.title for item in pending_items] == ["Styling szabaly"]
+    assert [item.status for item in warning_items] == [KnowledgeItemStatus.APPROVED]
+    assert [item.item_type for item in approved_warnings] == [KnowledgeItemType.WARNING]
+    assert approved_warnings[0].source_page == 2
+
+
+def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.EYE_SHAPE_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Szemforma szabaly",
+            body="Szemforma tartalom.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Jovahagyott figyelmeztetes",
+            body="Figyelmezteto tartalom.",
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            "/knowledge/extracted-items",
+            params={
+                "status": KnowledgeItemStatus.APPROVED.value,
+                "item_type": KnowledgeItemType.WARNING.value,
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": 2,
+            "source_document_id": document.id,
+            "extracted_page_id": 2,
+            "rendered_page_id": 2,
+            "source_page": 2,
+            "item_type": "warning",
+            "status": "approved",
+            "title": "Jovahagyott figyelmeztetes",
+            "body": "Figyelmezteto tartalom.",
+            "source_quote": None,
+            "source_document_name": "Alap oktatas",
+            "rendered_page_image_path": (
+                "data/rendered-pages/source-1-alap-oktatas/page-0002.png"
+            ),
+            "metadata": {},
+        }
+    ]
 
 
 def _prepare_rendered_source_document(

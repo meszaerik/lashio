@@ -1,0 +1,284 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  CircleDot,
+  FileText,
+  ListFilter,
+  RotateCcw,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Tudasbazis admin",
+};
+
+type KnowledgeStatus =
+  | "pending_review"
+  | "approved"
+  | "needs_revision"
+  | "rejected";
+
+type KnowledgeType =
+  | "styling_rule"
+  | "eye_shape_rule"
+  | "lashmap_pattern"
+  | "curl_recommendation"
+  | "warning";
+
+type ExtractedKnowledgeItem = {
+  id: number;
+  source_document_id: number;
+  extracted_page_id: number | null;
+  rendered_page_id: number | null;
+  source_page: number;
+  item_type: KnowledgeType;
+  status: KnowledgeStatus;
+  title: string;
+  body: string;
+  source_quote: string | null;
+  source_document_name: string | null;
+  rendered_page_image_path: string | null;
+  metadata: Record<string, unknown>;
+};
+
+type SearchParams = {
+  status?: string | string[];
+  item_type?: string | string[];
+};
+
+type KnowledgeAdminPageProps = {
+  searchParams?: Promise<SearchParams>;
+};
+
+type StatusOption = {
+  value: KnowledgeStatus;
+  label: string;
+  Icon: LucideIcon;
+};
+
+type TypeOption = {
+  value: KnowledgeType;
+  label: string;
+};
+
+const API_BASE_URL =
+  process.env.BACKEND_URL ??
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "http://127.0.0.1:8000";
+
+const statusOptions: StatusOption[] = [
+  { value: "pending_review", label: "Ellenorzesre var", Icon: CircleDot },
+  { value: "approved", label: "Jovahagyva", Icon: CheckCircle2 },
+  { value: "needs_revision", label: "Javitando", Icon: RotateCcw },
+  { value: "rejected", label: "Elutasitva", Icon: XCircle },
+];
+
+const typeOptions: TypeOption[] = [
+  { value: "styling_rule", label: "Styling szabaly" },
+  { value: "eye_shape_rule", label: "Szemforma szabaly" },
+  { value: "lashmap_pattern", label: "Lashmap minta" },
+  { value: "curl_recommendation", label: "Iv ajanlas" },
+  { value: "warning", label: "Figyelmeztetes" },
+];
+
+const statusLabelByValue = Object.fromEntries(
+  statusOptions.map((option) => [option.value, option.label]),
+) as Record<KnowledgeStatus, string>;
+
+const typeLabelByValue = Object.fromEntries(
+  typeOptions.map((option) => [option.value, option.label]),
+) as Record<KnowledgeType, string>;
+
+export default async function KnowledgeAdminPage({
+  searchParams,
+}: KnowledgeAdminPageProps) {
+  const params = (await searchParams) ?? {};
+  const activeStatus = parseStatus(firstParam(params.status));
+  const activeType = parseType(firstParam(params.item_type));
+  const { items, error } = await fetchKnowledgeItems(activeStatus, activeType);
+
+  function filterHref(next: {
+    status?: KnowledgeStatus | null;
+    itemType?: KnowledgeType | null;
+  }) {
+    const nextStatus = next.status === undefined ? activeStatus : next.status;
+    const nextType = next.itemType === undefined ? activeType : next.itemType;
+    const urlParams = new URLSearchParams();
+    if (nextStatus) {
+      urlParams.set("status", nextStatus);
+    }
+    if (nextType) {
+      urlParams.set("item_type", nextType);
+    }
+    const query = urlParams.toString();
+    return query ? `/admin/knowledge?${query}` : "/admin/knowledge";
+  }
+
+  return (
+    <main className="admin-shell" aria-labelledby="knowledge-admin-title">
+      <header className="admin-header">
+        <Link className="admin-back-link" href="/" aria-label="Vissza a dashboardra">
+          <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
+        </Link>
+        <div>
+          <p className="eyebrow">Tudasbazis admin</p>
+          <h1 id="knowledge-admin-title">Kinyert tudaselemek</h1>
+        </div>
+        <div className="admin-count" aria-label="Talalatok">
+          <strong>{items.length}</strong>
+          <span>elem</span>
+        </div>
+      </header>
+
+      <section className="admin-filter-band" aria-label="Tudaselem szurok">
+        <div className="filter-group">
+          <div className="filter-heading">
+            <ListFilter aria-hidden="true" size={17} strokeWidth={1.9} />
+            <span>Statusz</span>
+          </div>
+          <div className="filter-scroll">
+            <Link
+              aria-current={!activeStatus ? "page" : undefined}
+              className="filter-chip"
+              href={filterHref({ status: null })}
+            >
+              Osszes
+            </Link>
+            {statusOptions.map(({ value, label, Icon }) => (
+              <Link
+                aria-current={activeStatus === value ? "page" : undefined}
+                className="filter-chip"
+                href={filterHref({ status: value })}
+                key={value}
+              >
+                <Icon aria-hidden="true" size={15} strokeWidth={1.9} />
+                {label}
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className="filter-group">
+          <div className="filter-heading">
+            <Sparkles aria-hidden="true" size={17} strokeWidth={1.9} />
+            <span>Tipus</span>
+          </div>
+          <div className="filter-scroll">
+            <Link
+              aria-current={!activeType ? "page" : undefined}
+              className="filter-chip"
+              href={filterHref({ itemType: null })}
+            >
+              Osszes
+            </Link>
+            {typeOptions.map(({ value, label }) => (
+              <Link
+                aria-current={activeType === value ? "page" : undefined}
+                className="filter-chip"
+                href={filterHref({ itemType: value })}
+                key={value}
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {error ? (
+        <section className="admin-empty-state" aria-live="polite">
+          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Backend kapcsolat nem elerheto</h2>
+          <p>{error}</p>
+        </section>
+      ) : items.length === 0 ? (
+        <section className="admin-empty-state" aria-live="polite">
+          <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Nincs megjelenitheto tudaselem</h2>
+          <p>Az AI kinyeres utan itt jelennek meg az ellenorzesre varo elemek.</p>
+        </section>
+      ) : (
+        <section className="knowledge-list" aria-label="Kinyert tudaselemek">
+          {items.map((item) => (
+            <article className="knowledge-card" key={item.id}>
+              <div className="knowledge-card-main">
+                <div className="knowledge-card-topline">
+                  <span className={`knowledge-status status-${item.status}`}>
+                    {statusLabelByValue[item.status]}
+                  </span>
+                  <span className="knowledge-type">
+                    {typeLabelByValue[item.item_type]}
+                  </span>
+                </div>
+                <h2>{item.title}</h2>
+                <p>{item.body}</p>
+                {item.source_quote ? (
+                  <blockquote>{item.source_quote}</blockquote>
+                ) : null}
+              </div>
+
+              <aside className="knowledge-source" aria-label="Forras">
+                <span>{item.source_document_name ?? "Ismeretlen PDF"}</span>
+                <strong>{item.source_page}. oldal</strong>
+                {item.rendered_page_image_path ? (
+                  <small>{item.rendered_page_image_path}</small>
+                ) : null}
+              </aside>
+            </article>
+          ))}
+        </section>
+      )}
+    </main>
+  );
+}
+
+async function fetchKnowledgeItems(
+  status: KnowledgeStatus | undefined,
+  itemType: KnowledgeType | undefined,
+): Promise<{ items: ExtractedKnowledgeItem[]; error: string | null }> {
+  const url = new URL("/knowledge/extracted-items", API_BASE_URL);
+  if (status) {
+    url.searchParams.set("status", status);
+  }
+  if (itemType) {
+    url.searchParams.set("item_type", itemType);
+  }
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return {
+        items: [],
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const items = (await response.json()) as ExtractedKnowledgeItem[];
+    return { items, error: null };
+  } catch {
+    return {
+      items: [],
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
+}
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function parseStatus(value: string | undefined): KnowledgeStatus | undefined {
+  return statusOptions.some((option) => option.value === value)
+    ? (value as KnowledgeStatus)
+    : undefined;
+}
+
+function parseType(value: string | undefined): KnowledgeType | undefined {
+  return typeOptions.some((option) => option.value === value)
+    ? (value as KnowledgeType)
+    : undefined;
+}

@@ -8,6 +8,7 @@ import {
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 
 type DashboardTile = {
   label: string;
@@ -18,6 +19,7 @@ type DashboardTile = {
 type NavigationItem = {
   label: string;
   active?: boolean;
+  href?: string;
   Icon: LucideIcon;
 };
 
@@ -29,9 +31,9 @@ const summaryTiles: DashboardTile[] = [
 ];
 
 const navigationItems: NavigationItem[] = [
-  { label: "Fooldal", active: true, Icon: Home },
+  { label: "Fooldal", active: true, href: "/", Icon: Home },
   { label: "Elemzes", Icon: Camera },
-  { label: "Tar", Icon: LibraryBig },
+  { label: "Tudas", href: "/admin/knowledge", Icon: LibraryBig },
   { label: "Vendegek", Icon: Users },
   { label: "Fiok", Icon: UserCircle },
 ];
@@ -71,17 +73,24 @@ export default function DashboardPage() {
       </section>
 
       <nav className="bottom-navigation" aria-label="Fo navigacio">
-        {navigationItems.map(({ label, active, Icon }) => (
-          <button
-            aria-current={active ? "page" : undefined}
-            className="nav-item"
-            key={label}
-            type="button"
-          >
-            <Icon aria-hidden="true" size={21} strokeWidth={1.9} />
-            <span>{label}</span>
-          </button>
-        ))}
+        {navigationItems.map(({ label, active, href, Icon }) =>
+          href ? (
+            <Link
+              aria-current={active ? "page" : undefined}
+              className="nav-item"
+              href={href}
+              key={label}
+            >
+              <Icon aria-hidden="true" size={21} strokeWidth={1.9} />
+              <span>{label}</span>
+            </Link>
+          ) : (
+            <button className="nav-item" key={label} type="button">
+              <Icon aria-hidden="true" size={21} strokeWidth={1.9} />
+              <span>{label}</span>
+            </button>
+          ),
+        )}
       </nav>
     </main>
   );

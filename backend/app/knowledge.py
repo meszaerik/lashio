@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import re
 import shutil
@@ -12,6 +13,9 @@ from app.database import PROJECT_ROOT
 from app.models import (
     ExtractedPage,
     ExtractedPageStatus,
+    ExtractedKnowledgeItem,
+    KnowledgeItemStatus,
+    KnowledgeItemType,
     RenderedPage,
     RenderedPageStatus,
     SourceDocument,
@@ -359,6 +363,107 @@ def list_extracted_pages(
         parameters,
     ).fetchall()
     return [_extracted_page_from_row(row) for row in rows]
+
+
+def create_extracted_knowledge_item(
+    connection: sqlite3.Connection,
+    *,
+    source_document_id: int,
+    source_page: int,
+    item_type: KnowledgeItemType,
+    title: str,
+    body: str,
+    status: KnowledgeItemStatus = KnowledgeItemStatus.PENDING_REVIEW,
+    extracted_page_id: int | None = None,
+    rendered_page_id: int | None = None,
+    source_quote: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> ExtractedKnowledgeItem:
+    page_link = _find_extracted_page_link(connection, source_document_id, source_page)
+    resolved_extracted_page_id = extracted_page_id
+    if resolved_extracted_page_id is None and page_link is not None:
+        resolved_extracted_page_id = int(page_link["id"])
+
+    resolved_rendered_page_id = rendered_page_id
+    if resolved_rendered_page_id is None and page_link is not None:
+        linked_rendered_page_id = page_link["rendered_page_id"]
+        if linked_rendered_page_id is not None:
+            resolved_rendered_page_id = int(linked_rendered_page_id)
+
+    connection.execute(
+        """
+        INSERT INTO extracted_knowledge_items (
+            source_document_id,
+            extracted_page_id,
+            rendered_page_id,
+            source_page,
+            item_type,
+            status,
+            title,
+            body,
+            source_quote,
+            metadata_json
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            source_document_id,
+            resolved_extracted_page_id,
+            resolved_rendered_page_id,
+            source_page,
+            item_type.value,
+            status.value,
+            title,
+            body,
+            source_quote,
+            json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True),
+        ),
+    )
+    item_id = int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+    connection.commit()
+    return _get_extracted_knowledge_item(connection, item_id)
+
+
+def list_extracted_knowledge_items(
+    connection: sqlite3.Connection,
+    *,
+    status: KnowledgeItemStatus | None = None,
+    item_type: KnowledgeItemType | None = None,
+    source_document_id: int | None = None,
+) -> list[ExtractedKnowledgeItem]:
+    clauses: list[str] = []
+    parameters: list[int | str] = []
+    if status is not None:
+        clauses.append("extracted_knowledge_items.status = ?")
+        parameters.append(status.value)
+    if item_type is not None:
+        clauses.append("extracted_knowledge_items.item_type = ?")
+        parameters.append(item_type.value)
+    if source_document_id is not None:
+        clauses.append("extracted_knowledge_items.source_document_id = ?")
+        parameters.append(source_document_id)
+
+    where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = connection.execute(
+        f"""
+        SELECT
+            extracted_knowledge_items.*,
+            source_documents.display_name AS source_document_name,
+            rendered_pages.image_path AS rendered_page_image_path
+        FROM extracted_knowledge_items
+        JOIN source_documents
+            ON source_documents.id = extracted_knowledge_items.source_document_id
+        LEFT JOIN rendered_pages
+            ON rendered_pages.id = extracted_knowledge_items.rendered_page_id
+        {where_clause}
+        ORDER BY
+            source_documents.display_name COLLATE NOCASE,
+            extracted_knowledge_items.source_page,
+            extracted_knowledge_items.id
+        """,
+        parameters,
+    ).fetchall()
+    return [_extracted_knowledge_item_from_row(row) for row in rows]
 
 
 def _read_page_count_with_pymupdf(pdf_path: Path) -> int | None:
@@ -865,6 +970,52 @@ def _clean_pdf_text_line(raw_line: str) -> str:
     return " ".join(cleaned_chunks)
 
 
+def _find_extracted_page_link(
+    connection: sqlite3.Connection,
+    source_document_id: int,
+    source_page: int,
+) -> sqlite3.Row | None:
+    return connection.execute(
+        """
+        SELECT id, rendered_page_id
+        FROM extracted_pages
+        WHERE source_document_id = ? AND page_number = ?
+        """,
+        (source_document_id, source_page),
+    ).fetchone()
+
+
+def _get_extracted_knowledge_item(
+    connection: sqlite3.Connection,
+    item_id: int,
+) -> ExtractedKnowledgeItem:
+    row = connection.execute(
+        """
+        SELECT
+            extracted_knowledge_items.*,
+            source_documents.display_name AS source_document_name,
+            rendered_pages.image_path AS rendered_page_image_path
+        FROM extracted_knowledge_items
+        JOIN source_documents
+            ON source_documents.id = extracted_knowledge_items.source_document_id
+        LEFT JOIN rendered_pages
+            ON rendered_pages.id = extracted_knowledge_items.rendered_page_id
+        WHERE extracted_knowledge_items.id = ?
+        """,
+        (item_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Extracted knowledge item {item_id} does not exist.")
+    return _extracted_knowledge_item_from_row(row)
+
+
+def _metadata_from_json(value: str) -> dict[str, Any]:
+    decoded = json.loads(value or "{}")
+    if isinstance(decoded, dict):
+        return decoded
+    return {}
+
+
 def _source_document_from_row(row: sqlite3.Row) -> SourceDocument:
     return SourceDocument(
         id=int(row["id"]),
@@ -902,4 +1053,24 @@ def _extracted_page_from_row(row: sqlite3.Row) -> ExtractedPage:
         cleaned_text=str(row["cleaned_text"]),
         status=ExtractedPageStatus(str(row["status"])),
         error_message=row["error_message"],
+    )
+
+
+def _extracted_knowledge_item_from_row(row: sqlite3.Row) -> ExtractedKnowledgeItem:
+    extracted_page_id = row["extracted_page_id"]
+    rendered_page_id = row["rendered_page_id"]
+    return ExtractedKnowledgeItem(
+        id=int(row["id"]),
+        source_document_id=int(row["source_document_id"]),
+        extracted_page_id=int(extracted_page_id) if extracted_page_id is not None else None,
+        rendered_page_id=int(rendered_page_id) if rendered_page_id is not None else None,
+        source_page=int(row["source_page"]),
+        item_type=KnowledgeItemType(str(row["item_type"])),
+        status=KnowledgeItemStatus(str(row["status"])),
+        title=str(row["title"]),
+        body=str(row["body"]),
+        source_quote=row["source_quote"],
+        source_document_name=row["source_document_name"],
+        rendered_page_image_path=row["rendered_page_image_path"],
+        metadata=_metadata_from_json(str(row["metadata_json"])),
     )

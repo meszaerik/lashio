@@ -147,6 +147,26 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS extracted_knowledge_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_document_id INTEGER NOT NULL,
+        extracted_page_id INTEGER,
+        rendered_page_id INTEGER,
+        source_page INTEGER NOT NULL,
+        item_type TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending_review',
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        source_quote TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY(source_document_id) REFERENCES source_documents(id) ON DELETE CASCADE,
+        FOREIGN KEY(extracted_page_id) REFERENCES extracted_pages(id) ON DELETE SET NULL,
+        FOREIGN KEY(rendered_page_id) REFERENCES rendered_pages(id) ON DELETE SET NULL
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS knowledge_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         workspace_id INTEGER,
@@ -174,6 +194,7 @@ BASE_TABLES: tuple[str, ...] = (
     "source_documents",
     "rendered_pages",
     "extracted_pages",
+    "extracted_knowledge_items",
     "knowledge_items",
 )
 

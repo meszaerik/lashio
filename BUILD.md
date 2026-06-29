@@ -70,11 +70,11 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: a rendszer ki tudja listazni egy PDF adott oldalanak szoveget es a hozza tartozo renderelt kepet.
 
 ### 2.4 Tudaselem adatmodell es admin lista
-- [ ] `ExtractedKnowledgeItem` modell letrehozasa
-- [ ] Statuszok: ellenorzesre var, jovahagyva, javitando, elutasitva
-- [ ] Tipusok: styling szabaly, szemforma szabaly, lashmap minta, iv ajanlas, figyelmeztetes
-- [ ] Backend API a tudaselemek listazasara es szuresere
-- [ ] Frontend admin lista a tudaselemekhez
+- [x] `ExtractedKnowledgeItem` modell letrehozasa
+- [x] Statuszok: ellenorzesre var, jovahagyva, javitando, elutasitva
+- [x] Tipusok: styling szabaly, szemforma szabaly, lashmap minta, iv ajanlas, figyelmeztetes
+- [x] Backend API a tudaselemek listazasara es szuresere
+- [x] Frontend admin lista a tudaselemekhez
 
 **Ellenorzes**: az admin feluleten latszanak a kinyert elemek, szurhetoek statusz es tipus alapjan.
 

@@ -136,6 +136,22 @@ class KnowledgeItem(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ExtractedKnowledgeItem(BaseModel):
+    id: int
+    source_document_id: int
+    extracted_page_id: int | None = None
+    rendered_page_id: int | None = None
+    source_page: int = Field(ge=1)
+    item_type: KnowledgeItemType
+    status: KnowledgeItemStatus = KnowledgeItemStatus.PENDING_REVIEW
+    title: str
+    body: str
+    source_quote: str | None = None
+    source_document_name: str | None = None
+    rendered_page_image_path: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class SourceDocumentMetadata(BaseModel):
     page_count: int = Field(ge=0)
     file_size_bytes: int = Field(ge=0)
