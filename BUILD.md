@@ -53,10 +53,10 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: a rendszer latja mindharom PDF-et, es ki tudja listazni nev, oldalszam es statusz alapjan.
 
 ### 2.2 PDF oldalak renderelese kepekre
-- [ ] PyMuPDF alapu renderelo script letrehozasa
-- [ ] Minden PDF oldal PNG kepkent mentese `data/rendered-pages/` ala
-- [ ] Renderelt oldal rekordok mentese adatbazisba
-- [ ] Hiba kezeles serult vagy nem olvashato oldalnal
+- [x] PyMuPDF alapu renderelo script letrehozasa
+- [x] Minden PDF oldal PNG kepkent mentese `data/rendered-pages/` ala
+- [x] Renderelt oldal rekordok mentese adatbazisba
+- [x] Hiba kezeles serult vagy nem olvashato oldalnal
 
 **Ellenorzes**: legalabb 5 oldal PDF-enkent kepkent megnyithato, eles es olvashato.
 

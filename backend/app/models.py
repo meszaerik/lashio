@@ -57,6 +57,11 @@ class SourceDocumentStatus(StrEnum):
     MISSING = "missing"
 
 
+class RenderedPageStatus(StrEnum):
+    RENDERED = "rendered"
+    FAILED = "failed"
+
+
 class User(BaseModel):
     id: int
     name: str
@@ -139,3 +144,14 @@ class SourceDocument(BaseModel):
     page_count: int = Field(ge=0)
     file_size_bytes: int = Field(ge=0)
     status: SourceDocumentStatus = SourceDocumentStatus.REGISTERED
+
+
+class RenderedPage(BaseModel):
+    id: int
+    source_document_id: int
+    page_number: int = Field(ge=1)
+    image_path: str
+    width_px: int = Field(ge=0)
+    height_px: int = Field(ge=0)
+    status: RenderedPageStatus = RenderedPageStatus.RENDERED
+    error_message: str | None = None

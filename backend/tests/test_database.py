@@ -1,8 +1,14 @@
 from pathlib import Path
 
 from app.database import BASE_TABLES, connect, initialize_database, table_counts
-from app.knowledge import list_source_documents, register_source_documents
-from app.models import SourceDocumentMetadata, SourceDocumentStatus
+from app.knowledge import (
+    RenderedPageImage,
+    list_rendered_pages,
+    list_source_documents,
+    register_source_documents,
+    render_registered_source_documents,
+)
+from app.models import RenderedPageStatus, SourceDocumentMetadata, SourceDocumentStatus
 
 
 def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> None:
@@ -139,3 +145,155 @@ def test_register_source_documents_is_idempotent(tmp_path: Path) -> None:
     assert documents[0].page_count == 6
     assert documents[0].file_size_bytes == 120
     assert counts["source_documents"] == 1
+
+
+def test_render_registered_source_documents_stores_page_records(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    source_dir = tmp_path / "knowledge" / "sources"
+    output_dir = tmp_path / "data" / "rendered-pages"
+    source_dir.mkdir(parents=True)
+    source_pdf = source_dir / "Alap oktatas.pdf"
+    source_pdf.write_bytes(b"%PDF-1.4")
+
+    initialize_database(database_url)
+
+    def fake_renderer(
+        pdf_path: Path,
+        page_number: int,
+        output_path: Path,
+        dpi: int,
+    ) -> RenderedPageImage:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(f"{pdf_path.name}:{page_number}:{dpi}".encode())
+        return RenderedPageImage(width_px=page_number * 100, height_px=page_number * 200)
+
+    connection = connect(database_url)
+    try:
+        register_source_documents(
+            connection,
+            source_dir,
+            metadata_reader=lambda path: SourceDocumentMetadata(page_count=2, file_size_bytes=100),
+            project_root=tmp_path,
+        )
+        rendered = render_registered_source_documents(
+            connection,
+            output_dir,
+            dpi=144,
+            page_renderer=fake_renderer,
+            project_root=tmp_path,
+        )
+        listed = list_rendered_pages(connection)
+    finally:
+        connection.close()
+
+    assert len(rendered) == 2
+    assert [page.page_number for page in listed] == [1, 2]
+    assert [page.status for page in listed] == [
+        RenderedPageStatus.RENDERED,
+        RenderedPageStatus.RENDERED,
+    ]
+    assert listed[0].image_path == "data/rendered-pages/source-1-alap-oktatas/page-0001.png"
+    assert listed[0].width_px == 100
+    assert listed[1].height_px == 400
+    assert (tmp_path / listed[0].image_path).exists()
+
+
+def test_render_registered_source_documents_is_idempotent(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    source_dir = tmp_path / "knowledge" / "sources"
+    output_dir = tmp_path / "data" / "rendered-pages"
+    source_dir.mkdir(parents=True)
+    source_pdf = source_dir / "Wet KimK.pdf"
+    source_pdf.write_bytes(b"%PDF-1.4")
+    render_width = 100
+
+    initialize_database(database_url)
+
+    def fake_renderer(
+        pdf_path: Path,
+        page_number: int,
+        output_path: Path,
+        dpi: int,
+    ) -> RenderedPageImage:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(f"{render_width}:{page_number}".encode())
+        return RenderedPageImage(width_px=render_width + page_number, height_px=200)
+
+    connection = connect(database_url)
+    try:
+        register_source_documents(
+            connection,
+            source_dir,
+            metadata_reader=lambda path: SourceDocumentMetadata(page_count=2, file_size_bytes=100),
+            project_root=tmp_path,
+        )
+        render_registered_source_documents(
+            connection,
+            output_dir,
+            page_renderer=fake_renderer,
+            project_root=tmp_path,
+        )
+        render_width = 300
+        render_registered_source_documents(
+            connection,
+            output_dir,
+            page_renderer=fake_renderer,
+            project_root=tmp_path,
+        )
+        rendered_pages = list_rendered_pages(connection)
+        counts = table_counts(connection)
+    finally:
+        connection.close()
+
+    assert counts["rendered_pages"] == 2
+    assert [page.width_px for page in rendered_pages] == [301, 302]
+
+
+def test_render_registered_source_documents_marks_failed_pages(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    source_dir = tmp_path / "knowledge" / "sources"
+    output_dir = tmp_path / "data" / "rendered-pages"
+    source_dir.mkdir(parents=True)
+    source_pdf = source_dir / "Fox eyeliner.pdf"
+    source_pdf.write_bytes(b"%PDF-1.4")
+
+    initialize_database(database_url)
+
+    def fake_renderer(
+        pdf_path: Path,
+        page_number: int,
+        output_path: Path,
+        dpi: int,
+    ) -> RenderedPageImage:
+        if page_number == 2:
+            raise RuntimeError("page 2 could not be rendered")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"ok")
+        return RenderedPageImage(width_px=100, height_px=200)
+
+    connection = connect(database_url)
+    try:
+        register_source_documents(
+            connection,
+            source_dir,
+            metadata_reader=lambda path: SourceDocumentMetadata(page_count=3, file_size_bytes=100),
+            project_root=tmp_path,
+        )
+        render_registered_source_documents(
+            connection,
+            output_dir,
+            page_renderer=fake_renderer,
+            project_root=tmp_path,
+        )
+        rendered_pages = list_rendered_pages(connection)
+    finally:
+        connection.close()
+
+    assert [page.status for page in rendered_pages] == [
+        RenderedPageStatus.RENDERED,
+        RenderedPageStatus.FAILED,
+        RenderedPageStatus.RENDERED,
+    ]
+    assert rendered_pages[1].width_px == 0
+    assert rendered_pages[1].height_px == 0
+    assert rendered_pages[1].error_message == "page 2 could not be rendered"
