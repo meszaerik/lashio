@@ -130,6 +130,23 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS extracted_pages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_document_id INTEGER NOT NULL,
+        rendered_page_id INTEGER,
+        page_number INTEGER NOT NULL,
+        raw_text TEXT NOT NULL DEFAULT '',
+        cleaned_text TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'extracted',
+        error_message TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(source_document_id, page_number),
+        FOREIGN KEY(source_document_id) REFERENCES source_documents(id) ON DELETE CASCADE,
+        FOREIGN KEY(rendered_page_id) REFERENCES rendered_pages(id) ON DELETE SET NULL
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS knowledge_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         workspace_id INTEGER,
@@ -156,6 +173,7 @@ BASE_TABLES: tuple[str, ...] = (
     "lashmaps",
     "source_documents",
     "rendered_pages",
+    "extracted_pages",
     "knowledge_items",
 )
 

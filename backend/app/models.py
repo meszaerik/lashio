@@ -62,6 +62,12 @@ class RenderedPageStatus(StrEnum):
     FAILED = "failed"
 
 
+class ExtractedPageStatus(StrEnum):
+    EXTRACTED = "extracted"
+    EMPTY = "empty"
+    FAILED = "failed"
+
+
 class User(BaseModel):
     id: int
     name: str
@@ -154,4 +160,15 @@ class RenderedPage(BaseModel):
     width_px: int = Field(ge=0)
     height_px: int = Field(ge=0)
     status: RenderedPageStatus = RenderedPageStatus.RENDERED
+    error_message: str | None = None
+
+
+class ExtractedPage(BaseModel):
+    id: int
+    source_document_id: int
+    rendered_page_id: int | None = None
+    page_number: int = Field(ge=1)
+    raw_text: str = ""
+    cleaned_text: str = ""
+    status: ExtractedPageStatus = ExtractedPageStatus.EXTRACTED
     error_message: str | None = None

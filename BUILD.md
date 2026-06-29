@@ -61,10 +61,11 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: legalabb 5 oldal PDF-enkent kepkent megnyithato, eles es olvashato.
 
 ### 2.3 PDF szoveg es oldaladat kinyerese
-- [ ] pdfplumber alapu szovegkinyeres letrehozasa
-- [ ] Oldalankenti szoveg mentese
-- [ ] Egyszeru tisztitas: felesleges sortoresek, tul nagy betukozok, ures oldalak jelolese
-- [ ] Forras PDF es oldalszam megtartasa minden elemnel
+- [x] pdfplumber alapu szovegkinyeres letrehozasa
+- [x] Oldalankenti szoveg mentese
+- [x] Egyszeru tisztitas: felesleges sortoresek, tul nagy betukozok, ures oldalak jelolese
+- [x] Forras PDF es oldalszam megtartasa minden elemnel
+- [x] Kinyert szoveg kapcsolasa a renderelt oldal rekordjahoz
 
 **Ellenorzes**: a rendszer ki tudja listazni egy PDF adott oldalanak szoveget es a hozza tartozo renderelt kepet.
 

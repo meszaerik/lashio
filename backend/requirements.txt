@@ -4,4 +4,5 @@ pydantic==2.13.4
 python-multipart==0.0.32
 httpx==0.28.1
 PyMuPDF==1.27.2
+pdfplumber==0.11.10
 pytest==9.1.1

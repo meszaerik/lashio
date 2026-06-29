@@ -3,12 +3,19 @@ from pathlib import Path
 from app.database import BASE_TABLES, connect, initialize_database, table_counts
 from app.knowledge import (
     RenderedPageImage,
+    extract_registered_source_page_texts,
     list_rendered_pages,
+    list_extracted_pages,
     list_source_documents,
     register_source_documents,
     render_registered_source_documents,
 )
-from app.models import RenderedPageStatus, SourceDocumentMetadata, SourceDocumentStatus
+from app.models import (
+    ExtractedPageStatus,
+    RenderedPageStatus,
+    SourceDocumentMetadata,
+    SourceDocumentStatus,
+)
 
 
 def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> None:
@@ -297,3 +304,170 @@ def test_render_registered_source_documents_marks_failed_pages(tmp_path: Path) -
     assert rendered_pages[1].width_px == 0
     assert rendered_pages[1].height_px == 0
     assert rendered_pages[1].error_message == "page 2 could not be rendered"
+
+
+def test_extract_registered_source_page_texts_stores_page_text_and_render_link(
+    tmp_path: Path,
+) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
+
+    def fake_text_extractor(pdf_path: Path, page_number: int) -> str:
+        page_texts = {
+            1: "S T Y L I N G\n\n  sok    hezag",
+            2: "Masodik oldal",
+        }
+        return page_texts[page_number]
+
+    connection = connect(database_url)
+    try:
+        extracted = extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=fake_text_extractor,
+            project_root=tmp_path,
+        )
+        listed = list_extracted_pages(connection)
+        first_page_with_image = connection.execute(
+            """
+            SELECT extracted_pages.cleaned_text, rendered_pages.image_path
+            FROM extracted_pages
+            JOIN rendered_pages ON rendered_pages.id = extracted_pages.rendered_page_id
+            WHERE extracted_pages.page_number = 1
+            """
+        ).fetchone()
+    finally:
+        connection.close()
+
+    assert len(extracted) == 2
+    assert [page.page_number for page in listed] == [1, 2]
+    assert listed[0].cleaned_text == "STYLING\nsok hezag"
+    assert listed[0].status == ExtractedPageStatus.EXTRACTED
+    assert listed[0].rendered_page_id is not None
+    assert first_page_with_image["cleaned_text"] == "STYLING\nsok hezag"
+    assert first_page_with_image["image_path"].endswith("page-0001.png")
+
+
+def test_extract_registered_source_page_texts_marks_empty_pages(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: " \n\t ",
+            project_root=tmp_path,
+        )
+        extracted_pages = list_extracted_pages(connection)
+    finally:
+        connection.close()
+
+    assert len(extracted_pages) == 1
+    assert extracted_pages[0].raw_text == " \n\t "
+    assert extracted_pages[0].cleaned_text == ""
+    assert extracted_pages[0].status == ExtractedPageStatus.EMPTY
+
+
+def test_extract_registered_source_page_texts_is_idempotent(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
+    page_text = "Elso verzio"
+
+    def fake_text_extractor(pdf_path: Path, page_number: int) -> str:
+        return page_text
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=fake_text_extractor,
+            project_root=tmp_path,
+        )
+        page_text = "Frissitett verzio"
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=fake_text_extractor,
+            project_root=tmp_path,
+        )
+        extracted_pages = list_extracted_pages(connection)
+        counts = table_counts(connection)
+    finally:
+        connection.close()
+
+    assert counts["extracted_pages"] == 1
+    assert extracted_pages[0].raw_text == "Frissitett verzio"
+    assert extracted_pages[0].cleaned_text == "Frissitett verzio"
+
+
+def test_extract_registered_source_page_texts_marks_failed_pages(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=3)
+
+    def fake_text_extractor(pdf_path: Path, page_number: int) -> str:
+        if page_number == 2:
+            raise RuntimeError("page 2 text could not be extracted")
+        return f"page {page_number}"
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=fake_text_extractor,
+            project_root=tmp_path,
+        )
+        extracted_pages = list_extracted_pages(connection)
+    finally:
+        connection.close()
+
+    assert [page.status for page in extracted_pages] == [
+        ExtractedPageStatus.EXTRACTED,
+        ExtractedPageStatus.FAILED,
+        ExtractedPageStatus.EXTRACTED,
+    ]
+    assert extracted_pages[1].raw_text == ""
+    assert extracted_pages[1].cleaned_text == ""
+    assert extracted_pages[1].error_message == "page 2 text could not be extracted"
+
+
+def _prepare_rendered_source_document(
+    tmp_path: Path,
+    *,
+    page_count: int,
+    filename: str = "Alap oktatas.pdf",
+) -> str:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    source_dir = tmp_path / "knowledge" / "sources"
+    output_dir = tmp_path / "data" / "rendered-pages"
+    source_dir.mkdir(parents=True)
+    source_pdf = source_dir / filename
+    source_pdf.write_bytes(b"%PDF-1.4")
+
+    initialize_database(database_url)
+
+    def fake_renderer(
+        pdf_path: Path,
+        page_number: int,
+        output_path: Path,
+        dpi: int,
+    ) -> RenderedPageImage:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(f"{pdf_path.name}:{page_number}:{dpi}".encode())
+        return RenderedPageImage(width_px=100, height_px=200)
+
+    connection = connect(database_url)
+    try:
+        register_source_documents(
+            connection,
+            source_dir,
+            metadata_reader=lambda path: SourceDocumentMetadata(
+                page_count=page_count,
+                file_size_bytes=100,
+            ),
+            project_root=tmp_path,
+        )
+        render_registered_source_documents(
+            connection,
+            output_dir,
+            page_renderer=fake_renderer,
+            project_root=tmp_path,
+        )
+    finally:
+        connection.close()
+
+    return database_url

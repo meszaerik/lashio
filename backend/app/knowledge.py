@@ -10,6 +10,8 @@ import unicodedata
 
 from app.database import PROJECT_ROOT
 from app.models import (
+    ExtractedPage,
+    ExtractedPageStatus,
     RenderedPage,
     RenderedPageStatus,
     SourceDocument,
@@ -22,6 +24,7 @@ DEFAULT_SOURCE_DIR = PROJECT_ROOT / "knowledge" / "sources"
 DEFAULT_RENDERED_PAGES_DIR = PROJECT_ROOT / "data" / "rendered-pages"
 MetadataReader = Callable[[Path], SourceDocumentMetadata]
 PageRenderer = Callable[[Path, int, Path, int], "RenderedPageImage"]
+PageTextExtractor = Callable[[Path, int], str | None]
 
 
 @dataclass(frozen=True)
@@ -217,6 +220,91 @@ def render_pdf_page_to_png(
         return RenderedPageImage(width_px=int(pixmap.width), height_px=int(pixmap.height))
 
 
+def extract_registered_source_page_texts(
+    connection: sqlite3.Connection,
+    *,
+    page_text_extractor: PageTextExtractor | None = None,
+    project_root: Path = PROJECT_ROOT,
+) -> list[ExtractedPage]:
+    extracted_pages: list[ExtractedPage] = []
+    documents = list_source_documents(connection, status=SourceDocumentStatus.REGISTERED)
+    for document in documents:
+        extracted_pages.extend(
+            extract_source_document_page_texts(
+                connection,
+                document,
+                page_text_extractor=page_text_extractor,
+                project_root=project_root,
+            )
+        )
+    return extracted_pages
+
+
+def extract_source_document_page_texts(
+    connection: sqlite3.Connection,
+    document: SourceDocument,
+    *,
+    page_text_extractor: PageTextExtractor | None = None,
+    project_root: Path = PROJECT_ROOT,
+) -> list[ExtractedPage]:
+    pdf_path = _resolve_project_path(document.file_path, project_root)
+    rendered_pages = list_rendered_pages(connection, source_document_id=document.id)
+
+    if not rendered_pages:
+        return []
+
+    if not pdf_path.exists():
+        extracted_pages = _record_failed_extracted_document_pages(
+            connection,
+            document,
+            rendered_pages,
+            "Source PDF file is missing.",
+        )
+        connection.commit()
+        return extracted_pages
+
+    if page_text_extractor is not None:
+        extracted_pages = _extract_with_page_text_extractor(
+            connection,
+            document,
+            pdf_path,
+            rendered_pages,
+            page_text_extractor,
+        )
+        connection.commit()
+        return extracted_pages
+
+    extracted_pages = _extract_with_pdfplumber(connection, document, pdf_path, rendered_pages)
+    connection.commit()
+    return extracted_pages
+
+
+def extract_pdf_page_text_with_pdfplumber(pdf_path: Path, page_number: int) -> str:
+    pdfplumber = _require_pdfplumber()
+    with pdfplumber.open(pdf_path) as pdf_document:
+        page_index = page_number - 1
+        if page_index < 0 or page_index >= len(pdf_document.pages):
+            raise IndexError(f"PDF page {page_number} is outside the document page range.")
+        return pdf_document.pages[page_index].extract_text() or ""
+
+
+def clean_extracted_pdf_text(raw_text: str | None) -> str:
+    if not raw_text:
+        return ""
+
+    normalized = raw_text.replace("\x00", "")
+    normalized = normalized.replace("\r\n", "\n").replace("\r", "\n")
+
+    cleaned_lines: list[str] = []
+    for raw_line in normalized.split("\n"):
+        line = _clean_pdf_text_line(raw_line)
+        if not line:
+            continue
+        cleaned_lines.append(line)
+
+    return "\n".join(cleaned_lines).strip()
+
+
 def list_rendered_pages(
     connection: sqlite3.Connection,
     *,
@@ -243,6 +331,34 @@ def list_rendered_pages(
         parameters,
     ).fetchall()
     return [_rendered_page_from_row(row) for row in rows]
+
+
+def list_extracted_pages(
+    connection: sqlite3.Connection,
+    *,
+    source_document_id: int | None = None,
+    status: ExtractedPageStatus | None = None,
+) -> list[ExtractedPage]:
+    clauses: list[str] = []
+    parameters: list[int | str] = []
+    if source_document_id is not None:
+        clauses.append("source_document_id = ?")
+        parameters.append(source_document_id)
+    if status is not None:
+        clauses.append("status = ?")
+        parameters.append(status.value)
+
+    where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = connection.execute(
+        f"""
+        SELECT *
+        FROM extracted_pages
+        {where_clause}
+        ORDER BY source_document_id, page_number
+        """,
+        parameters,
+    ).fetchall()
+    return [_extracted_page_from_row(row) for row in rows]
 
 
 def _read_page_count_with_pymupdf(pdf_path: Path) -> int | None:
@@ -273,6 +389,130 @@ def _read_page_count_with_pdfinfo(pdf_path: Path) -> int:
             return int(line.removeprefix("Pages:").strip())
 
     raise RuntimeError(f"Could not find page count in pdfinfo output for {pdf_path}.")
+
+
+def _extract_with_page_text_extractor(
+    connection: sqlite3.Connection,
+    document: SourceDocument,
+    pdf_path: Path,
+    rendered_pages: list[RenderedPage],
+    page_text_extractor: PageTextExtractor,
+) -> list[ExtractedPage]:
+    extracted_pages: list[ExtractedPage] = []
+    for rendered_page in rendered_pages:
+        try:
+            raw_text = page_text_extractor(pdf_path, rendered_page.page_number) or ""
+            cleaned_text = clean_extracted_pdf_text(raw_text)
+            status = (
+                ExtractedPageStatus.EXTRACTED
+                if cleaned_text
+                else ExtractedPageStatus.EMPTY
+            )
+            extracted_pages.append(
+                _upsert_extracted_page(
+                    connection,
+                    document,
+                    rendered_page,
+                    raw_text,
+                    cleaned_text,
+                    status,
+                    None,
+                )
+            )
+        except Exception as exc:
+            extracted_pages.append(
+                _upsert_extracted_page(
+                    connection,
+                    document,
+                    rendered_page,
+                    "",
+                    "",
+                    ExtractedPageStatus.FAILED,
+                    str(exc),
+                )
+            )
+    return extracted_pages
+
+
+def _extract_with_pdfplumber(
+    connection: sqlite3.Connection,
+    document: SourceDocument,
+    pdf_path: Path,
+    rendered_pages: list[RenderedPage],
+) -> list[ExtractedPage]:
+    try:
+        pdfplumber = _require_pdfplumber()
+        pdf_document = pdfplumber.open(pdf_path)
+    except Exception as exc:
+        return _record_failed_extracted_document_pages(
+            connection,
+            document,
+            rendered_pages,
+            str(exc),
+        )
+
+    extracted_pages: list[ExtractedPage] = []
+    with pdf_document:
+        for rendered_page in rendered_pages:
+            try:
+                page_index = rendered_page.page_number - 1
+                if page_index < 0 or page_index >= len(pdf_document.pages):
+                    raise IndexError(
+                        f"PDF page {rendered_page.page_number} is outside the document page range."
+                    )
+                raw_text = pdf_document.pages[page_index].extract_text() or ""
+                cleaned_text = clean_extracted_pdf_text(raw_text)
+                status = (
+                    ExtractedPageStatus.EXTRACTED
+                    if cleaned_text
+                    else ExtractedPageStatus.EMPTY
+                )
+                extracted_pages.append(
+                    _upsert_extracted_page(
+                        connection,
+                        document,
+                        rendered_page,
+                        raw_text,
+                        cleaned_text,
+                        status,
+                        None,
+                    )
+                )
+            except Exception as exc:
+                extracted_pages.append(
+                    _upsert_extracted_page(
+                        connection,
+                        document,
+                        rendered_page,
+                        "",
+                        "",
+                        ExtractedPageStatus.FAILED,
+                        str(exc),
+                    )
+                )
+    return extracted_pages
+
+
+def _record_failed_extracted_document_pages(
+    connection: sqlite3.Connection,
+    document: SourceDocument,
+    rendered_pages: list[RenderedPage],
+    error_message: str,
+) -> list[ExtractedPage]:
+    extracted_pages: list[ExtractedPage] = []
+    for rendered_page in rendered_pages:
+        extracted_pages.append(
+            _upsert_extracted_page(
+                connection,
+                document,
+                rendered_page,
+                "",
+                "",
+                ExtractedPageStatus.FAILED,
+                error_message,
+            )
+        )
+    return extracted_pages
 
 
 def _project_relative_path(path: Path, project_root: Path) -> str:
@@ -472,6 +712,56 @@ def _upsert_rendered_page(
     return _rendered_page_from_row(row)
 
 
+def _upsert_extracted_page(
+    connection: sqlite3.Connection,
+    document: SourceDocument,
+    rendered_page: RenderedPage,
+    raw_text: str,
+    cleaned_text: str,
+    status: ExtractedPageStatus,
+    error_message: str | None,
+) -> ExtractedPage:
+    connection.execute(
+        """
+        INSERT INTO extracted_pages (
+            source_document_id,
+            rendered_page_id,
+            page_number,
+            raw_text,
+            cleaned_text,
+            status,
+            error_message
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source_document_id, page_number) DO UPDATE SET
+            rendered_page_id = excluded.rendered_page_id,
+            raw_text = excluded.raw_text,
+            cleaned_text = excluded.cleaned_text,
+            status = excluded.status,
+            error_message = excluded.error_message,
+            updated_at = datetime('now')
+        """,
+        (
+            document.id,
+            rendered_page.id,
+            rendered_page.page_number,
+            raw_text,
+            cleaned_text,
+            status.value,
+            error_message,
+        ),
+    )
+    row = connection.execute(
+        """
+        SELECT *
+        FROM extracted_pages
+        WHERE source_document_id = ? AND page_number = ?
+        """,
+        (document.id, rendered_page.page_number),
+    ).fetchone()
+    return _extracted_page_from_row(row)
+
+
 def _rendered_page_output_path(
     document: SourceDocument,
     output_root: Path,
@@ -521,6 +811,60 @@ def _require_pymupdf() -> Any:
     return pymupdf
 
 
+def _load_pdfplumber() -> Any | None:
+    try:
+        import pdfplumber
+
+        return pdfplumber
+    except ModuleNotFoundError:
+        return None
+
+
+def _require_pdfplumber() -> Any:
+    pdfplumber = _load_pdfplumber()
+    if pdfplumber is None:
+        raise RuntimeError("Install pdfplumber to extract PDF page text.")
+    return pdfplumber
+
+
+def _collapse_spaced_letters(line: str) -> str:
+    tokens = line.split(" ")
+    collapsed: list[str] = []
+    letter_buffer: list[str] = []
+
+    def flush_letters() -> None:
+        if len(letter_buffer) >= 4:
+            collapsed.append("".join(letter_buffer))
+        else:
+            collapsed.extend(letter_buffer)
+        letter_buffer.clear()
+
+    for token in tokens:
+        if len(token) == 1 and token.isalpha():
+            letter_buffer.append(token)
+            continue
+
+        flush_letters()
+        collapsed.append(token)
+
+    flush_letters()
+    return " ".join(collapsed)
+
+
+def _clean_pdf_text_line(raw_line: str) -> str:
+    stripped = re.sub(r"[\t\f\v]+", " ", raw_line).strip()
+    if not stripped:
+        return ""
+
+    chunks = re.split(r" {2,}", stripped)
+    cleaned_chunks: list[str] = []
+    for chunk in chunks:
+        normalized_chunk = re.sub(r" +", " ", chunk).strip()
+        if normalized_chunk:
+            cleaned_chunks.append(_collapse_spaced_letters(normalized_chunk))
+    return " ".join(cleaned_chunks)
+
+
 def _source_document_from_row(row: sqlite3.Row) -> SourceDocument:
     return SourceDocument(
         id=int(row["id"]),
@@ -543,5 +887,19 @@ def _rendered_page_from_row(row: sqlite3.Row) -> RenderedPage:
         width_px=int(row["width_px"]),
         height_px=int(row["height_px"]),
         status=RenderedPageStatus(str(row["status"])),
+        error_message=row["error_message"],
+    )
+
+
+def _extracted_page_from_row(row: sqlite3.Row) -> ExtractedPage:
+    rendered_page_id = row["rendered_page_id"]
+    return ExtractedPage(
+        id=int(row["id"]),
+        source_document_id=int(row["source_document_id"]),
+        rendered_page_id=int(rendered_page_id) if rendered_page_id is not None else None,
+        page_number=int(row["page_number"]),
+        raw_text=str(row["raw_text"]),
+        cleaned_text=str(row["cleaned_text"]),
+        status=ExtractedPageStatus(str(row["status"])),
         error_message=row["error_message"],
     )
