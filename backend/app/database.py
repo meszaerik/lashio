@@ -208,6 +208,27 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS ai_usage_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id INTEGER,
+        user_id INTEGER,
+        feature TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        estimated_cost_usd REAL NOT NULL DEFAULT 0,
+        credits_charged INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL,
+        error_message TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+    )
+    """,
 )
 
 BASE_TABLES: tuple[str, ...] = (
@@ -223,6 +244,7 @@ BASE_TABLES: tuple[str, ...] = (
     "extracted_pages",
     "extracted_knowledge_items",
     "knowledge_items",
+    "ai_usage_events",
 )
 
 DEMO_EXTRACTED_SOURCE_FILE_PATH = "knowledge/sources/demo-admin-workflow.pdf"

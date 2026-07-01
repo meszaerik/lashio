@@ -1,0 +1,273 @@
+from types import SimpleNamespace
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+import pytest
+
+from app import ai
+from app.ai import (
+    AIClient,
+    AIConfigurationError,
+    AIRequestError,
+    AISmokeTestResult,
+    AITimeoutError,
+    create_ai_client,
+)
+from app.ai_usage import create_ai_usage_event, current_billing_month
+from app.config import get_settings
+from app.database import connect, initialize_database
+from app.main import create_app
+from app.models import (
+    AIUsageContext,
+    AIUsageCreate,
+    AIUsageFeature,
+    AIUsageStatus,
+)
+from app.routes import ai as ai_routes
+
+
+class FakeResponses:
+    def __init__(
+        self,
+        parsed_response: AISmokeTestResult | None = None,
+        usage=None,
+    ) -> None:
+        self.parsed_response = parsed_response or AISmokeTestResult(
+            answer="Az AI integracio mukodik.",
+            checklist=["strukturalt valasz", "backend-only kulcs"],
+            confidence=0.92,
+        )
+        self.usage = usage
+        self.last_request = None
+
+    def parse(self, **kwargs):
+        self.last_request = kwargs
+        return SimpleNamespace(output_parsed=self.parsed_response, usage=self.usage)
+
+
+class FakeOpenAIClient:
+    def __init__(self, responses: FakeResponses | None = None) -> None:
+        self.responses = responses or FakeResponses()
+
+
+def test_ai_client_parses_structured_response() -> None:
+    fake_client = FakeOpenAIClient()
+    client = AIClient(
+        model="gpt-test",
+        timeout_seconds=3,
+        openai_client=fake_client,
+    )
+
+    result = client.parse_structured_response(
+        response_model=AISmokeTestResult,
+        system_prompt="System prompt",
+        user_prompt="User prompt",
+    )
+
+    assert result.answer == "Az AI integracio mukodik."
+    assert result.confidence == 0.92
+    assert fake_client.responses.last_request == {
+        "model": "gpt-test",
+        "input": [
+            {"role": "system", "content": "System prompt"},
+            {"role": "user", "content": "User prompt"},
+        ],
+        "text_format": AISmokeTestResult,
+    }
+
+
+def test_ai_client_logs_usage_event_when_context_is_provided(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+    finally:
+        connection.close()
+
+    usage = SimpleNamespace(
+        input_tokens=2_000,
+        input_tokens_details=SimpleNamespace(cached_tokens=1_000),
+        output_tokens=500,
+        total_tokens=2_500,
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(usage=usage))
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = AIClient(model="gpt-5.4-mini", openai_client=fake_client)
+        client.parse_structured_response(
+            response_model=AISmokeTestResult,
+            system_prompt="System prompt",
+            user_prompt="User prompt",
+            usage_context=AIUsageContext(
+                workspace_id=workspace_id,
+                feature=AIUsageFeature.STYLING_RECOMMENDATION,
+                metadata={"test": "usage"},
+            ),
+        )
+    finally:
+        get_settings.cache_clear()
+
+    connection = connect(database_url)
+    try:
+        event = connection.execute("SELECT * FROM ai_usage_events").fetchone()
+    finally:
+        connection.close()
+
+    assert event["workspace_id"] == workspace_id
+    assert event["feature"] == "styling_recommendation"
+    assert event["status"] == "succeeded"
+    assert event["model"] == "gpt-5.4-mini"
+    assert event["input_tokens"] == 2_000
+    assert event["cached_input_tokens"] == 1_000
+    assert event["output_tokens"] == 500
+    assert event["total_tokens"] == 2_500
+    assert event["credits_charged"] == 1
+    assert event["estimated_cost_usd"] == 0.003075
+    assert event["metadata_json"] == '{"test": "usage"}'
+
+
+def test_create_ai_client_requires_backend_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(AIConfigurationError, match="backend"):
+            create_ai_client()
+    finally:
+        get_settings.cache_clear()
+
+
+def test_ai_client_maps_openai_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeTimeoutError(Exception):
+        pass
+
+    class TimeoutResponses:
+        def parse(self, **kwargs):
+            raise FakeTimeoutError("request timed out")
+
+    monkeypatch.setattr(ai, "APITimeoutError", FakeTimeoutError)
+    client = AIClient(openai_client=SimpleNamespace(responses=TimeoutResponses()))
+
+    with pytest.raises(AITimeoutError, match="timed out"):
+        client.parse_structured_response(
+            response_model=AISmokeTestResult,
+            system_prompt="System prompt",
+            user_prompt="User prompt",
+        )
+
+
+def test_ai_client_maps_openai_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeAPIError(Exception):
+        pass
+
+    class ErrorResponses:
+        def parse(self, **kwargs):
+            raise FakeAPIError("bad gateway")
+
+    monkeypatch.setattr(ai, "APIError", FakeAPIError)
+    client = AIClient(openai_client=SimpleNamespace(responses=ErrorResponses()))
+
+    with pytest.raises(AIRequestError, match="failed"):
+        client.parse_structured_response(
+            response_model=AISmokeTestResult,
+            system_prompt="System prompt",
+            user_prompt="User prompt",
+        )
+
+
+def test_ai_smoke_test_endpoint_returns_structured_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run_ai_smoke_test(prompt: str) -> AISmokeTestResult:
+        assert prompt == "Teszt"
+        return AISmokeTestResult(
+            answer="Rendben",
+            checklist=["Pydantic valasz"],
+            confidence=0.88,
+        )
+
+    monkeypatch.setattr(ai_routes, "run_ai_smoke_test", fake_run_ai_smoke_test)
+    client = TestClient(create_app())
+
+    response = client.post("/ai/smoke-test", json={"prompt": "Teszt"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "Rendben",
+        "checklist": ["Pydantic valasz"],
+        "confidence": 0.88,
+    }
+
+
+def test_ai_usage_summary_endpoint_returns_workspace_quota(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        create_ai_usage_event(
+            connection,
+            AIUsageCreate(
+                workspace_id=workspace_id,
+                feature=AIUsageFeature.EYE_PHOTO_ANALYSIS,
+                status=AIUsageStatus.SUCCEEDED,
+                model="gpt-5.4-mini",
+                input_tokens=3_000,
+                output_tokens=700,
+                total_tokens=3_700,
+                estimated_cost_usd=0.0054,
+                credits_charged=2,
+            ),
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("AI_MONTHLY_CREDIT_LIMIT", "5")
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            f"/ai/usage/workspaces/{workspace_id}/summary",
+            params={"billing_month": current_billing_month()},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "workspace_id": workspace_id,
+        "billing_month": current_billing_month(),
+        "monthly_credit_limit": 5,
+        "credits_used": 2,
+        "credits_remaining": 3,
+        "event_count": 1,
+        "failed_event_count": 0,
+        "estimated_cost_usd": 0.0054,
+    }
+
+
+def test_ai_smoke_test_endpoint_returns_503_without_backend_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.post("/ai/smoke-test", json={"prompt": "Teszt"})
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 503
+    assert "OpenAI API key" in response.json()["detail"]

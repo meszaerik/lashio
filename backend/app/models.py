@@ -95,6 +95,19 @@ class ExtractedPageStatus(StrEnum):
     FAILED = "failed"
 
 
+class AIUsageFeature(StrEnum):
+    SMOKE_TEST = "smoke_test"
+    PDF_PAGE_ANALYSIS = "pdf_page_analysis"
+    EYE_PHOTO_ANALYSIS = "eye_photo_analysis"
+    STYLING_RECOMMENDATION = "styling_recommendation"
+    LASHMAP_GENERATION = "lashmap_generation"
+
+
+class AIUsageStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 class User(BaseModel):
     id: int
     name: str
@@ -137,6 +150,58 @@ class Analysis(BaseModel):
     eye_features: dict[str, Any] = Field(default_factory=dict)
     recommendations: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+class AIUsageContext(BaseModel):
+    feature: AIUsageFeature
+    workspace_id: int | None = Field(default=None, ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class AIUsageCreate(BaseModel):
+    feature: AIUsageFeature
+    status: AIUsageStatus
+    model: str = Field(min_length=1)
+    workspace_id: int | None = Field(default=None, ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    input_tokens: int = Field(default=0, ge=0)
+    cached_input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_usd: float = Field(default=0, ge=0)
+    credits_charged: int = Field(default=0, ge=0)
+    error_message: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class AIUsageEvent(BaseModel):
+    id: int
+    feature: AIUsageFeature
+    status: AIUsageStatus
+    model: str
+    workspace_id: int | None = None
+    user_id: int | None = None
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    estimated_cost_usd: float = 0
+    credits_charged: int = 0
+    error_message: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+
+
+class AIUsageSummary(BaseModel):
+    workspace_id: int = Field(ge=1)
+    billing_month: str = Field(pattern=r"^\d{4}-\d{2}$")
+    monthly_credit_limit: int = Field(ge=0)
+    credits_used: int = Field(ge=0)
+    credits_remaining: int = Field(ge=0)
+    event_count: int = Field(ge=0)
+    failed_event_count: int = Field(ge=0)
+    estimated_cost_usd: float = Field(ge=0)
 
 
 class LashmapZone(BaseModel):

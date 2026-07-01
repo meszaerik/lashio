@@ -125,12 +125,19 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 ## 4. Fazis: AI Feldolgozas
 
 ### 4.1 OpenAI backend integracio
-- [ ] OpenAI API kulcs csak backend oldalon
-- [ ] AI kliens letrehozasa `backend/app/ai.py` fajlban
-- [ ] Strukturalt Pydantic valaszmodellek az AI kimenetekhez
-- [ ] AI hiba es timeout kezeles
+- [x] OpenAI API kulcs csak backend oldalon
+- [x] AI kliens letrehozasa `backend/app/ai.py` fajlban
+- [x] Strukturalt Pydantic valaszmodellek az AI kimenetekhez
+- [x] AI hiba es timeout kezeles
 
 **Ellenorzes**: egy egyszeru teszt prompt strukturalt JSON/Pydantic valaszt ad, es hiba eseten ertheto backend hiba keletkezik.
+
+### 4.1a AI usage es quota alap
+- [x] AI hivasok workspace szintu naplozasa
+- [x] Tokenhasznalat, becsult koltseg es credit metadata tarolasa
+- [x] Havi credit keret summary backend endpointon
+
+**Ellenorzes**: egy AI hivas usage eventet ir, es workspace szinten latszik az aktualis havi credit felhasznalas.
 
 ### 4.2 PDF es abra AI elemzes
 - [ ] Egy PDF oldal szovegenek es kepenek elkuldese AI elemzesre

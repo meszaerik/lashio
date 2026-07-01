@@ -13,6 +13,10 @@ class Settings(BaseModel):
     uploads_dir: Path = Path("./data/uploads")
     rendered_pages_dir: Path = Path("./data/rendered-pages")
     exports_dir: Path = Path("./data/exports")
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-5.5"
+    openai_timeout_seconds: float = 20.0
+    ai_monthly_credit_limit: int = 50
     cors_origins: tuple[str, ...] = (
         "http://localhost:3000",
         "http://127.0.0.1:3000",
@@ -42,6 +46,10 @@ def get_settings() -> Settings:
         uploads_dir=Path(os.getenv("UPLOADS_DIR", "./data/uploads")),
         rendered_pages_dir=Path(os.getenv("RENDERED_PAGES_DIR", "./data/rendered-pages")),
         exports_dir=Path(os.getenv("EXPORTS_DIR", "./data/exports")),
+        openai_api_key=os.getenv("OPENAI_API_KEY") or None,
+        openai_model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
+        openai_timeout_seconds=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")),
+        ai_monthly_credit_limit=int(os.getenv("AI_MONTHLY_CREDIT_LIMIT", "50")),
         cors_origins=_split_origins(
             os.getenv(
                 "CORS_ORIGINS",
