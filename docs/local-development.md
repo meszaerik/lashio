@@ -1,0 +1,101 @@
+# Dreamlashes ONE - Local Development
+
+Ez a projekt jelenlegi, bevalt lokalis inditasi rendje. Ezt hasznald minden uj fejlesztoi session elejen.
+
+## Portok
+
+- Frontend: `http://127.0.0.1:3002`
+- DreamLashes backend: `http://127.0.0.1:8010`
+- Elemzes oldal: `http://127.0.0.1:3002/elemzes`
+
+Ne hasznald a `8000` portot DreamLashes backendhez. A gepen masik lokalis app is foglalhatja vagy ujraindithatja azt a portot.
+
+## Secret kezeles
+
+- OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe.
+- Az OpenAI kulcsot csak backend oldalon hasznaljuk.
+- Lokalis teszthez masold az aktualis OpenAI `sk-...` vagy `sk-proj-...` kulcsot a vagolapra, majd a backend indito script olvassa be `pbpaste`-tel.
+- Ha egy kulcs lathatova valik terminalban vagy kepernyokepen, azt a kulcsot revoke-old az OpenAI dashboardon, es keszits ujat.
+
+## Backend inditas
+
+1. Masold ki az OpenAI API secret key-t az OpenAI dashboardrol.
+2. Ne masolj utana semmi mast.
+3. Terminalban:
+
+```bash
+cd /Users/mesza.erik/Desktop/Code/DreamLashes_ONE
+bash backend/scripts/run_backend_with_clipboard_key.sh
+```
+
+A script:
+
+- ellenorzi, hogy a vagolapon `sk-` vagy `sk-proj-` kezdetu kulcs van-e;
+- nem irja ki a kulcsot;
+- `OPENAI_EYE_PHOTO_ANALYSIS_MODEL=gpt-5.4-mini` modellel indul;
+- alapbol `127.0.0.1:8010` porton inditja a FastAPI backendet.
+
+Sikeres indulasnal ilyesmit kell latni:
+
+```text
+Uvicorn running on http://127.0.0.1:8010
+Application startup complete.
+```
+
+## Frontend inditas
+
+Masik terminalban:
+
+```bash
+cd /Users/mesza.erik/Desktop/Code/DreamLashes_ONE/frontend
+pnpm dev --hostname 127.0.0.1 --port 3002
+```
+
+Ezutan nyisd meg:
+
+```text
+http://127.0.0.1:3002/elemzes
+```
+
+## Fotoelemzes teszteles
+
+Az elemzes oldalon:
+
+1. `Workspace ID`: `1`
+2. `Vendeg ID`: `1`
+3. Tolts fel egy teljes arc fotot.
+4. Tolts fel egy szemkozeli fotot.
+5. Kattints az `Elemzes inditasa` gombra.
+
+Korlatozasok:
+
+- egy foto legfeljebb 12 MB lehet;
+- a frontend kozvetlenul a `8010` backendnek kuldi a foto feltoltest;
+- a Next dev szerver `32mb` proxy limitet hasznal, de a foto feltoltesnel nem erre tamaszkodunk.
+
+## Review workflow
+
+Az AI eredmeny nem vegleges szakmai igazsag.
+
+- `Ellenorzesre var`: AI lefutott, szakember meg nem validalta.
+- `Jovahagyva`: az AI javaslata elfogadva.
+- `Javitva`: a szakember felulirta az AI javaslatot.
+- `Elutasitva`: az elemzes nem hasznalhato styling donteshez.
+
+`Javitva` statusznal toltsd ki a `Javitott szemforma` mezot. A kesobbi styling donteshez ez fogja felulirni az AI altal javasolt szemformat.
+
+## Gyors ellenorzes
+
+Backend health:
+
+```bash
+curl http://127.0.0.1:8010/health
+```
+
+Frontend:
+
+```bash
+open http://127.0.0.1:3002/elemzes
+```
+
+Ha a `8000` porton kapsz valaszt, az nem feltetlenul DreamLashes. A DreamLashes backend celportja jelenleg `8010`.

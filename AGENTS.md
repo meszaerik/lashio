@@ -11,6 +11,7 @@ Munka elott olvasd el ezeket:
 - `DESIGN.md`
 - `PLAN.md`
 - `BUILD.md`
+- `docs/local-development.md`
 
 Ezek a projekt donteseinek forrasai. Ha a beszélgetes es a dokumentumok elternek, kerj pontosítast vagy frissitsd a megfelelo dokumentumot.
 
@@ -50,17 +51,21 @@ Ezek a projekt donteseinek forrasai. Ha a beszélgetes es a dokumentumok elterne
 - Teszteles: pytest
 
 ## Parancsok
-Ezek a projekt felepulese soran pontosodnak.
+Lokalis fejlesztesnel a reszletes, aktualis inditasi rend forrasa:
+
+- `docs/local-development.md`
+
+Rovid aktualis rend:
 
 ```bash
-# Backend kesobb
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+# Backend: OpenAI API key legyen a vagolapon, a script nem irja ki.
+cd /Users/mesza.erik/Desktop/Code/DreamLashes_ONE
+bash backend/scripts/run_backend_with_clipboard_key.sh
 
-# Frontend kesobb
-cd frontend
-pnpm install
-pnpm dev
+# Frontend kulon terminalban.
+cd /Users/mesza.erik/Desktop/Code/DreamLashes_ONE/frontend
+pnpm dev --hostname 127.0.0.1 --port 3002
 ```
+
+Backend celport: `127.0.0.1:8010`. Frontend celport: `127.0.0.1:3002`.
+Ne hasznald a `8000` portot DreamLashes backendhez, mert mas lokalis app foglalhatja.

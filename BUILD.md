@@ -5,6 +5,19 @@ Ez a fajl lepesrol lepesre leirja, hogyan epul fel a Dreamlashes ONE. Minden lep
 
 A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodokepesnek: PDF-ek, styling abrak, tudasbazis, jovahagyas, lashmap logika. Az elofizeteses SaaS resz csak akkor jon, ha ez a mag mar megbizhato.
 
+## Lokalis Fejlesztoi Inditas
+
+Az aktualis, bevalt lokalis inditasi rend a `docs/local-development.md` fajlban van.
+
+Rovid osszefoglalo:
+
+- backend: `bash backend/scripts/run_backend_with_clipboard_key.sh`
+- backend port: `127.0.0.1:8010`
+- frontend: `pnpm dev --hostname 127.0.0.1 --port 3002`
+- elemzes oldal: `http://127.0.0.1:3002/elemzes`
+
+OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito script a vagolaprol olvassa be a kulcsot, es nem irja ki.
+
 ## 1. Fazis: Projekt Alapok
 
 ### 1.1 Projekt struktura es Git alapok
