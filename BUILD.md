@@ -158,6 +158,18 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 
 **Ellenorzes**: egy tesztfotohoz letrejon egy elemzesi rekord szemforma, szemallas es figyelmeztetes mezokkel.
 
+### 4.3a Fotoelemzes szakmai validalasa
+- [x] Az AI szemforma csak feltetelezett cimke: `ai_suggested_eye_shape`
+- [x] Emberi javitas mezoi: `human_corrected_eye_shape`, `reviewer_notes`
+- [x] Review statuszok: `pending_review`, `approved`, `corrected`, `rejected`
+- [x] Fotoelemzes alapbol `pending_review` statuszba kerul
+- [x] Backend muvelet az elemzes jovahagyasara, javitasara vagy elutasitasara
+- [x] Kesobbi styling donteshez a javitott szemforma felulirja az AI javaslatot
+- [x] `needs_new_photo` eseten a styling ajanlas inditasa blokkolt marad
+- [x] Styling ajanlas `approved` vagy `corrected` elemzesbol indulhat; nagyon magas confidence es warning nelkuli eset csak ovatos fallback
+
+**Ellenorzes**: a fotoelemzes nem tekinti vegleges igazsagnak az AI szemforma-cimket, es szakember altal javithato/jovahagyhato dontesi bemenetet ad.
+
 ### 4.4 Styling ajanlas jovahagyott tudasbol
 - [ ] Felismert szemjellemzok osszevetese jovahagyott szabalyokkal
 - [ ] Tobb styling ajanlas letrehozasa

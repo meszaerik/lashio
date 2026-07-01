@@ -18,6 +18,10 @@ from app.models import (
     AIUsageContext,
     AIUsageFeature,
     AnalysisStatus,
+    EyePhotoAnalysisReviewRequest,
+    EyePhotoAnalysisReviewResponse,
+    EyePhotoAnalysisStylingReadiness,
+    EyePhotoReviewStatus,
     PhotoType,
 )
 
@@ -34,6 +38,10 @@ ALLOWED_EYE_PHOTO_CONTENT_TYPES = {
 
 
 class EyePhotoAnalysisInputError(ValueError):
+    pass
+
+
+class EyePhotoAnalysisNotFoundError(ValueError):
     pass
 
 
@@ -58,11 +66,15 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "Teljes arc fotot es szemkozeli fotot kapsz muszempilla styling elokesziteshez. "
     "Csak lathato, kepbol kovetkeztetheto szem- es pilla jellemzoket adj vissza; "
     "ne adj styling ajanlast, ne hasznalj oktatasi szabalyokat, es ne talalj ki nem "
-    "lathato adatot. Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
+    "lathato adatot. A szemforma csak feltetelezett cimke, ezert az "
+    "ai_suggested_eye_shape mezoben add vissza, ne vegleges szakmai igazsagkent. "
+    "Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
     "eleg szakmai elemzeshez, allitsd needs_new_photo=true ertekre, adj konkret "
     "retake_reasons listat, es az ismeretlen feature mezokbe ird: nem megallapithato. "
     "A valasz magyar legyen, rovid, strukturalt es szakember altal ellenorizheto."
 )
+
+HIGH_CONFIDENCE_STYLING_THRESHOLD = 0.95
 
 
 def create_eye_photo_analysis_ai_client() -> AIClient:
@@ -169,6 +181,10 @@ def analyze_eye_photos(
         needs_new_photo=analysis.needs_new_photo,
         retake_reasons=analysis.retake_reasons,
         confidence=analysis.confidence,
+        ai_suggested_eye_shape=analysis.features.ai_suggested_eye_shape,
+        human_corrected_eye_shape=None,
+        review_status=EyePhotoReviewStatus.PENDING_REVIEW,
+        reviewer_notes=None,
         features=analysis.features,
         warnings=analysis.warnings,
     )
@@ -307,9 +323,11 @@ def _build_eye_photo_user_content(
         "Feladat: elemezd a ket feltoltott fotot muszempilla styling elokesziteshez.\n"
         f"Teljes arc foto ID: {full_face.id}, fajl: {full_face.file_path}\n"
         f"Szemkozeli foto ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}\n\n"
-        "Add vissza a szemformat, szemallast/tavolsagot, kulso szemzug iranyat, "
-        "szemhej allapotat, szemoldok helyzetet, termeszetes pillaallomany becsult "
-        "suruseget, iranyat es teherbirasat, valamint a lathato aszimmetriakat. "
+        "Add vissza a feltetelezett szemformat az ai_suggested_eye_shape mezoben, "
+        "de a szakmai dontes alapja elsosorban a kulso szemzug iranya, "
+        "szemallast/tavolsag, szemhej takarasa, szemoldok helyzete, termeszetes "
+        "pillaallomany becsult surusege, iranya es teherbirasa, valamint a lathato "
+        "aszimmetria legyen. "
         "Ha barmely foto nem alkalmas megbizhato elemzesre, needs_new_photo legyen true "
         "es a retake_reasons legyen konkret, gyakorlatias lista."
     )
@@ -340,11 +358,13 @@ def _create_analysis_record(
     eye_closeup: StoredEyePhoto,
     analysis: AIEyePhotoAnalysisOutput,
 ) -> int:
+    features = analysis.features.model_dump(mode="json")
     eye_features = {
         "feature": AIUsageFeature.EYE_PHOTO_ANALYSIS.value,
         "photo_quality": analysis.photo_quality,
         "is_photo_suitable": analysis.is_photo_suitable,
-        "features": analysis.features.model_dump(mode="json"),
+        "ai_suggested_eye_shape": analysis.features.ai_suggested_eye_shape,
+        "features": features,
     }
     connection.execute(
         """
@@ -355,13 +375,17 @@ def _create_analysis_record(
             eye_closeup_photo_id,
             status,
             confidence,
+            ai_suggested_eye_shape,
+            human_corrected_eye_shape,
+            review_status,
+            reviewer_notes,
             eye_features_json,
             recommendations_json,
             warnings_json,
             needs_new_photo,
             retake_reasons_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.workspace_id,
@@ -370,6 +394,10 @@ def _create_analysis_record(
             eye_closeup.id,
             AnalysisStatus.COMPLETED.value,
             analysis.confidence,
+            analysis.features.ai_suggested_eye_shape,
+            None,
+            EyePhotoReviewStatus.PENDING_REVIEW.value,
+            None,
             json.dumps(eye_features, ensure_ascii=False, sort_keys=True),
             "[]",
             json.dumps(analysis.warnings, ensure_ascii=False, sort_keys=True),
@@ -379,3 +407,220 @@ def _create_analysis_record(
     )
     connection.commit()
     return int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+
+
+def review_eye_photo_analysis(
+    analysis_id: int,
+    payload: EyePhotoAnalysisReviewRequest,
+) -> EyePhotoAnalysisReviewResponse:
+    connection = connect()
+    try:
+        return update_eye_photo_analysis_review(connection, analysis_id, payload)
+    finally:
+        connection.close()
+
+
+def update_eye_photo_analysis_review(
+    connection: sqlite3.Connection,
+    analysis_id: int,
+    payload: EyePhotoAnalysisReviewRequest,
+) -> EyePhotoAnalysisReviewResponse:
+    _get_analysis_row(
+        connection,
+        analysis_id=analysis_id,
+        workspace_id=payload.workspace_id,
+    )
+    connection.execute(
+        """
+        UPDATE analyses
+        SET
+            review_status = ?,
+            human_corrected_eye_shape = ?,
+            reviewer_notes = ?,
+            updated_at = datetime('now')
+        WHERE id = ? AND workspace_id = ?
+        """,
+        (
+            payload.review_status.value,
+            payload.human_corrected_eye_shape,
+            payload.reviewer_notes,
+            analysis_id,
+            payload.workspace_id,
+        ),
+    )
+    connection.commit()
+    row = _get_analysis_row(
+        connection,
+        analysis_id=analysis_id,
+        workspace_id=payload.workspace_id,
+    )
+    return _review_response_from_row(row)
+
+
+def get_eye_photo_analysis_styling_readiness(
+    connection: sqlite3.Connection,
+    *,
+    analysis_id: int,
+    workspace_id: int,
+) -> EyePhotoAnalysisStylingReadiness:
+    row = _get_analysis_row(
+        connection,
+        analysis_id=analysis_id,
+        workspace_id=workspace_id,
+    )
+    return _styling_readiness_from_row(row)
+
+
+def _get_analysis_row(
+    connection: sqlite3.Connection,
+    *,
+    analysis_id: int,
+    workspace_id: int,
+) -> sqlite3.Row:
+    row = connection.execute(
+        """
+        SELECT *
+        FROM analyses
+        WHERE id = ? AND workspace_id = ?
+        """,
+        (analysis_id, workspace_id),
+    ).fetchone()
+    if row is None:
+        raise EyePhotoAnalysisNotFoundError(
+            f"Eye photo analysis {analysis_id} does not exist in workspace {workspace_id}."
+        )
+    return row
+
+
+def _review_response_from_row(row: sqlite3.Row) -> EyePhotoAnalysisReviewResponse:
+    readiness = _styling_readiness_from_row(row)
+    return EyePhotoAnalysisReviewResponse(
+        analysis_id=int(row["id"]),
+        workspace_id=int(row["workspace_id"]),
+        client_id=int(row["client_id"]),
+        ai_suggested_eye_shape=_suggested_eye_shape_from_row(row),
+        human_corrected_eye_shape=_optional_text(row["human_corrected_eye_shape"]),
+        review_status=EyePhotoReviewStatus(str(row["review_status"])),
+        reviewer_notes=_optional_text(row["reviewer_notes"]),
+        styling_readiness=readiness,
+    )
+
+
+def _styling_readiness_from_row(row: sqlite3.Row) -> EyePhotoAnalysisStylingReadiness:
+    review_status = EyePhotoReviewStatus(str(row["review_status"]))
+    confidence = _optional_float(row["confidence"])
+    warnings = _json_string_list(row["warnings_json"])
+    needs_new_photo = bool(row["needs_new_photo"])
+    suggested_eye_shape = _suggested_eye_shape_from_row(row)
+    corrected_eye_shape = _optional_text(row["human_corrected_eye_shape"])
+
+    can_start_styling = False
+    decision_basis = "pending_review"
+    effective_eye_shape: str | None = None
+    requires_caution = False
+    block_reason: str | None = "Analysis is waiting for professional review."
+
+    if needs_new_photo:
+        decision_basis = "needs_new_photo"
+        block_reason = "Photo analysis requested a new photo."
+    elif review_status == EyePhotoReviewStatus.REJECTED:
+        decision_basis = "rejected"
+        block_reason = "Professional review rejected this analysis."
+    elif review_status == EyePhotoReviewStatus.CORRECTED:
+        decision_basis = "human_corrected"
+        effective_eye_shape = corrected_eye_shape
+        if effective_eye_shape is None:
+            decision_basis = "missing_eye_shape"
+            block_reason = "Corrected review is missing a corrected eye shape."
+        else:
+            can_start_styling = True
+            block_reason = None
+    elif review_status == EyePhotoReviewStatus.APPROVED:
+        decision_basis = "human_approved"
+        effective_eye_shape = suggested_eye_shape
+        if effective_eye_shape is None:
+            decision_basis = "missing_eye_shape"
+            block_reason = "Approved review is missing an AI suggested eye shape."
+        else:
+            can_start_styling = True
+            block_reason = None
+    elif (
+        confidence is not None
+        and confidence >= HIGH_CONFIDENCE_STYLING_THRESHOLD
+        and not warnings
+        and suggested_eye_shape is not None
+    ):
+        can_start_styling = True
+        decision_basis = "high_confidence_unreviewed"
+        effective_eye_shape = suggested_eye_shape
+        requires_caution = True
+        block_reason = None
+
+    return EyePhotoAnalysisStylingReadiness(
+        analysis_id=int(row["id"]),
+        workspace_id=int(row["workspace_id"]),
+        client_id=int(row["client_id"]),
+        can_start_styling=can_start_styling,
+        decision_basis=decision_basis,
+        effective_eye_shape=effective_eye_shape,
+        review_status=review_status,
+        confidence=confidence,
+        needs_new_photo=needs_new_photo,
+        warnings=warnings,
+        requires_caution=requires_caution,
+        block_reason=block_reason,
+    )
+
+
+def _suggested_eye_shape_from_row(row: sqlite3.Row) -> str | None:
+    suggested_eye_shape = _optional_text(row["ai_suggested_eye_shape"])
+    if suggested_eye_shape is not None:
+        return suggested_eye_shape
+
+    eye_features = _json_mapping(row["eye_features_json"])
+    suggested_eye_shape = _optional_text(eye_features.get("ai_suggested_eye_shape"))
+    if suggested_eye_shape is not None:
+        return suggested_eye_shape
+
+    nested_features = eye_features.get("features")
+    if isinstance(nested_features, dict):
+        return _optional_text(
+            nested_features.get("ai_suggested_eye_shape")
+            or nested_features.get("eye_shape")
+        )
+    return None
+
+
+def _json_mapping(raw_value: Any) -> dict[str, Any]:
+    if not raw_value:
+        return {}
+    try:
+        parsed = json.loads(str(raw_value))
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _json_string_list(raw_value: Any) -> list[str]:
+    if not raw_value:
+        return []
+    try:
+        parsed = json.loads(str(raw_value))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(item) for item in parsed if str(item).strip()]
+
+
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    return float(value)

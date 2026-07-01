@@ -8,6 +8,7 @@ import zlib
 
 from app.config import get_settings
 from app.models import (
+    EyePhotoReviewStatus,
     EyeShapeType,
     ExtractedPageStatus,
     LashmapSource,
@@ -85,6 +86,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         eye_closeup_photo_id INTEGER,
         status TEXT NOT NULL DEFAULT 'draft',
         confidence REAL,
+        ai_suggested_eye_shape TEXT,
+        human_corrected_eye_shape TEXT,
+        review_status TEXT NOT NULL DEFAULT 'pending_review',
+        reviewer_notes TEXT,
         eye_features_json TEXT NOT NULL DEFAULT '{}',
         recommendations_json TEXT NOT NULL DEFAULT '[]',
         warnings_json TEXT NOT NULL DEFAULT '[]',
@@ -445,6 +450,17 @@ def _ensure_analysis_photo_columns(connection: sqlite3.Connection) -> None:
         connection.execute(
             "ALTER TABLE analyses ADD COLUMN retake_reasons_json TEXT NOT NULL DEFAULT '[]'"
         )
+    if "ai_suggested_eye_shape" not in columns:
+        connection.execute("ALTER TABLE analyses ADD COLUMN ai_suggested_eye_shape TEXT")
+    if "human_corrected_eye_shape" not in columns:
+        connection.execute("ALTER TABLE analyses ADD COLUMN human_corrected_eye_shape TEXT")
+    if "review_status" not in columns:
+        connection.execute(
+            "ALTER TABLE analyses ADD COLUMN review_status TEXT NOT NULL DEFAULT "
+            f"'{EyePhotoReviewStatus.PENDING_REVIEW.value}'"
+        )
+    if "reviewer_notes" not in columns:
+        connection.execute("ALTER TABLE analyses ADD COLUMN reviewer_notes TEXT")
 
 
 def _ensure_lashmap_asymmetry_columns(connection: sqlite3.Connection) -> None:

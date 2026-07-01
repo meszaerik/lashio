@@ -70,6 +70,13 @@ class KnowledgeItemStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class EyePhotoReviewStatus(StrEnum):
+    PENDING_REVIEW = "pending_review"
+    APPROVED = "approved"
+    CORRECTED = "corrected"
+    REJECTED = "rejected"
+
+
 class KnowledgeItemType(StrEnum):
     STYLING_RULE = "styling_rule"
     EYE_SHAPE_RULE = "eye_shape_rule"
@@ -149,6 +156,10 @@ class Analysis(BaseModel):
     eye_closeup_photo_id: int | None = None
     status: AnalysisStatus = AnalysisStatus.DRAFT
     confidence: float | None = None
+    ai_suggested_eye_shape: str | None = None
+    human_corrected_eye_shape: str | None = None
+    review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
+    reviewer_notes: str | None = None
     eye_features: dict[str, Any] = Field(default_factory=dict)
     recommendations: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -245,7 +256,7 @@ class AIPDFPageAnalysisResponse(BaseModel):
 
 
 class EyePhotoFeatureSet(BaseModel):
-    eye_shape: str = Field(min_length=1, max_length=160)
+    ai_suggested_eye_shape: str = Field(min_length=1, max_length=160)
     eye_spacing: str = Field(min_length=1, max_length=160)
     outer_corner_direction: str = Field(min_length=1, max_length=160)
     eyelid_state: str = Field(min_length=1, max_length=160)
@@ -255,6 +266,19 @@ class EyePhotoFeatureSet(BaseModel):
     natural_lash_load_capacity: str | None = Field(default=None, max_length=180)
     asymmetry_notes: str | None = Field(default=None, max_length=400)
     visible_constraints: list[str] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_eye_shape(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "ai_suggested_eye_shape" not in data:
+            legacy_eye_shape = data.get("eye_shape")
+            if legacy_eye_shape is not None:
+                return {**data, "ai_suggested_eye_shape": legacy_eye_shape}
+        return data
+
+    @property
+    def eye_shape(self) -> str:
+        return self.ai_suggested_eye_shape
 
 
 class AIEyePhotoAnalysisRequest(BaseModel):
@@ -287,8 +311,74 @@ class AIEyePhotoAnalysisResponse(BaseModel):
     needs_new_photo: bool
     retake_reasons: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0, le=1)
+    ai_suggested_eye_shape: str = Field(min_length=1, max_length=160)
+    human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
+    reviewer_notes: str | None = Field(default=None, max_length=800)
     features: EyePhotoFeatureSet
     warnings: list[str] = Field(default_factory=list)
+
+
+class EyePhotoAnalysisReviewRequest(BaseModel):
+    workspace_id: int = Field(ge=1)
+    review_status: EyePhotoReviewStatus
+    human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    reviewer_notes: str | None = Field(default=None, max_length=800)
+
+    @model_validator(mode="after")
+    def validate_review_payload(self) -> "EyePhotoAnalysisReviewRequest":
+        corrected = _normalized_optional_text(self.human_corrected_eye_shape)
+        notes = _normalized_optional_text(self.reviewer_notes)
+        if self.review_status == EyePhotoReviewStatus.CORRECTED and corrected is None:
+            raise ValueError("human_corrected_eye_shape is required for corrected reviews.")
+        if self.review_status != EyePhotoReviewStatus.CORRECTED and corrected is not None:
+            raise ValueError(
+                "human_corrected_eye_shape can only be set when review_status is corrected."
+            )
+        self.human_corrected_eye_shape = corrected
+        self.reviewer_notes = notes
+        return self
+
+
+class EyePhotoAnalysisStylingReadiness(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    can_start_styling: bool
+    decision_basis: Literal[
+        "human_approved",
+        "human_corrected",
+        "high_confidence_unreviewed",
+        "pending_review",
+        "rejected",
+        "needs_new_photo",
+        "missing_eye_shape",
+    ]
+    effective_eye_shape: str | None = Field(default=None, max_length=160)
+    review_status: EyePhotoReviewStatus
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    needs_new_photo: bool = False
+    warnings: list[str] = Field(default_factory=list)
+    requires_caution: bool = False
+    block_reason: str | None = None
+
+
+class EyePhotoAnalysisReviewResponse(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    ai_suggested_eye_shape: str | None = Field(default=None, max_length=160)
+    human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    review_status: EyePhotoReviewStatus
+    reviewer_notes: str | None = Field(default=None, max_length=800)
+    styling_readiness: EyePhotoAnalysisStylingReadiness
+
+
+def _normalized_optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.strip()
+    return text or None
 
 
 class LashmapSubzone(BaseModel):

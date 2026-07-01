@@ -15,7 +15,12 @@ from app.ai import (
     AITimeoutError,
     create_ai_client,
 )
-from app.ai_eye import EyePhotoUpload, analyze_eye_photos
+from app.ai_eye import (
+    EyePhotoUpload,
+    analyze_eye_photos,
+    get_eye_photo_analysis_styling_readiness,
+    update_eye_photo_analysis_review,
+)
 from app.ai_pdf import analyze_pdf_page
 from app.ai_usage import create_ai_usage_event, current_billing_month
 from app.config import get_settings
@@ -24,6 +29,9 @@ from app.main import create_app
 from app.models import (
     AIEyePhotoAnalysisOutput,
     AIEyePhotoAnalysisRequest,
+    EyePhotoAnalysisReviewRequest,
+    EyePhotoAnalysisReviewResponse,
+    EyePhotoAnalysisStylingReadiness,
     AIEyePhotoAnalysisResponse,
     AIPDFPageAnalysisOutput,
     AIPDFPageAnalysisRequest,
@@ -34,6 +42,7 @@ from app.models import (
     AIUsageFeature,
     AIUsageStatus,
     AnalysisStatus,
+    EyePhotoReviewStatus,
     EyePhotoFeatureSet,
     KnowledgeItemStatus,
     KnowledgeItemType,
@@ -276,7 +285,7 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
         retake_reasons=["Keszits elesebb szemkozeli fotot nyitott szemmel."],
         confidence=0.46,
         features=EyePhotoFeatureSet(
-            eye_shape="kerekebb mandula",
+            ai_suggested_eye_shape="kerekebb mandula",
             eye_spacing="atlagos tavolsag",
             outer_corner_direction="enyhen lefele ivelo",
             eyelid_state="reszben rejtett szemhej",
@@ -341,6 +350,11 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
             (result.analysis_id,),
         ).fetchone()
         usage_event = connection.execute("SELECT * FROM ai_usage_events").fetchone()
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=result.analysis_id,
+            workspace_id=workspace_id,
+        )
     finally:
         connection.close()
         get_settings.cache_clear()
@@ -349,7 +363,10 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert result.full_face_photo_id != result.eye_closeup_photo_id
     assert result.needs_new_photo is True
     assert result.retake_reasons == ["Keszits elesebb szemkozeli fotot nyitott szemmel."]
-    assert result.features.eye_shape == "kerekebb mandula"
+    assert result.ai_suggested_eye_shape == "kerekebb mandula"
+    assert result.human_corrected_eye_shape is None
+    assert result.review_status == EyePhotoReviewStatus.PENDING_REVIEW
+    assert result.features.ai_suggested_eye_shape == "kerekebb mandula"
 
     assert len(photo_rows) == 2
     assert photo_rows[0]["photo_type"] == "full_face"
@@ -362,14 +379,24 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert analysis_row["eye_closeup_photo_id"] == result.eye_closeup_photo_id
     assert analysis_row["status"] == "completed"
     assert analysis_row["confidence"] == 0.46
+    assert analysis_row["ai_suggested_eye_shape"] == "kerekebb mandula"
+    assert analysis_row["human_corrected_eye_shape"] is None
+    assert analysis_row["review_status"] == "pending_review"
+    assert analysis_row["reviewer_notes"] is None
     assert analysis_row["needs_new_photo"] == 1
     assert json.loads(analysis_row["retake_reasons_json"]) == result.retake_reasons
     stored_features = json.loads(analysis_row["eye_features_json"])
     assert stored_features["feature"] == "eye_photo_analysis"
+    assert stored_features["ai_suggested_eye_shape"] == "kerekebb mandula"
+    assert stored_features["features"]["ai_suggested_eye_shape"] == "kerekebb mandula"
     assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele ivelo"
     assert json.loads(analysis_row["warnings_json"]) == [
         "Alacsony bizonyossag miatt szakmai ellenorzes szukseges."
     ]
+
+    assert readiness.can_start_styling is False
+    assert readiness.decision_basis == "needs_new_photo"
+    assert readiness.block_reason == "Photo analysis requested a new photo."
 
     user_content = fake_client.responses.last_request["input"][1]["content"]
     assert user_content[0]["type"] == "input_text"
@@ -388,6 +415,104 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert usage_event["cached_input_tokens"] == 200
     assert usage_event["output_tokens"] == 700
     assert usage_event["credits_charged"] == 2
+
+
+def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A fotok elesek es megfelelo szogbol keszultek.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.78,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandula",
+            eye_spacing="atlagos tavolsag",
+            outer_corner_direction="egyenes",
+            eyelid_state="reszben takart szemhej",
+            brow_position="alacsonyabb szemoldok",
+            natural_lash_density="kozepes suruseg",
+            natural_lash_direction="felfele tarto pillairany",
+            natural_lash_load_capacity="kozepes becsult teherbiras",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemkozeli.png",
+                content_type="image/png",
+                content=b"eye-closeup-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.4-mini",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        review = update_eye_photo_analysis_review(
+            connection,
+            result.analysis_id,
+            EyePhotoAnalysisReviewRequest(
+                workspace_id=workspace_id,
+                review_status=EyePhotoReviewStatus.CORRECTED,
+                human_corrected_eye_shape="rejtett szemheju",
+                reviewer_notes="A szemhej takarasa miatt nem sima mandula.",
+            ),
+        )
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=result.analysis_id,
+            workspace_id=workspace_id,
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.review_status == EyePhotoReviewStatus.PENDING_REVIEW
+    assert result.ai_suggested_eye_shape == "mandula"
+    assert review.review_status == EyePhotoReviewStatus.CORRECTED
+    assert review.ai_suggested_eye_shape == "mandula"
+    assert review.human_corrected_eye_shape == "rejtett szemheju"
+    assert review.reviewer_notes == "A szemhej takarasa miatt nem sima mandula."
+    assert review.styling_readiness.can_start_styling is True
+    assert review.styling_readiness.decision_basis == "human_corrected"
+    assert review.styling_readiness.effective_eye_shape == "rejtett szemheju"
+    assert readiness.effective_eye_shape == "rejtett szemheju"
+    assert analysis_row["review_status"] == "corrected"
+    assert analysis_row["human_corrected_eye_shape"] == "rejtett szemheju"
 
 
 def test_create_ai_client_requires_backend_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -531,8 +656,12 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
             needs_new_photo=False,
             retake_reasons=[],
             confidence=0.82,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape=None,
+            review_status=EyePhotoReviewStatus.PENDING_REVIEW,
+            reviewer_notes=None,
             features=EyePhotoFeatureSet(
-                eye_shape="mandula",
+                ai_suggested_eye_shape="mandula",
                 eye_spacing="atlagos",
                 outer_corner_direction="egyenes",
                 eyelid_state="nyitott szemhej",
@@ -559,8 +688,68 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
     assert response.status_code == 201
     assert response.json()["analysis_id"] == 12
     assert response.json()["full_face_photo_id"] == 20
-    assert response.json()["features"]["eye_shape"] == "mandula"
+    assert response.json()["ai_suggested_eye_shape"] == "mandula"
+    assert response.json()["review_status"] == "pending_review"
+    assert response.json()["features"]["ai_suggested_eye_shape"] == "mandula"
     assert response.json()["needs_new_photo"] is False
+
+
+def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_review_eye_photo_analysis(
+        analysis_id: int,
+        payload: EyePhotoAnalysisReviewRequest,
+    ) -> EyePhotoAnalysisReviewResponse:
+        assert analysis_id == 12
+        assert payload.workspace_id == 3
+        assert payload.review_status == EyePhotoReviewStatus.CORRECTED
+        assert payload.human_corrected_eye_shape == "rejtett szemheju"
+        assert payload.reviewer_notes == "Szakmai javitas."
+        readiness = EyePhotoAnalysisStylingReadiness(
+            analysis_id=analysis_id,
+            workspace_id=payload.workspace_id,
+            client_id=5,
+            can_start_styling=True,
+            decision_basis="human_corrected",
+            effective_eye_shape=payload.human_corrected_eye_shape,
+            review_status=payload.review_status,
+            confidence=0.82,
+            needs_new_photo=False,
+            warnings=[],
+            requires_caution=False,
+            block_reason=None,
+        )
+        return EyePhotoAnalysisReviewResponse(
+            analysis_id=analysis_id,
+            workspace_id=payload.workspace_id,
+            client_id=5,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape=payload.human_corrected_eye_shape,
+            review_status=payload.review_status,
+            reviewer_notes=payload.reviewer_notes,
+            styling_readiness=readiness,
+        )
+
+    monkeypatch.setattr(ai_routes, "review_eye_photo_analysis", fake_review_eye_photo_analysis)
+    client = TestClient(create_app())
+
+    response = client.patch(
+        "/ai/eye-photos/analyses/12/review",
+        json={
+            "workspace_id": 3,
+            "review_status": "corrected",
+            "human_corrected_eye_shape": "rejtett szemheju",
+            "reviewer_notes": "Szakmai javitas.",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["review_status"] == "corrected"
+    assert response.json()["human_corrected_eye_shape"] == "rejtett szemheju"
+    assert response.json()["styling_readiness"]["can_start_styling"] is True
+    assert response.json()["styling_readiness"]["decision_basis"] == "human_corrected"
+    assert response.json()["styling_readiness"]["effective_eye_shape"] == "rejtett szemheju"
 
 
 def test_ai_usage_summary_endpoint_returns_workspace_quota(

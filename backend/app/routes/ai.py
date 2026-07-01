@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 
 from app.ai_usage import summarize_ai_usage
 from app.ai import (
@@ -12,8 +12,11 @@ from app.ai import (
     run_ai_smoke_test,
 )
 from app.ai_eye import (
+    EyePhotoAnalysisNotFoundError,
     EyePhotoAnalysisInputError,
     EyePhotoUpload,
+    get_eye_photo_analysis_styling_readiness,
+    review_eye_photo_analysis,
     run_eye_photo_analysis,
 )
 from app.ai_pdf import PDFPageAnalysisNotFoundError, run_pdf_page_analysis
@@ -24,6 +27,9 @@ from app.models import (
     AIPDFPageAnalysisRequest,
     AIPDFPageAnalysisResponse,
     AIUsageSummary,
+    EyePhotoAnalysisReviewRequest,
+    EyePhotoAnalysisReviewResponse,
+    EyePhotoAnalysisStylingReadiness,
 )
 
 
@@ -106,6 +112,44 @@ async def create_eye_photo_analysis(
         raise HTTPException(status_code=504, detail=exc.public_message) from exc
     except AIRequestError as exc:
         raise HTTPException(status_code=502, detail=exc.public_message) from exc
+
+
+@router.patch(
+    "/eye-photos/analyses/{analysis_id}/review",
+    response_model=EyePhotoAnalysisReviewResponse,
+)
+def patch_eye_photo_analysis_review(
+    analysis_id: int,
+    payload: EyePhotoAnalysisReviewRequest,
+) -> EyePhotoAnalysisReviewResponse:
+    try:
+        return review_eye_photo_analysis(analysis_id, payload)
+    except EyePhotoAnalysisNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EyePhotoAnalysisInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/eye-photos/analyses/{analysis_id}/styling-readiness",
+    response_model=EyePhotoAnalysisStylingReadiness,
+)
+def get_eye_photo_styling_readiness(
+    analysis_id: int,
+    workspace_id: int = Query(ge=1),
+) -> EyePhotoAnalysisStylingReadiness:
+    connection = connect()
+    try:
+        try:
+            return get_eye_photo_analysis_styling_readiness(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            )
+        except EyePhotoAnalysisNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        connection.close()
 
 
 @router.get(
