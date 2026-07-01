@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - exercised through configuration checks
 
 
 StructuredResponseT = TypeVar("StructuredResponseT", bound=BaseModel)
+AIUserContent = str | list[dict[str, Any]]
 
 
 class AIConfigurationError(RuntimeError):
@@ -88,7 +89,7 @@ class AIClient:
         *,
         response_model: type[StructuredResponseT],
         system_prompt: str,
-        user_prompt: str,
+        user_prompt: AIUserContent,
         usage_context: AIUsageContext | None = None,
     ) -> StructuredResponseT:
         response: Any | None = None

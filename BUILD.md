@@ -140,11 +140,11 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: egy AI hivas usage eventet ir, es workspace szinten latszik az aktualis havi credit felhasznalas.
 
 ### 4.2 PDF es abra AI elemzes
-- [ ] Egy PDF oldal szovegenek es kepenek elkuldese AI elemzesre
-- [ ] Styling szabalyok kinyerese strukturalt formatumban
-- [ ] Lashmap minta vagy abra felismeresenek jelolese
-- [ ] Forras PDF es oldalszam kotelezo mentese
-- [ ] AI kimenet mindig ellenorzesre var statuszba kerul
+- [x] Egy PDF oldal szovegenek es kepenek elkuldese AI elemzesre
+- [x] Styling szabalyok kinyerese strukturalt formatumban
+- [x] Lashmap minta vagy abra felismeresenek jelolese
+- [x] Forras PDF es oldalszam kotelezo mentese
+- [x] AI kimenet mindig ellenorzesre var statuszba kerul
 
 **Ellenorzes**: egy styling oldalbol letrejon legalabb egy ellenorzesre varo tudaselem, forrasoldallal egyutt.
 

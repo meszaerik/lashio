@@ -1,5 +1,6 @@
-from types import SimpleNamespace
 from pathlib import Path
+from typing import Any
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 import pytest
@@ -13,15 +14,22 @@ from app.ai import (
     AITimeoutError,
     create_ai_client,
 )
+from app.ai_pdf import analyze_pdf_page
 from app.ai_usage import create_ai_usage_event, current_billing_month
 from app.config import get_settings
 from app.database import connect, initialize_database
 from app.main import create_app
 from app.models import (
+    AIPDFPageAnalysisOutput,
+    AIPDFPageAnalysisRequest,
+    AIPDFPageAnalysisResponse,
+    AIPDFPageFinding,
     AIUsageContext,
     AIUsageCreate,
     AIUsageFeature,
     AIUsageStatus,
+    KnowledgeItemStatus,
+    KnowledgeItemType,
 )
 from app.routes import ai as ai_routes
 
@@ -29,7 +37,7 @@ from app.routes import ai as ai_routes
 class FakeResponses:
     def __init__(
         self,
-        parsed_response: AISmokeTestResult | None = None,
+        parsed_response: Any | None = None,
         usage=None,
     ) -> None:
         self.parsed_response = parsed_response or AISmokeTestResult(
@@ -74,6 +82,32 @@ def test_ai_client_parses_structured_response() -> None:
         ],
         "text_format": AISmokeTestResult,
     }
+
+
+def test_ai_client_accepts_multimodal_user_content() -> None:
+    fake_client = FakeOpenAIClient()
+    client = AIClient(
+        model="gpt-test",
+        timeout_seconds=3,
+        openai_client=fake_client,
+    )
+    user_content = [
+        {"type": "input_text", "text": "PDF oldal szovege"},
+        {
+            "type": "input_image",
+            "image_url": "data:image/png;base64,ZmFrZQ==",
+            "detail": "high",
+        },
+    ]
+
+    result = client.parse_structured_response(
+        response_model=AISmokeTestResult,
+        system_prompt="System prompt",
+        user_prompt=user_content,
+    )
+
+    assert result.answer == "Az AI integracio mukodik."
+    assert fake_client.responses.last_request["input"][1]["content"] == user_content
 
 
 def test_ai_client_logs_usage_event_when_context_is_provided(
@@ -131,6 +165,95 @@ def test_ai_client_logs_usage_event_when_context_is_provided(
     assert event["credits_charged"] == 1
     assert event["estimated_cost_usd"] == 0.003075
     assert event["metadata_json"] == '{"test": "usage"}'
+
+
+def test_pdf_page_analysis_creates_review_items_and_logs_usage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIPDFPageAnalysisOutput(
+        summary="Az oldal Cat Eye stylinghez ad szakmai szabalyokat.",
+        has_lashmap_diagram=True,
+        diagram_notes="A renderelt kepen zonas lashmap abra latszik.",
+        findings=[
+            AIPDFPageFinding(
+                item_type=KnowledgeItemType.STYLING_RULE,
+                title="Cat Eye kerek szemnel ovatosan hasznalando",
+                body=(
+                    "Kerek szemnel a Cat Eye kulso hangsulya csak akkor jo, "
+                    "ha nem huzza le optikailag a tekintetet."
+                ),
+                source_quote="Cat Eye es kerek szem",
+                confidence=0.84,
+            )
+        ],
+        warnings=["Az oldalt szakembernek kell jovahagynia."],
+    )
+    usage = SimpleNamespace(
+        input_tokens=4_000,
+        input_tokens_details=SimpleNamespace(cached_tokens=500),
+        output_tokens=800,
+        total_tokens=4_800,
+    )
+    fake_client = FakeOpenAIClient(
+        FakeResponses(parsed_response=analysis_output, usage=usage)
+    )
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        rendered_page_id = int(
+            connection.execute("SELECT id FROM rendered_pages LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_pdf_page(
+            connection,
+            rendered_page_id,
+            AIPDFPageAnalysisRequest(workspace_id=workspace_id, user_id=1),
+            client_factory=lambda: AIClient(
+                model="gpt-5.4-mini",
+                openai_client=fake_client,
+            ),
+            project_roots=(tmp_path,),
+        )
+        usage_event = connection.execute("SELECT * FROM ai_usage_events").fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.rendered_page_id == rendered_page_id
+    assert result.source_page == 1
+    assert result.has_lashmap_diagram is True
+    assert result.image_detail == "high"
+    assert len(result.extracted_items) == 1
+    assert result.extracted_items[0].status == KnowledgeItemStatus.PENDING_REVIEW
+    assert result.extracted_items[0].item_type == KnowledgeItemType.STYLING_RULE
+    assert result.extracted_items[0].source_page == 1
+    assert result.extracted_items[0].rendered_page_id == rendered_page_id
+    assert result.extracted_items[0].metadata["ai_generated"] is True
+    assert result.extracted_items[0].metadata["confidence"] == 0.84
+
+    user_content = fake_client.responses.last_request["input"][1]["content"]
+    assert user_content[0]["type"] == "input_text"
+    assert "Forras oldalszam: 1" in user_content[0]["text"]
+    assert user_content[1]["type"] == "input_image"
+    assert user_content[1]["detail"] == "high"
+    assert user_content[1]["image_url"].startswith("data:image/png;base64,")
+
+    assert usage_event["workspace_id"] == workspace_id
+    assert usage_event["user_id"] == 1
+    assert usage_event["feature"] == "pdf_page_analysis"
+    assert usage_event["status"] == "succeeded"
+    assert usage_event["model"] == "gpt-5.4-mini"
+    assert usage_event["input_tokens"] == 4_000
+    assert usage_event["cached_input_tokens"] == 500
+    assert usage_event["output_tokens"] == 800
+    assert usage_event["credits_charged"] == 2
 
 
 def test_create_ai_client_requires_backend_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -203,6 +326,44 @@ def test_ai_smoke_test_endpoint_returns_structured_response(
         "checklist": ["Pydantic valasz"],
         "confidence": 0.88,
     }
+
+
+def test_pdf_page_analysis_endpoint_returns_structured_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run_pdf_page_analysis(
+        rendered_page_id: int,
+        payload: AIPDFPageAnalysisRequest,
+    ) -> AIPDFPageAnalysisResponse:
+        assert rendered_page_id == 7
+        assert payload.workspace_id == 3
+        assert payload.image_detail == "high"
+        return AIPDFPageAnalysisResponse(
+            source_document_id=2,
+            source_document_name="Demo PDF",
+            rendered_page_id=rendered_page_id,
+            extracted_page_id=11,
+            source_page=4,
+            image_detail=payload.image_detail,
+            summary="Strukturalt PDF oldal elemzes.",
+            has_lashmap_diagram=True,
+            diagram_notes="Zonas abra latszik.",
+            extracted_items=[],
+            warnings=[],
+        )
+
+    monkeypatch.setattr(ai_routes, "run_pdf_page_analysis", fake_run_pdf_page_analysis)
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/ai/pdf-pages/7/analyze",
+        json={"workspace_id": 3},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["rendered_page_id"] == 7
+    assert response.json()["source_page"] == 4
+    assert response.json()["has_lashmap_diagram"] is True
 
 
 def test_ai_usage_summary_endpoint_returns_workspace_quota(

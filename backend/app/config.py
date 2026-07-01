@@ -15,6 +15,7 @@ class Settings(BaseModel):
     exports_dir: Path = Path("./data/exports")
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.5"
+    openai_pdf_analysis_model: str = "gpt-5.4-mini"
     openai_timeout_seconds: float = 20.0
     ai_monthly_credit_limit: int = 50
     cors_origins: tuple[str, ...] = (
@@ -48,6 +49,10 @@ def get_settings() -> Settings:
         exports_dir=Path(os.getenv("EXPORTS_DIR", "./data/exports")),
         openai_api_key=os.getenv("OPENAI_API_KEY") or None,
         openai_model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
+        openai_pdf_analysis_model=os.getenv(
+            "OPENAI_PDF_ANALYSIS_MODEL",
+            "gpt-5.4-mini",
+        ),
         openai_timeout_seconds=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")),
         ai_monthly_credit_limit=int(os.getenv("AI_MONTHLY_CREDIT_LIMIT", "50")),
         cors_origins=_split_origins(

@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -202,6 +202,42 @@ class AIUsageSummary(BaseModel):
     event_count: int = Field(ge=0)
     failed_event_count: int = Field(ge=0)
     estimated_cost_usd: float = Field(ge=0)
+
+
+class AIPDFPageAnalysisRequest(BaseModel):
+    workspace_id: int = Field(ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    image_detail: Literal["low", "high", "auto", "original"] = "high"
+
+
+class AIPDFPageFinding(BaseModel):
+    item_type: KnowledgeItemType
+    title: str = Field(min_length=1, max_length=180)
+    body: str = Field(min_length=1, max_length=1200)
+    source_quote: str | None = Field(default=None, max_length=500)
+    confidence: float = Field(ge=0, le=1)
+
+
+class AIPDFPageAnalysisOutput(BaseModel):
+    summary: str = Field(min_length=1, max_length=1200)
+    has_lashmap_diagram: bool
+    diagram_notes: str | None = Field(default=None, max_length=1000)
+    findings: list[AIPDFPageFinding] = Field(default_factory=list, max_length=12)
+    warnings: list[str] = Field(default_factory=list, max_length=8)
+
+
+class AIPDFPageAnalysisResponse(BaseModel):
+    source_document_id: int = Field(ge=1)
+    source_document_name: str
+    rendered_page_id: int = Field(ge=1)
+    extracted_page_id: int | None = Field(default=None, ge=1)
+    source_page: int = Field(ge=1)
+    image_detail: Literal["low", "high", "auto", "original"]
+    summary: str
+    has_lashmap_diagram: bool
+    diagram_notes: str | None = None
+    extracted_items: list["ExtractedKnowledgeItem"] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class LashmapZone(BaseModel):

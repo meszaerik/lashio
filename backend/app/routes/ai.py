@@ -9,8 +9,13 @@ from app.ai import (
     AITimeoutError,
     run_ai_smoke_test,
 )
+from app.ai_pdf import PDFPageAnalysisNotFoundError, run_pdf_page_analysis
 from app.database import connect
-from app.models import AIUsageSummary
+from app.models import (
+    AIPDFPageAnalysisRequest,
+    AIPDFPageAnalysisResponse,
+    AIUsageSummary,
+)
 
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -20,6 +25,26 @@ router = APIRouter(prefix="/ai", tags=["ai"])
 def create_ai_smoke_test(payload: AISmokeTestRequest) -> AISmokeTestResult:
     try:
         return run_ai_smoke_test(payload.prompt)
+    except AIConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AITimeoutError as exc:
+        raise HTTPException(status_code=504, detail=exc.public_message) from exc
+    except AIRequestError as exc:
+        raise HTTPException(status_code=502, detail=exc.public_message) from exc
+
+
+@router.post(
+    "/pdf-pages/{rendered_page_id}/analyze",
+    response_model=AIPDFPageAnalysisResponse,
+)
+def create_pdf_page_analysis(
+    rendered_page_id: int,
+    payload: AIPDFPageAnalysisRequest,
+) -> AIPDFPageAnalysisResponse:
+    try:
+        return run_pdf_page_analysis(rendered_page_id, payload)
+    except PDFPageAnalysisNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AIConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AITimeoutError as exc:
