@@ -63,6 +63,8 @@ const reviewStatusLabels: Record<ReviewStatus, string> = {
   rejected: "Elutasitva",
 };
 
+const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
+
 export function EyePhotoAnalysisForm() {
   const [workspaceId, setWorkspaceId] = useState("1");
   const [clientId, setClientId] = useState("1");
@@ -86,6 +88,15 @@ export function EyePhotoAnalysisForm() {
     event.preventDefault();
     if (!fullFacePhoto || !eyeCloseupPhoto) {
       setMessage("Tolts fel teljes arc es szemkozeli fotot is.");
+      return;
+    }
+    const oversizedPhoto = [fullFacePhoto, eyeCloseupPhoto].find(
+      (photo) => photo.size > maxEyePhotoUploadBytes,
+    );
+    if (oversizedPhoto) {
+      setMessage(
+        `${oversizedPhoto.name} tul nagy. Egy foto legfeljebb 12 MB lehet a prototipusban.`,
+      );
       return;
     }
 
