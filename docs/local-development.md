@@ -84,6 +84,16 @@ Az AI eredmeny nem vegleges szakmai igazsag.
 
 `Javitva` statusznal toltsd ki a `Javitott szemforma` mezot. A kesobbi styling donteshez ez fogja felulirni az AI altal javasolt szemformat.
 
+## Validacios riport
+
+Az `Elemzes` oldalon a fotoelemzes panel alatt latszik a validacios riport. Ez mutatja, hany elemzes var review-ra, hany lett javitva, hany ker uj fotot, hol van AI/ember elteres, es mely elemzesek indithatnak majd styling dontest.
+
+A szakmai tesztkorhoz hasznald ezt a checklistet:
+
+```text
+docs/eye-photo-validation-checklist.md
+```
+
 ## Gyors ellenorzes
 
 Backend health:

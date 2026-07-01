@@ -16,6 +16,7 @@ from app.ai_eye import (
     EyePhotoAnalysisInputError,
     EyePhotoUpload,
     get_eye_photo_analysis_styling_readiness,
+    get_eye_photo_validation_report,
     review_eye_photo_analysis,
     run_eye_photo_analysis,
 )
@@ -30,6 +31,7 @@ from app.models import (
     EyePhotoAnalysisReviewRequest,
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
+    EyePhotoValidationReport,
 )
 
 
@@ -128,6 +130,25 @@ def patch_eye_photo_analysis_review(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EyePhotoAnalysisInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/eye-photos/analyses/validation-report",
+    response_model=EyePhotoValidationReport,
+)
+def get_eye_photo_validation_report_endpoint(
+    workspace_id: int = Query(ge=1),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> EyePhotoValidationReport:
+    connection = connect()
+    try:
+        return get_eye_photo_validation_report(
+            connection,
+            workspace_id=workspace_id,
+            limit=limit,
+        )
+    finally:
+        connection.close()
 
 
 @router.get(

@@ -374,6 +374,52 @@ class EyePhotoAnalysisReviewResponse(BaseModel):
     styling_readiness: EyePhotoAnalysisStylingReadiness
 
 
+class EyePhotoValidationSummary(BaseModel):
+    workspace_id: int = Field(ge=1)
+    total_analyses: int = Field(ge=0)
+    pending_review_count: int = Field(ge=0)
+    approved_count: int = Field(ge=0)
+    corrected_count: int = Field(ge=0)
+    rejected_count: int = Field(ge=0)
+    needs_new_photo_count: int = Field(ge=0)
+    warning_analysis_count: int = Field(ge=0)
+    can_start_styling_count: int = Field(ge=0)
+    blocked_count: int = Field(ge=0)
+    high_confidence_unreviewed_count: int = Field(ge=0)
+    ai_human_mismatch_count: int = Field(ge=0)
+    average_confidence: float | None = Field(default=None, ge=0, le=1)
+
+
+class EyePhotoValidationItem(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    client_name: str
+    created_at: str
+    review_status: EyePhotoReviewStatus
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    ai_suggested_eye_shape: str | None = Field(default=None, max_length=160)
+    human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    effective_eye_shape: str | None = Field(default=None, max_length=160)
+    ai_human_mismatch: bool = False
+    needs_new_photo: bool = False
+    can_start_styling: bool = False
+    decision_basis: str
+    requires_caution: bool = False
+    block_reason: str | None = None
+    warning_count: int = Field(ge=0)
+    retake_reason_count: int = Field(ge=0)
+    warnings: list[str] = Field(default_factory=list)
+    retake_reasons: list[str] = Field(default_factory=list)
+    reviewer_notes: str | None = Field(default=None, max_length=800)
+
+
+class EyePhotoValidationReport(BaseModel):
+    workspace_id: int = Field(ge=1)
+    summary: EyePhotoValidationSummary
+    items: list[EyePhotoValidationItem] = Field(default_factory=list)
+
+
 def _normalized_optional_text(value: str | None) -> str | None:
     if value is None:
         return None

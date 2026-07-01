@@ -22,6 +22,9 @@ from app.models import (
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
     EyePhotoReviewStatus,
+    EyePhotoValidationItem,
+    EyePhotoValidationReport,
+    EyePhotoValidationSummary,
     PhotoType,
 )
 
@@ -471,6 +474,66 @@ def get_eye_photo_analysis_styling_readiness(
     return _styling_readiness_from_row(row)
 
 
+def get_eye_photo_validation_report(
+    connection: sqlite3.Connection,
+    *,
+    workspace_id: int,
+    limit: int = 50,
+) -> EyePhotoValidationReport:
+    rows = connection.execute(
+        """
+        SELECT
+            analyses.*,
+            clients.name AS client_name
+        FROM analyses
+        JOIN clients ON clients.id = analyses.client_id
+        WHERE analyses.workspace_id = ?
+        ORDER BY analyses.created_at DESC, analyses.id DESC
+        LIMIT ?
+        """,
+        (workspace_id, limit),
+    ).fetchall()
+
+    items = [_validation_item_from_row(row) for row in rows]
+    confidence_values = [
+        item.confidence for item in items if item.confidence is not None
+    ]
+    summary = EyePhotoValidationSummary(
+        workspace_id=workspace_id,
+        total_analyses=len(items),
+        pending_review_count=sum(
+            item.review_status == EyePhotoReviewStatus.PENDING_REVIEW for item in items
+        ),
+        approved_count=sum(
+            item.review_status == EyePhotoReviewStatus.APPROVED for item in items
+        ),
+        corrected_count=sum(
+            item.review_status == EyePhotoReviewStatus.CORRECTED for item in items
+        ),
+        rejected_count=sum(
+            item.review_status == EyePhotoReviewStatus.REJECTED for item in items
+        ),
+        needs_new_photo_count=sum(item.needs_new_photo for item in items),
+        warning_analysis_count=sum(item.warning_count > 0 for item in items),
+        can_start_styling_count=sum(item.can_start_styling for item in items),
+        blocked_count=sum(not item.can_start_styling for item in items),
+        high_confidence_unreviewed_count=sum(
+            item.decision_basis == "high_confidence_unreviewed" for item in items
+        ),
+        ai_human_mismatch_count=sum(item.ai_human_mismatch for item in items),
+        average_confidence=(
+            round(sum(confidence_values) / len(confidence_values), 4)
+            if confidence_values
+            else None
+        ),
+    )
+    return EyePhotoValidationReport(
+        workspace_id=workspace_id,
+        summary=summary,
+        items=items,
+    )
+
+
 def _get_analysis_row(
     connection: sqlite3.Connection,
     *,
@@ -490,6 +553,41 @@ def _get_analysis_row(
             f"Eye photo analysis {analysis_id} does not exist in workspace {workspace_id}."
         )
     return row
+
+
+def _validation_item_from_row(row: sqlite3.Row) -> EyePhotoValidationItem:
+    readiness = _styling_readiness_from_row(row)
+    warnings = _json_string_list(row["warnings_json"])
+    retake_reasons = _json_string_list(row["retake_reasons_json"])
+    suggested_eye_shape = _suggested_eye_shape_from_row(row)
+    corrected_eye_shape = _optional_text(row["human_corrected_eye_shape"])
+    return EyePhotoValidationItem(
+        analysis_id=int(row["id"]),
+        workspace_id=int(row["workspace_id"]),
+        client_id=int(row["client_id"]),
+        client_name=str(row["client_name"]),
+        created_at=str(row["created_at"]),
+        review_status=EyePhotoReviewStatus(str(row["review_status"])),
+        confidence=_optional_float(row["confidence"]),
+        ai_suggested_eye_shape=suggested_eye_shape,
+        human_corrected_eye_shape=corrected_eye_shape,
+        effective_eye_shape=readiness.effective_eye_shape,
+        ai_human_mismatch=(
+            corrected_eye_shape is not None
+            and suggested_eye_shape is not None
+            and corrected_eye_shape.casefold() != suggested_eye_shape.casefold()
+        ),
+        needs_new_photo=bool(row["needs_new_photo"]),
+        can_start_styling=readiness.can_start_styling,
+        decision_basis=readiness.decision_basis,
+        requires_caution=readiness.requires_caution,
+        block_reason=readiness.block_reason,
+        warning_count=len(warnings),
+        retake_reason_count=len(retake_reasons),
+        warnings=warnings,
+        retake_reasons=retake_reasons,
+        reviewer_notes=_optional_text(row["reviewer_notes"]),
+    )
 
 
 def _review_response_from_row(row: sqlite3.Row) -> EyePhotoAnalysisReviewResponse:

@@ -2,6 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Save } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
+import { buildClientApiUrl } from "@/lib/client-api";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
 
@@ -63,11 +64,10 @@ const reviewStatusLabels: Record<ReviewStatus, string> = {
   rejected: "Elutasitva",
 };
 
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8010";
 const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
 
-function buildClientApiUrl(path: string): string {
-  return new URL(path, apiBaseUrl).toString();
+function notifyValidationReportChanged() {
+  window.dispatchEvent(new Event("eye-photo-validation-changed"));
 }
 
 export function EyePhotoAnalysisForm() {
@@ -140,6 +140,7 @@ export function EyePhotoAnalysisForm() {
           : "Elemzes elkeszult, szakmai review szukseges.",
       );
       await refreshReadiness(result.analysis_id, result.workspace_id);
+      notifyValidationReportChanged();
     } finally {
       setIsAnalyzing(false);
     }
@@ -194,6 +195,7 @@ export function EyePhotoAnalysisForm() {
       );
       setReadiness(result.styling_readiness);
       setMessage("Review mentve.");
+      notifyValidationReportChanged();
     } finally {
       setIsReviewing(false);
     }

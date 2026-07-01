@@ -2,6 +2,7 @@ import { ArrowLeft, Camera, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EyePhotoAnalysisForm } from "./EyePhotoAnalysisForm";
+import { EyePhotoValidationReport } from "./EyePhotoValidationReport";
 
 export const metadata: Metadata = {
   title: "Elemzes",
@@ -36,6 +37,7 @@ export default function AnalysisPage() {
       </section>
 
       <EyePhotoAnalysisForm />
+      <EyePhotoValidationReport />
     </main>
   );
 }

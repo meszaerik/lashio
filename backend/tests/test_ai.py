@@ -19,6 +19,7 @@ from app.ai_eye import (
     EyePhotoUpload,
     analyze_eye_photos,
     get_eye_photo_analysis_styling_readiness,
+    get_eye_photo_validation_report,
     update_eye_photo_analysis_review,
 )
 from app.ai_pdf import analyze_pdf_page
@@ -515,6 +516,121 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     assert analysis_row["human_corrected_eye_shape"] == "rejtett szemheju"
 
 
+def test_eye_photo_validation_report_summarizes_review_outcomes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        connection.executemany(
+            """
+            INSERT INTO analyses (
+                workspace_id,
+                client_id,
+                status,
+                confidence,
+                ai_suggested_eye_shape,
+                human_corrected_eye_shape,
+                review_status,
+                reviewer_notes,
+                eye_features_json,
+                warnings_json,
+                needs_new_photo,
+                retake_reasons_json,
+                created_at
+            )
+            VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    workspace_id,
+                    client_id,
+                    0.97,
+                    "mandula",
+                    None,
+                    "pending_review",
+                    None,
+                    '{"features": {"ai_suggested_eye_shape": "mandula"}}',
+                    "[]",
+                    0,
+                    "[]",
+                    "2026-07-01 21:00:00",
+                ),
+                (
+                    workspace_id,
+                    client_id,
+                    0.78,
+                    "mandula",
+                    "rejtett szemheju",
+                    "corrected",
+                    "A szemhej takarasa miatt javitva.",
+                    '{"features": {"ai_suggested_eye_shape": "mandula"}}',
+                    "[]",
+                    0,
+                    "[]",
+                    "2026-07-01 22:00:00",
+                ),
+                (
+                    workspace_id,
+                    client_id,
+                    0.46,
+                    "kerekebb mandula",
+                    None,
+                    "rejected",
+                    "Nem hasznalhato foto.",
+                    '{"features": {"ai_suggested_eye_shape": "kerekebb mandula"}}',
+                    '["Alacsony bizonyossag"]',
+                    1,
+                    '["Uj szemkozeli foto kell"]',
+                    "2026-07-01 23:00:00",
+                ),
+            ],
+        )
+        connection.commit()
+
+        report = get_eye_photo_validation_report(
+            connection,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert report.workspace_id == workspace_id
+    assert report.summary.total_analyses == 3
+    assert report.summary.pending_review_count == 1
+    assert report.summary.corrected_count == 1
+    assert report.summary.rejected_count == 1
+    assert report.summary.needs_new_photo_count == 1
+    assert report.summary.warning_analysis_count == 1
+    assert report.summary.can_start_styling_count == 2
+    assert report.summary.blocked_count == 1
+    assert report.summary.high_confidence_unreviewed_count == 1
+    assert report.summary.ai_human_mismatch_count == 1
+    assert report.summary.average_confidence == 0.7367
+    assert [item.review_status for item in report.items] == [
+        EyePhotoReviewStatus.REJECTED,
+        EyePhotoReviewStatus.CORRECTED,
+        EyePhotoReviewStatus.PENDING_REVIEW,
+    ]
+    corrected = report.items[1]
+    assert corrected.ai_suggested_eye_shape == "mandula"
+    assert corrected.human_corrected_eye_shape == "rejtett szemheju"
+    assert corrected.effective_eye_shape == "rejtett szemheju"
+    assert corrected.ai_human_mismatch is True
+
+
 def test_create_ai_client_requires_backend_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     get_settings.cache_clear()
@@ -799,6 +915,63 @@ def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(
     assert response.json()["styling_readiness"]["can_start_styling"] is True
     assert response.json()["styling_readiness"]["decision_basis"] == "human_corrected"
     assert response.json()["styling_readiness"]["effective_eye_shape"] == "rejtett szemheju"
+
+
+def test_eye_photo_validation_report_endpoint_returns_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO analyses (
+                workspace_id,
+                client_id,
+                status,
+                confidence,
+                ai_suggested_eye_shape,
+                review_status,
+                eye_features_json,
+                warnings_json,
+                needs_new_photo,
+                retake_reasons_json
+            )
+            VALUES (?, ?, 'completed', 0.82, 'mandula', 'approved', '{}', '[]', 0, '[]')
+            """,
+            (workspace_id, client_id),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            "/ai/eye-photos/analyses/validation-report",
+            params={"workspace_id": workspace_id},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["workspace_id"] == workspace_id
+    assert payload["summary"]["total_analyses"] == 1
+    assert payload["summary"]["approved_count"] == 1
+    assert payload["summary"]["can_start_styling_count"] == 1
+    assert payload["items"][0]["ai_suggested_eye_shape"] == "mandula"
+    assert payload["items"][0]["decision_basis"] == "human_approved"
 
 
 def test_ai_usage_summary_endpoint_returns_workspace_quota(

@@ -180,6 +180,8 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Kesobbi styling donteshez a javitott szemforma felulirja az AI javaslatot
 - [x] `needs_new_photo` eseten a styling ajanlas inditasa blokkolt marad
 - [x] Styling ajanlas `approved` vagy `corrected` elemzesbol indulhat; nagyon magas confidence es warning nelkuli eset csak ovatos fallback
+- [x] Validacios riport az elemzesek review statuszarol, blokkolasrol es AI/ember elteresekrol
+- [x] Szakmai teszt checklist: `docs/eye-photo-validation-checklist.md`
 
 **Ellenorzes**: a fotoelemzes nem tekinti vegleges igazsagnak az AI szemforma-cimket, es szakember altal javithato/jovahagyhato dontesi bemenetet ad.
 
