@@ -81,15 +81,21 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         workspace_id INTEGER NOT NULL,
         client_id INTEGER NOT NULL,
+        full_face_photo_id INTEGER,
+        eye_closeup_photo_id INTEGER,
         status TEXT NOT NULL DEFAULT 'draft',
         confidence REAL,
         eye_features_json TEXT NOT NULL DEFAULT '{}',
         recommendations_json TEXT NOT NULL DEFAULT '[]',
         warnings_json TEXT NOT NULL DEFAULT '[]',
+        needs_new_photo INTEGER NOT NULL DEFAULT 0,
+        retake_reasons_json TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
-        FOREIGN KEY(client_id) REFERENCES clients(id) ON DELETE CASCADE
+        FOREIGN KEY(client_id) REFERENCES clients(id) ON DELETE CASCADE,
+        FOREIGN KEY(full_face_photo_id) REFERENCES photos(id) ON DELETE SET NULL,
+        FOREIGN KEY(eye_closeup_photo_id) REFERENCES photos(id) ON DELETE SET NULL
     )
     """,
     """
@@ -428,7 +434,27 @@ def connect(database_url: str | None = None) -> sqlite3.Connection:
 def initialize_schema(connection: sqlite3.Connection) -> None:
     for statement in SCHEMA_STATEMENTS:
         connection.execute(statement)
+    _ensure_analysis_photo_columns(connection)
     connection.commit()
+
+
+def _ensure_analysis_photo_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(analyses)").fetchall()
+    }
+    if "full_face_photo_id" not in columns:
+        connection.execute("ALTER TABLE analyses ADD COLUMN full_face_photo_id INTEGER")
+    if "eye_closeup_photo_id" not in columns:
+        connection.execute("ALTER TABLE analyses ADD COLUMN eye_closeup_photo_id INTEGER")
+    if "needs_new_photo" not in columns:
+        connection.execute(
+            "ALTER TABLE analyses ADD COLUMN needs_new_photo INTEGER NOT NULL DEFAULT 0"
+        )
+    if "retake_reasons_json" not in columns:
+        connection.execute(
+            "ALTER TABLE analyses ADD COLUMN retake_reasons_json TEXT NOT NULL DEFAULT '[]'"
+        )
 
 
 def initialize_database(

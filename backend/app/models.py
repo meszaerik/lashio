@@ -145,11 +145,15 @@ class Analysis(BaseModel):
     id: int
     workspace_id: int
     client_id: int
+    full_face_photo_id: int | None = None
+    eye_closeup_photo_id: int | None = None
     status: AnalysisStatus = AnalysisStatus.DRAFT
     confidence: float | None = None
     eye_features: dict[str, Any] = Field(default_factory=dict)
     recommendations: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    needs_new_photo: bool = False
+    retake_reasons: list[str] = Field(default_factory=list)
 
 
 class AIUsageContext(BaseModel):
@@ -237,6 +241,53 @@ class AIPDFPageAnalysisResponse(BaseModel):
     has_lashmap_diagram: bool
     diagram_notes: str | None = None
     extracted_items: list["ExtractedKnowledgeItem"] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class EyePhotoFeatureSet(BaseModel):
+    eye_shape: str = Field(min_length=1, max_length=160)
+    eye_spacing: str = Field(min_length=1, max_length=160)
+    outer_corner_direction: str = Field(min_length=1, max_length=160)
+    eyelid_state: str = Field(min_length=1, max_length=160)
+    brow_position: str | None = Field(default=None, max_length=180)
+    natural_lash_density: str | None = Field(default=None, max_length=180)
+    natural_lash_direction: str | None = Field(default=None, max_length=180)
+    natural_lash_load_capacity: str | None = Field(default=None, max_length=180)
+    asymmetry_notes: str | None = Field(default=None, max_length=400)
+    visible_constraints: list[str] = Field(default_factory=list, max_length=8)
+
+
+class AIEyePhotoAnalysisRequest(BaseModel):
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    image_detail: Literal["low", "high", "auto", "original"] = "high"
+
+
+class AIEyePhotoAnalysisOutput(BaseModel):
+    photo_quality: str = Field(min_length=1, max_length=300)
+    is_photo_suitable: bool
+    needs_new_photo: bool
+    retake_reasons: list[str] = Field(default_factory=list, max_length=8)
+    confidence: float = Field(ge=0, le=1)
+    features: EyePhotoFeatureSet
+    warnings: list[str] = Field(default_factory=list, max_length=8)
+
+
+class AIEyePhotoAnalysisResponse(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    full_face_photo_id: int = Field(ge=1)
+    eye_closeup_photo_id: int = Field(ge=1)
+    status: AnalysisStatus
+    image_detail: Literal["low", "high", "auto", "original"]
+    photo_quality: str
+    is_photo_suitable: bool
+    needs_new_photo: bool
+    retake_reasons: list[str] = Field(default_factory=list)
+    confidence: float = Field(ge=0, le=1)
+    features: EyePhotoFeatureSet
     warnings: list[str] = Field(default_factory=list)
 
 

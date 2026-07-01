@@ -149,11 +149,12 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: egy styling oldalbol letrejon legalabb egy ellenorzesre varo tudaselem, forrasoldallal egyutt.
 
 ### 4.3 Fotoelemzes prototipus
-- [ ] Teljes arc foto feltoltese
-- [ ] Szemkozeli foto feltoltese
-- [ ] AI altal visszaadott szemjellemzok strukturalt modellje
-- [ ] Bizonyossagi szint es figyelmeztetesek
-- [ ] Rossz foto eseten uj kep kerese
+- [x] Teljes arc foto feltoltese
+- [x] Szemkozeli foto feltoltese
+- [x] AI altal visszaadott szemjellemzok strukturalt modellje
+- [x] Bizonyossagi szint es figyelmeztetesek
+- [x] Rossz foto eseten uj kep kerese
+- [x] Usage/quota naplozas `eye_photo_analysis` feature alatt
 
 **Ellenorzes**: egy tesztfotohoz letrejon egy elemzesi rekord szemforma, szemallas es figyelmeztetes mezokkel.
 

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from app.ai_usage import summarize_ai_usage
 from app.ai import (
@@ -9,9 +11,16 @@ from app.ai import (
     AITimeoutError,
     run_ai_smoke_test,
 )
+from app.ai_eye import (
+    EyePhotoAnalysisInputError,
+    EyePhotoUpload,
+    run_eye_photo_analysis,
+)
 from app.ai_pdf import PDFPageAnalysisNotFoundError, run_pdf_page_analysis
 from app.database import connect
 from app.models import (
+    AIEyePhotoAnalysisRequest,
+    AIEyePhotoAnalysisResponse,
     AIPDFPageAnalysisRequest,
     AIPDFPageAnalysisResponse,
     AIUsageSummary,
@@ -45,6 +54,52 @@ def create_pdf_page_analysis(
         return run_pdf_page_analysis(rendered_page_id, payload)
     except PDFPageAnalysisNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AIConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AITimeoutError as exc:
+        raise HTTPException(status_code=504, detail=exc.public_message) from exc
+    except AIRequestError as exc:
+        raise HTTPException(status_code=502, detail=exc.public_message) from exc
+
+
+@router.post(
+    "/eye-photos/analyze",
+    response_model=AIEyePhotoAnalysisResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_eye_photo_analysis(
+    workspace_id: Annotated[int, Form(ge=1)],
+    client_id: Annotated[int, Form(ge=1)],
+    full_face_photo: Annotated[UploadFile, File()],
+    eye_closeup_photo: Annotated[UploadFile, File()],
+    user_id: Annotated[int | None, Form(ge=1)] = None,
+    image_detail: Annotated[
+        Literal["low", "high", "auto", "original"],
+        Form(),
+    ] = "high",
+) -> AIEyePhotoAnalysisResponse:
+    payload = AIEyePhotoAnalysisRequest(
+        workspace_id=workspace_id,
+        client_id=client_id,
+        user_id=user_id,
+        image_detail=image_detail,
+    )
+    try:
+        return run_eye_photo_analysis(
+            payload,
+            EyePhotoUpload(
+                filename=full_face_photo.filename or "full-face",
+                content_type=full_face_photo.content_type,
+                content=await full_face_photo.read(),
+            ),
+            EyePhotoUpload(
+                filename=eye_closeup_photo.filename or "eye-closeup",
+                content_type=eye_closeup_photo.content_type,
+                content=await eye_closeup_photo.read(),
+            ),
+        )
+    except EyePhotoAnalysisInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AIConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AITimeoutError as exc:

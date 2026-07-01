@@ -16,6 +16,7 @@ class Settings(BaseModel):
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.5"
     openai_pdf_analysis_model: str = "gpt-5.4-mini"
+    openai_eye_photo_analysis_model: str = "gpt-5.4-mini"
     openai_timeout_seconds: float = 20.0
     ai_monthly_credit_limit: int = 50
     cors_origins: tuple[str, ...] = (
@@ -51,6 +52,10 @@ def get_settings() -> Settings:
         openai_model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
         openai_pdf_analysis_model=os.getenv(
             "OPENAI_PDF_ANALYSIS_MODEL",
+            "gpt-5.4-mini",
+        ),
+        openai_eye_photo_analysis_model=os.getenv(
+            "OPENAI_EYE_PHOTO_ANALYSIS_MODEL",
             "gpt-5.4-mini",
         ),
         openai_timeout_seconds=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")),
