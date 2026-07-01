@@ -63,7 +63,12 @@ const reviewStatusLabels: Record<ReviewStatus, string> = {
   rejected: "Elutasitva",
 };
 
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8010";
 const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
+
+function buildClientApiUrl(path: string): string {
+  return new URL(path, apiBaseUrl).toString();
+}
 
 export function EyePhotoAnalysisForm() {
   const [workspaceId, setWorkspaceId] = useState("1");
@@ -113,7 +118,7 @@ export function EyePhotoAnalysisForm() {
     formData.set("eye_closeup_photo", eyeCloseupPhoto);
 
     try {
-      const response = await fetch("/api/eye-photos/analyze", {
+      const response = await fetch(buildClientApiUrl("/ai/eye-photos/analyze"), {
         body: formData,
         method: "POST",
       });
@@ -156,7 +161,7 @@ export function EyePhotoAnalysisForm() {
 
     try {
       const response = await fetch(
-        `/api/eye-photos/analyses/${analysis.analysis_id}/review`,
+        buildClientApiUrl(`/ai/eye-photos/analyses/${analysis.analysis_id}/review`),
         {
           body: JSON.stringify({
             workspace_id: analysis.workspace_id,
@@ -196,7 +201,9 @@ export function EyePhotoAnalysisForm() {
 
   async function refreshReadiness(analysisId: number, targetWorkspaceId: number) {
     const response = await fetch(
-      `/api/eye-photos/analyses/${analysisId}/styling-readiness?workspace_id=${targetWorkspaceId}`,
+      buildClientApiUrl(
+        `/ai/eye-photos/analyses/${analysisId}/styling-readiness?workspace_id=${targetWorkspaceId}`,
+      ),
     );
     if (!response.ok) {
       return;

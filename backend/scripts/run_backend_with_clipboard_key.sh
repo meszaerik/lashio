@@ -21,5 +21,7 @@ esac
 
 export OPENAI_API_KEY
 export OPENAI_EYE_PHOTO_ANALYSIS_MODEL="${OPENAI_EYE_PHOTO_ANALYSIS_MODEL:-gpt-5.4-mini}"
+export BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
+export BACKEND_PORT="${BACKEND_PORT:-8010}"
 
-exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+exec .venv/bin/python -m uvicorn app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" --reload
