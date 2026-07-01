@@ -10,6 +10,12 @@ export type StylingType =
 
 export type LashmapSource = "ai" | "template" | "manual";
 
+export type LashmapSubzone = {
+  subzone_index: number;
+  length_mm: number;
+  curl: string;
+};
+
 export type LashmapZone = {
   zone_index: number;
   name: string;
@@ -18,6 +24,7 @@ export type LashmapZone = {
   length_mm: number;
   curl: string;
   notes: string | null;
+  subzones: LashmapSubzone[];
 };
 
 export type Lashmap = {
@@ -30,6 +37,8 @@ export type Lashmap = {
   version: number;
   notes: string | null;
   zones: LashmapZone[];
+  is_asymmetric: boolean;
+  left_zones: LashmapZone[] | null;
 };
 
 export const stylingLabelByValue: Record<StylingType, string> = {

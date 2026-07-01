@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Eye,
   FileText,
   ListFilter,
@@ -50,7 +51,21 @@ type LashmapTemplate = {
   metadata: Record<string, unknown>;
 };
 
+type SavedLashmapTemplate = {
+  id: number;
+  name: string;
+  styling_type: StylingType;
+  source: "ai" | "template" | "manual";
+  notes: string | null;
+  zones: Array<unknown>;
+  is_asymmetric: boolean;
+  left_zones: Array<unknown> | null;
+};
+
+type CatalogTab = "built_in" | "own";
+
 type SearchParams = {
+  tab?: string | string[];
   styling_type?: string | string[];
   eye_shape_type?: string | string[];
 };
@@ -68,6 +83,8 @@ const API_BASE_URL =
   process.env.BACKEND_URL ??
   process.env.NEXT_PUBLIC_API_BASE_URL ??
   "http://127.0.0.1:8010";
+
+const DEMO_LASHMAP_NAME = "Demo Cat Eye alap lashmap";
 
 const stylingOptions: FilterOption<StylingType>[] = [
   { value: "doll", label: "Doll" },
@@ -108,30 +125,50 @@ export default async function TemplateCatalogPage({
   searchParams,
 }: TemplateCatalogPageProps) {
   const params = (await searchParams) ?? {};
+  const activeTab = parseCatalogTab(firstParam(params.tab));
   const activeStyling = parseStylingType(firstParam(params.styling_type));
   const activeEyeShape = parseEyeShapeType(firstParam(params.eye_shape_type));
-  const { templates, error } = await fetchLashmapTemplates(
-    activeStyling,
-    activeEyeShape,
-  );
+  const builtInResult =
+    activeTab === "built_in"
+      ? await fetchLashmapTemplates(activeStyling, activeEyeShape)
+      : { templates: [] as LashmapTemplate[], error: null };
+  const ownResult =
+    activeTab === "own"
+      ? await fetchSavedLashmapTemplates(activeStyling)
+      : { templates: [] as SavedLashmapTemplate[], error: null };
+  const templates = builtInResult.templates;
+  const savedTemplates = ownResult.templates;
+  const activeError =
+    activeTab === "built_in" ? builtInResult.error : ownResult.error;
+  const activeCount =
+    activeTab === "built_in" ? templates.length : savedTemplates.length;
 
   function filterHref(next: {
+    tab?: CatalogTab;
     stylingType?: StylingType | null;
     eyeShapeType?: EyeShapeType | null;
   }) {
+    const nextTab = next.tab ?? activeTab;
     const nextStyling =
       next.stylingType === undefined ? activeStyling : next.stylingType;
     const nextEyeShape =
       next.eyeShapeType === undefined ? activeEyeShape : next.eyeShapeType;
     const urlParams = new URLSearchParams();
+    if (nextTab !== "built_in") {
+      urlParams.set("tab", nextTab);
+    }
     if (nextStyling) {
       urlParams.set("styling_type", nextStyling);
     }
-    if (nextEyeShape) {
+    if (nextTab === "built_in" && nextEyeShape) {
       urlParams.set("eye_shape_type", nextEyeShape);
     }
     const query = urlParams.toString();
     return query ? `/tar?${query}` : "/tar";
+  }
+
+  function tabHref(tab: CatalogTab) {
+    return filterHref({ tab });
   }
 
   return (
@@ -145,12 +182,38 @@ export default async function TemplateCatalogPage({
           <h1 id="template-catalog-title">Sablontar</h1>
         </div>
         <div className="admin-count" aria-label="Talalatok">
-          <strong>{templates.length}</strong>
+          <strong>{activeCount}</strong>
           <span>sablon</span>
         </div>
       </header>
 
-      <section className="admin-filter-band" aria-label="Sablon szurok">
+      <nav className="template-tabs" aria-label="Sablontar nezet">
+        <Link
+          aria-current={activeTab === "built_in" ? "page" : undefined}
+          className="template-tab"
+          href={tabHref("built_in")}
+        >
+          <Sparkles aria-hidden="true" size={16} strokeWidth={1.9} />
+          Sablontar
+        </Link>
+        <Link
+          aria-current={activeTab === "own" ? "page" : undefined}
+          className="template-tab"
+          href={tabHref("own")}
+        >
+          <FileText aria-hidden="true" size={16} strokeWidth={1.9} />
+          Sajat sablonok
+        </Link>
+      </nav>
+
+      <section
+        className={
+          activeTab === "own"
+            ? "admin-filter-band admin-filter-band-single"
+            : "admin-filter-band"
+        }
+        aria-label="Sablon szurok"
+      >
         <div className="filter-group">
           <div className="filter-heading">
             <ListFilter aria-hidden="true" size={17} strokeWidth={1.9} />
@@ -177,46 +240,52 @@ export default async function TemplateCatalogPage({
           </div>
         </div>
 
-        <div className="filter-group">
-          <div className="filter-heading">
-            <Eye aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>Szemforma</span>
-          </div>
-          <div className="filter-scroll">
-            <Link
-              aria-current={!activeEyeShape ? "page" : undefined}
-              className="filter-chip"
-              href={filterHref({ eyeShapeType: null })}
-            >
-              Osszes
-            </Link>
-            {eyeShapeOptions.map(({ value, label }) => (
+        {activeTab === "built_in" ? (
+          <div className="filter-group">
+            <div className="filter-heading">
+              <Eye aria-hidden="true" size={17} strokeWidth={1.9} />
+              <span>Szemforma</span>
+            </div>
+            <div className="filter-scroll">
               <Link
-                aria-current={activeEyeShape === value ? "page" : undefined}
+                aria-current={!activeEyeShape ? "page" : undefined}
                 className="filter-chip"
-                href={filterHref({ eyeShapeType: value })}
-                key={value}
+                href={filterHref({ eyeShapeType: null })}
               >
-                {label}
+                Osszes
               </Link>
-            ))}
+              {eyeShapeOptions.map(({ value, label }) => (
+                <Link
+                  aria-current={activeEyeShape === value ? "page" : undefined}
+                  className="filter-chip"
+                  href={filterHref({ eyeShapeType: value })}
+                  key={value}
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
       </section>
 
-      {error ? (
+      {activeError ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
           <h2>Backend kapcsolat nem elerheto</h2>
-          <p>{error}</p>
+          <p>{activeError}</p>
         </section>
-      ) : templates.length === 0 ? (
+      ) : activeCount === 0 ? (
         <section className="admin-empty-state" aria-live="polite">
           <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
           <h2>Nincs talalat</h2>
-          <p>Valassz masik styling vagy szemforma szurot.</p>
+          <p>
+            {activeTab === "built_in"
+              ? "Valassz masik styling vagy szemforma szurot."
+              : "Meg nincs sajat mentett sablon."}
+          </p>
         </section>
-      ) : (
+      ) : activeTab === "built_in" ? (
         <section className="template-list" aria-label="Lashmap sablonok">
           {templates.map((template) => (
             <article className="template-card" key={template.id}>
@@ -235,6 +304,40 @@ export default async function TemplateCatalogPage({
               <div className="template-detail-band">
                 <span>{template.rationale}</span>
                 {template.map_notes ? <small>{template.map_notes}</small> : null}
+              </div>
+            </article>
+          ))}
+        </section>
+      ) : (
+        <section className="template-list" aria-label="Sajat lashmap sablonok">
+          {savedTemplates.map((template) => (
+            <article className="template-card" key={template.id}>
+              <div className="template-card-topline">
+                <span className="template-type">
+                  <Sparkles aria-hidden="true" size={14} strokeWidth={1.9} />
+                  {stylingLabelByValue[template.styling_type]}
+                </span>
+                <span className="template-eye">
+                  <Eye aria-hidden="true" size={14} strokeWidth={1.9} />
+                  {template.is_asymmetric ? "Aszimmetrikus" : "Szimmetrikus"}
+                </span>
+              </div>
+              <h2>{template.name}</h2>
+              <p>{template.notes ?? "Sajat mentett lashmap sablon."}</p>
+              <div className="template-detail-band">
+                <span>{template.zones.length} fozona</span>
+                {template.left_zones ? (
+                  <small>Bal szem kulon szerkesztve</small>
+                ) : null}
+              </div>
+              <div className="template-card-actions">
+                <Link
+                  className="review-action-button"
+                  href={`/lashmaps/${template.id}`}
+                >
+                  Megnyitas
+                  <ArrowRight aria-hidden="true" size={15} strokeWidth={1.9} />
+                </Link>
               </div>
             </article>
           ))}
@@ -274,8 +377,41 @@ async function fetchLashmapTemplates(
   }
 }
 
+async function fetchSavedLashmapTemplates(
+  stylingType: StylingType | undefined,
+): Promise<{ templates: SavedLashmapTemplate[]; error: string | null }> {
+  const url = new URL("/lashmaps", API_BASE_URL);
+  url.searchParams.set("source", "template");
+  if (stylingType) {
+    url.searchParams.set("styling_type", stylingType);
+  }
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return {
+        templates: [],
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const templates = ((await response.json()) as SavedLashmapTemplate[]).filter(
+      (template) => template.name !== DEMO_LASHMAP_NAME,
+    );
+    return { templates, error: null };
+  } catch {
+    return {
+      templates: [],
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
+}
+
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
+}
+
+function parseCatalogTab(value: string | undefined): CatalogTab {
+  return value === "own" ? "own" : "built_in";
 }
 
 function parseStylingType(value: string | undefined): StylingType | undefined {

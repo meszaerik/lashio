@@ -31,9 +31,11 @@ def create_lashmap(
             source,
             version,
             notes,
-            zones_json
+            zones_json,
+            is_asymmetric,
+            left_zones_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.workspace_id,
@@ -44,6 +46,8 @@ def create_lashmap(
             payload.version,
             _optional_text(payload.notes),
             _zones_to_json(payload.zones),
+            int(payload.is_asymmetric),
+            _optional_zones_to_json(payload.left_zones if payload.is_asymmetric else None),
         ),
     )
     row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()
@@ -73,7 +77,7 @@ def update_lashmap(
     get_lashmap(connection, lashmap_id)
     changes = payload.model_dump(exclude_unset=True)
     assignments: list[str] = []
-    parameters: list[str | int] = []
+    parameters: list[str | int | None] = []
 
     if "name" in changes:
         assignments.append("name = ?")
@@ -107,6 +111,17 @@ def update_lashmap(
             assignments.append("zones_json = ?")
             parameters.append(_zones_to_json(zones))
 
+    if "is_asymmetric" in changes:
+        assignments.append("is_asymmetric = ?")
+        parameters.append(int(bool(payload.is_asymmetric)))
+        if payload.is_asymmetric is False and "left_zones" not in changes:
+            assignments.append("left_zones_json = ?")
+            parameters.append(None)
+
+    if "left_zones" in changes:
+        assignments.append("left_zones_json = ?")
+        parameters.append(_optional_zones_to_json(payload.left_zones))
+
     if not assignments:
         return get_lashmap(connection, lashmap_id)
 
@@ -128,15 +143,23 @@ def list_lashmaps(
     *,
     workspace_id: int | None = None,
     client_id: int | None = None,
+    source: LashmapSource | None = None,
+    styling_type: StylingType | None = None,
 ) -> list[Lashmap]:
     clauses: list[str] = []
-    parameters: list[int] = []
+    parameters: list[int | str] = []
     if workspace_id is not None:
         clauses.append("workspace_id = ?")
         parameters.append(workspace_id)
     if client_id is not None:
         clauses.append("client_id = ?")
         parameters.append(client_id)
+    if source is not None:
+        clauses.append("source = ?")
+        parameters.append(source.value)
+    if styling_type is not None:
+        clauses.append("styling_type = ?")
+        parameters.append(styling_type.value)
 
     where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = connection.execute(
@@ -184,6 +207,8 @@ def _lashmap_from_row(row: sqlite3.Row) -> Lashmap:
         version=int(row["version"]),
         notes=row["notes"],
         zones=_zones_from_json(str(row["zones_json"])),
+        is_asymmetric=bool(row["is_asymmetric"]),
+        left_zones=_optional_zones_from_json(row["left_zones_json"]),
     )
 
 
@@ -195,11 +220,24 @@ def _zones_to_json(zones: list[LashmapZone]) -> str:
     )
 
 
+def _optional_zones_to_json(zones: list[LashmapZone] | None) -> str | None:
+    if zones is None:
+        return None
+    return _zones_to_json(zones)
+
+
 def _zones_from_json(value: str) -> list[LashmapZone]:
     decoded = json.loads(value or "[]")
     if not isinstance(decoded, list):
         return []
     return [LashmapZone.model_validate(zone) for zone in decoded if isinstance(zone, dict)]
+
+
+def _optional_zones_from_json(value: Any) -> list[LashmapZone] | None:
+    if value is None:
+        return None
+    zones = _zones_from_json(str(value))
+    return zones or None
 
 
 def _optional_text(value: Any) -> str | None:

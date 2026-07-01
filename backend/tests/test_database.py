@@ -25,6 +25,7 @@ from app.models import (
     ExtractedPageStatus,
     LashmapCreate,
     LashmapSource,
+    LashmapSubzone,
     LashmapUpdate,
     KnowledgeItemStatus,
     KnowledgeItemType,
@@ -99,8 +100,10 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
     assert len(demo_lashmaps) == 1
     assert demo_lashmaps[0].name == "Demo Cat Eye alap lashmap"
     assert demo_lashmaps[0].source == LashmapSource.TEMPLATE
-    assert len(demo_lashmaps[0].zones) == 5
+    assert len(demo_lashmaps[0].zones) == 4
     assert demo_lashmaps[0].zones[0].length_mm == 8
+    assert demo_lashmaps[0].is_asymmetric is False
+    assert demo_lashmaps[0].left_zones is None
     assert [item.status for item in demo_extracted_items] == [
         KnowledgeItemStatus.PENDING_REVIEW,
         KnowledgeItemStatus.PENDING_REVIEW,
@@ -233,30 +236,35 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
             zones=[
                 {
                     "zone_index": 1,
-                    "name": "belso",
+                    "name": "1. zona",
                     "start_percent": 0,
                     "end_percent": 25,
-                    "length_mm": 7.5,
+                    "length_mm": 8,
                     "curl": "C",
-                    "notes": "Rovid belso inditas.",
                 },
                 {
                     "zone_index": 2,
-                    "name": "kozep",
+                    "name": "2. zona",
                     "start_percent": 25,
-                    "end_percent": 70,
-                    "length_mm": 9.5,
+                    "end_percent": 50,
+                    "length_mm": 10,
                     "curl": "CC",
-                    "notes": "Wet hatas kozepen.",
                 },
                 {
                     "zone_index": 3,
-                    "name": "kulso",
-                    "start_percent": 70,
+                    "name": "3. zona",
+                    "start_percent": 50,
+                    "end_percent": 75,
+                    "length_mm": 11,
+                    "curl": "CC",
+                },
+                {
+                    "zone_index": 4,
+                    "name": "4. zona",
+                    "start_percent": 75,
                     "end_percent": 100,
-                    "length_mm": 8.5,
+                    "length_mm": 9,
                     "curl": "C",
-                    "notes": "Puha zaras.",
                 },
             ],
         )
@@ -274,11 +282,71 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
     assert saved.name == "Mentett Wet lashmap"
     assert reopened.zones == saved.zones
     assert reopened.zones[1].curl == "CC"
-    assert reopened.zones[1].length_mm == 9.5
+    assert reopened.zones[1].length_mm == 10
+    assert reopened.is_asymmetric is False
+    assert reopened.left_zones is None
     assert {lashmap.name for lashmap in client_lashmaps} == {
         "Demo Cat Eye alap lashmap",
         "Mentett Wet lashmap",
     }
+
+
+def test_list_lashmaps_filters_by_source_and_styling(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_context = connection.execute(
+            """
+            SELECT workspaces.id AS workspace_id, clients.id AS client_id
+            FROM clients
+            JOIN workspaces ON workspaces.id = clients.workspace_id
+            WHERE clients.name = ?
+            """,
+            ("Demo Vendeg",),
+        ).fetchone()
+        demo_lashmap = list_lashmaps(connection)[0]
+        create_lashmap(
+            connection,
+            LashmapCreate(
+                workspace_id=int(demo_context["workspace_id"]),
+                client_id=int(demo_context["client_id"]),
+                name="Sajat Wet vendeg lashmap",
+                styling_type=StylingType.WET,
+                source=LashmapSource.MANUAL,
+                notes=None,
+                zones=[zone.model_copy(deep=True) for zone in demo_lashmap.zones],
+            ),
+        )
+        create_lashmap(
+            connection,
+            LashmapCreate(
+                workspace_id=int(demo_context["workspace_id"]),
+                client_id=int(demo_context["client_id"]),
+                name="Sajat Wet lashmap sablon",
+                styling_type=StylingType.WET,
+                source=LashmapSource.TEMPLATE,
+                notes=None,
+                zones=[zone.model_copy(deep=True) for zone in demo_lashmap.zones],
+            ),
+        )
+
+        manual_lashmaps = list_lashmaps(connection, source=LashmapSource.MANUAL)
+        wet_templates = list_lashmaps(
+            connection,
+            source=LashmapSource.TEMPLATE,
+            styling_type=StylingType.WET,
+        )
+    finally:
+        connection.close()
+
+    assert [lashmap.name for lashmap in manual_lashmaps] == [
+        "Sajat Wet vendeg lashmap"
+    ]
+    assert [lashmap.name for lashmap in wet_templates] == [
+        "Sajat Wet lashmap sablon"
+    ]
 
 
 def test_update_lashmap_saves_manual_zone_edits(tmp_path: Path) -> None:
@@ -289,11 +357,8 @@ def test_update_lashmap_saves_manual_zone_edits(tmp_path: Path) -> None:
     try:
         demo_lashmap = list_lashmaps(connection)[0]
         edited_zones = [zone.model_copy() for zone in demo_lashmap.zones]
-        edited_zones[0].end_percent = 24
-        edited_zones[1].start_percent = 24
-        edited_zones[2].length_mm = 10.5
+        edited_zones[2].length_mm = 12
         edited_zones[2].curl = "D"
-        edited_zones[2].notes = "Kezzel modositott kozepso zona."
 
         updated = update_lashmap(
             connection,
@@ -310,11 +375,79 @@ def test_update_lashmap_saves_manual_zone_edits(tmp_path: Path) -> None:
 
     assert updated.name == "Modositott Cat Eye lashmap"
     assert updated.notes == "Vendeghez mentett kezi modositas."
-    assert reopened.zones[0].end_percent == 24
-    assert reopened.zones[1].start_percent == 24
-    assert reopened.zones[2].length_mm == 10.5
+    assert reopened.zones[2].length_mm == 12
     assert reopened.zones[2].curl == "D"
-    assert reopened.zones[2].notes == "Kezzel modositott kozepso zona."
+
+
+def test_update_lashmap_saves_subzones(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_lashmap = list_lashmaps(connection)[0]
+        edited_zones = [zone.model_copy() for zone in demo_lashmap.zones]
+        edited_zones[2].subzones = [
+            LashmapSubzone(subzone_index=1, length_mm=9, curl="C"),
+            LashmapSubzone(subzone_index=2, length_mm=10, curl="CC"),
+            LashmapSubzone(subzone_index=3, length_mm=11, curl="D"),
+        ]
+
+        updated = update_lashmap(
+            connection,
+            demo_lashmap.id,
+            LashmapUpdate(zones=edited_zones),
+        )
+        reopened = get_lashmap(connection, demo_lashmap.id)
+    finally:
+        connection.close()
+
+    assert len(updated.zones[2].subzones) == 3
+    assert reopened.zones[2].subzones[0].length_mm == 9
+    assert reopened.zones[2].subzones[1].curl == "CC"
+    assert reopened.zones[2].subzones[2].subzone_index == 3
+
+
+def test_update_lashmap_saves_asymmetric_left_eye(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_lashmap = list_lashmaps(connection)[0]
+        left_zones = [zone.model_copy(deep=True) for zone in demo_lashmap.zones]
+        left_zones[1].length_mm = 12
+        left_zones[1].curl = "D"
+        left_zones[1].subzones = [
+            LashmapSubzone(subzone_index=1, length_mm=11, curl="CC"),
+            LashmapSubzone(subzone_index=2, length_mm=12, curl="D"),
+        ]
+
+        updated = update_lashmap(
+            connection,
+            demo_lashmap.id,
+            LashmapUpdate(
+                is_asymmetric=True,
+                left_zones=left_zones,
+            ),
+        )
+        reopened = get_lashmap(connection, demo_lashmap.id)
+
+        symmetric = update_lashmap(
+            connection,
+            demo_lashmap.id,
+            LashmapUpdate(is_asymmetric=False),
+        )
+    finally:
+        connection.close()
+
+    assert updated.is_asymmetric is True
+    assert reopened.left_zones is not None
+    assert reopened.left_zones[1].length_mm == 12
+    assert reopened.left_zones[1].curl == "D"
+    assert reopened.left_zones[1].subzones[1].subzone_index == 2
+    assert symmetric.is_asymmetric is False
+    assert symmetric.left_zones is None
 
 
 def test_lashmap_api_creates_and_reopens_client_lashmap(
@@ -348,30 +481,35 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
         "zones": [
             {
                 "zone_index": 1,
-                "name": "belso",
+                "name": "1. zona",
                 "start_percent": 0,
-                "end_percent": 20,
+                "end_percent": 25,
                 "length_mm": 8,
                 "curl": "C",
-                "notes": "Rovid kezdes.",
             },
             {
                 "zone_index": 2,
-                "name": "emeles",
-                "start_percent": 20,
-                "end_percent": 65,
-                "length_mm": 11,
+                "name": "2. zona",
+                "start_percent": 25,
+                "end_percent": 50,
+                "length_mm": 10,
                 "curl": "CC",
-                "notes": "Squirrel csucspont.",
             },
             {
                 "zone_index": 3,
-                "name": "kulso",
-                "start_percent": 65,
+                "name": "3. zona",
+                "start_percent": 50,
+                "end_percent": 75,
+                "length_mm": 11,
+                "curl": "CC",
+            },
+            {
+                "zone_index": 4,
+                "name": "4. zona",
+                "start_percent": 75,
                 "end_percent": 100,
                 "length_mm": 9,
                 "curl": "C",
-                "notes": "Visszalepo kulso zona.",
             },
         ],
     }
@@ -396,8 +534,8 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
     assert create_response.status_code == 201
     assert created["name"] == "API Squirrel lashmap"
     assert created["styling_type"] == "squirrel"
-    assert created["zones"][1]["name"] == "emeles"
-    assert created["zones"][1]["length_mm"] == 11
+    assert created["zones"][1]["name"] == "2. zona"
+    assert created["zones"][1]["length_mm"] == 10
 
     assert detail_response.status_code == 200
     assert detail_response.json()["zones"] == created["zones"]
@@ -423,11 +561,18 @@ def test_lashmap_api_updates_and_saves_copy_as_template(
         detail_response = client.get("/lashmaps/1")
         current = detail_response.json()
         edited_zones = current["zones"]
-        edited_zones[0]["end_percent"] = 22
-        edited_zones[1]["start_percent"] = 22
-        edited_zones[3]["length_mm"] = 11.5
+        edited_zones[3]["length_mm"] = 12
         edited_zones[3]["curl"] = "D"
-        edited_zones[3]["notes"] = "API-val modositott kulso kozep."
+        edited_zones[3]["subzones"] = [
+            {"subzone_index": 1, "length_mm": 10, "curl": "CC"},
+            {"subzone_index": 2, "length_mm": 12, "curl": "D"},
+        ]
+        left_zones = [dict(zone) for zone in edited_zones]
+        left_zones[0] = {
+            **left_zones[0],
+            "length_mm": 9,
+            "curl": "D",
+        }
 
         patch_response = client.patch(
             "/lashmaps/1",
@@ -435,6 +580,8 @@ def test_lashmap_api_updates_and_saves_copy_as_template(
                 "name": "API-val modositott lashmap",
                 "notes": "Vendeghez mentett API modositas.",
                 "zones": edited_zones,
+                "is_asymmetric": True,
+                "left_zones": left_zones,
             },
         )
         reopened_response = client.get("/lashmaps/1")
@@ -448,6 +595,15 @@ def test_lashmap_api_updates_and_saves_copy_as_template(
                 "source": "template",
                 "notes": "Sablonkent mentett masolat.",
                 "zones": edited_zones,
+                "is_asymmetric": True,
+                "left_zones": left_zones,
+            },
+        )
+        template_list_response = client.get(
+            "/lashmaps",
+            params={
+                "source": LashmapSource.TEMPLATE.value,
+                "styling_type": current["styling_type"],
             },
         )
     finally:
@@ -455,17 +611,57 @@ def test_lashmap_api_updates_and_saves_copy_as_template(
 
     assert detail_response.status_code == 200
     assert patch_response.status_code == 200
-    assert patch_response.json()["zones"][0]["end_percent"] == 22
-    assert patch_response.json()["zones"][3]["length_mm"] == 11.5
+    assert patch_response.json()["zones"][3]["length_mm"] == 12
     assert patch_response.json()["zones"][3]["curl"] == "D"
+    assert patch_response.json()["zones"][3]["subzones"][1]["curl"] == "D"
+    assert patch_response.json()["is_asymmetric"] is True
+    assert patch_response.json()["left_zones"][0]["length_mm"] == 9
 
     assert reopened_response.status_code == 200
     assert reopened_response.json()["name"] == "API-val modositott lashmap"
     assert reopened_response.json()["zones"] == patch_response.json()["zones"]
+    assert reopened_response.json()["left_zones"] == patch_response.json()["left_zones"]
 
     assert template_response.status_code == 201
     assert template_response.json()["source"] == "template"
     assert template_response.json()["name"] == "API-val modositott lashmap sablon"
+    assert template_response.json()["is_asymmetric"] is True
+    assert template_response.json()["left_zones"][0]["curl"] == "D"
+
+    assert template_list_response.status_code == 200
+    assert {item["name"] for item in template_list_response.json()} == {
+        "API-val modositott lashmap",
+        "API-val modositott lashmap sablon",
+    }
+
+
+def test_lashmap_api_rejects_single_subzone(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        detail_response = client.get("/lashmaps/1")
+        current = detail_response.json()
+        edited_zones = current["zones"]
+        edited_zones[0]["subzones"] = [
+            {"subzone_index": 1, "length_mm": 8, "curl": "C"},
+        ]
+
+        patch_response = client.patch(
+            "/lashmaps/1",
+            json={"zones": edited_zones},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert detail_response.status_code == 200
+    assert patch_response.status_code == 422
 
 
 def test_register_source_documents_stores_pdf_metadata(tmp_path: Path) -> None:

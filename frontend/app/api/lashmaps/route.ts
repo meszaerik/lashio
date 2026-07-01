@@ -3,8 +3,8 @@ import { buildApiUrl } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  return proxyBackend("/lashmaps");
+export async function GET(request: NextRequest) {
+  return proxyBackend(`/lashmaps${request.nextUrl.search}`);
 }
 
 export async function POST(request: NextRequest) {

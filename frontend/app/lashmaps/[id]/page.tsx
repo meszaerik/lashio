@@ -39,8 +39,8 @@ export default async function LashmapPage({ params }: LashmapPageProps) {
           <h1 id="lashmap-title">{lashmap?.name ?? "Lashmap"}</h1>
         </div>
         <div className="admin-count" aria-label="Zonak">
-          <strong>{lashmap?.zones.length ?? 0}</strong>
-          <span>zona</span>
+          <strong>{lashmap ? 4 : 0}</strong>
+          <span>fozona</span>
         </div>
       </header>
 

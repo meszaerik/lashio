@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.database import connect
 from app.lashmaps import create_lashmap, get_lashmap, list_lashmaps, update_lashmap
-from app.models import Lashmap, LashmapCreate, LashmapUpdate
+from app.models import Lashmap, LashmapCreate, LashmapSource, LashmapUpdate, StylingType
 
 
 router = APIRouter(prefix="/lashmaps", tags=["lashmaps"])
@@ -12,6 +12,8 @@ router = APIRouter(prefix="/lashmaps", tags=["lashmaps"])
 def get_lashmaps(
     workspace_id: int | None = Query(default=None, ge=1),
     client_id: int | None = Query(default=None, ge=1),
+    source: LashmapSource | None = Query(default=None),
+    styling_type: StylingType | None = Query(default=None),
 ) -> list[Lashmap]:
     connection = connect()
     try:
@@ -19,6 +21,8 @@ def get_lashmaps(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
+            source=source,
+            styling_type=styling_type,
         )
     finally:
         connection.close()

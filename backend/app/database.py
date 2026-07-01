@@ -109,6 +109,8 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         version INTEGER NOT NULL DEFAULT 1,
         notes TEXT,
         zones_json TEXT NOT NULL DEFAULT '[]',
+        is_asymmetric INTEGER NOT NULL DEFAULT 0,
+        left_zones_json TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -288,48 +290,35 @@ DEMO_LASHMAP_NAME = "Demo Cat Eye alap lashmap"
 DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
     {
         "zone_index": 1,
-        "name": "belso",
+        "name": "1. zona",
         "start_percent": 0,
-        "end_percent": 20,
+        "end_percent": 25,
         "length_mm": 8,
         "curl": "C",
-        "notes": "Rovid inditas a belso szemzugnal.",
     },
     {
         "zone_index": 2,
-        "name": "belso kozep",
-        "start_percent": 20,
-        "end_percent": 40,
+        "name": "2. zona",
+        "start_percent": 25,
+        "end_percent": 50,
         "length_mm": 9,
         "curl": "C",
-        "notes": "Finom atmenet a kozepso zona fele.",
     },
     {
         "zone_index": 3,
-        "name": "kozep",
-        "start_percent": 40,
-        "end_percent": 60,
-        "length_mm": 10,
+        "name": "3. zona",
+        "start_percent": 50,
+        "end_percent": 75,
+        "length_mm": 11,
         "curl": "CC",
-        "notes": "Nyitottabb kozep, stabil atmenettel.",
     },
     {
         "zone_index": 4,
-        "name": "kulso kozep",
-        "start_percent": 60,
-        "end_percent": 82,
-        "length_mm": 11,
-        "curl": "CC",
-        "notes": "Cat Eye irany, de nem tulsagosan lehuzo kulso hangsullyal.",
-    },
-    {
-        "zone_index": 5,
-        "name": "kulso",
-        "start_percent": 82,
+        "name": "4. zona",
+        "start_percent": 75,
         "end_percent": 100,
         "length_mm": 10,
         "curl": "C",
-        "notes": "Visszalepes a kulso saroknal a tiszta zarasert.",
     },
 )
 
@@ -435,6 +424,7 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
     for statement in SCHEMA_STATEMENTS:
         connection.execute(statement)
     _ensure_analysis_photo_columns(connection)
+    _ensure_lashmap_asymmetry_columns(connection)
     connection.commit()
 
 
@@ -455,6 +445,19 @@ def _ensure_analysis_photo_columns(connection: sqlite3.Connection) -> None:
         connection.execute(
             "ALTER TABLE analyses ADD COLUMN retake_reasons_json TEXT NOT NULL DEFAULT '[]'"
         )
+
+
+def _ensure_lashmap_asymmetry_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(lashmaps)").fetchall()
+    }
+    if "is_asymmetric" not in columns:
+        connection.execute(
+            "ALTER TABLE lashmaps ADD COLUMN is_asymmetric INTEGER NOT NULL DEFAULT 0"
+        )
+    if "left_zones_json" not in columns:
+        connection.execute("ALTER TABLE lashmaps ADD COLUMN left_zones_json TEXT")
 
 
 def initialize_database(
@@ -652,6 +655,8 @@ def _upsert_demo_lashmap(
                 version = ?,
                 notes = ?,
                 zones_json = ?,
+                is_asymmetric = ?,
+                left_zones_json = ?,
                 updated_at = datetime('now')
             WHERE id = ?
             """,
@@ -661,6 +666,8 @@ def _upsert_demo_lashmap(
                 1,
                 "Demo tobb zonas lashmap a 3.2 adatmodell ellenorzesehez.",
                 zones_json,
+                0,
+                None,
                 lashmap_id,
             ),
         )
@@ -676,9 +683,11 @@ def _upsert_demo_lashmap(
             source,
             version,
             notes,
-            zones_json
+            zones_json,
+            is_asymmetric,
+            left_zones_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             workspace_id,
@@ -689,6 +698,8 @@ def _upsert_demo_lashmap(
             1,
             "Demo tobb zonas lashmap a 3.2 adatmodell ellenorzesehez.",
             zones_json,
+            0,
+            None,
         ),
     )
     row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()

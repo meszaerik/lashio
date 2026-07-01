@@ -291,19 +291,31 @@ class AIEyePhotoAnalysisResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class LashmapSubzone(BaseModel):
+    subzone_index: int = Field(ge=1, le=10)
+    length_mm: int = Field(ge=1, le=25)
+    curl: str = Field(min_length=1, max_length=12)
+
+
 class LashmapZone(BaseModel):
     zone_index: int = Field(ge=1)
     name: str = Field(min_length=1)
     start_percent: int = Field(ge=0, le=100)
     end_percent: int = Field(ge=0, le=100)
-    length_mm: float = Field(gt=0, le=25)
+    length_mm: int = Field(ge=1, le=25)
     curl: str = Field(min_length=1, max_length=12)
     notes: str | None = None
+    subzones: list[LashmapSubzone] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode="after")
     def validate_zone_range(self) -> "LashmapZone":
         if self.end_percent <= self.start_percent:
             raise ValueError("end_percent must be greater than start_percent.")
+        if len(self.subzones) == 1:
+            raise ValueError("a zone must have either no subzones or at least two subzones.")
+        subzone_indexes = [subzone.subzone_index for subzone in self.subzones]
+        if len(subzone_indexes) != len(set(subzone_indexes)):
+            raise ValueError("subzone_index values must be unique within a zone.")
         return self
 
 
@@ -316,6 +328,8 @@ class LashmapCreate(BaseModel):
     version: int = Field(default=1, ge=1)
     notes: str | None = None
     zones: list[LashmapZone] = Field(min_length=1)
+    is_asymmetric: bool = False
+    left_zones: list[LashmapZone] | None = Field(default=None, min_length=1)
 
 
 class LashmapUpdate(BaseModel):
@@ -325,6 +339,8 @@ class LashmapUpdate(BaseModel):
     version: int | None = Field(default=None, ge=1)
     notes: str | None = None
     zones: list[LashmapZone] | None = Field(default=None, min_length=1)
+    is_asymmetric: bool | None = None
+    left_zones: list[LashmapZone] | None = Field(default=None, min_length=1)
 
 
 class Lashmap(BaseModel):
@@ -337,6 +353,8 @@ class Lashmap(BaseModel):
     version: int = 1
     notes: str | None = None
     zones: list[LashmapZone] = Field(default_factory=list)
+    is_asymmetric: bool = False
+    left_zones: list[LashmapZone] | None = None
 
 
 class LashmapTemplate(BaseModel):

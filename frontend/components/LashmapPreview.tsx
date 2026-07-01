@@ -9,13 +9,20 @@ type Point = {
   y: number;
 };
 
+type LashSegment = {
+  segment_index: number;
+  start_percent: number;
+  end_percent: number;
+  length_mm: number;
+  curl: string;
+};
+
 const VIEWBOX_WIDTH = 720;
 const VIEWBOX_HEIGHT = 360;
 const ARC_LEFT = 58;
 const ARC_WIDTH = 604;
 const ARC_BASE_Y = 246;
 const ARC_HEIGHT = 108;
-const LASH_SCALE = 8.4;
 
 export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
   const zones = [...lashmap.zones].sort((a, b) => a.zone_index - b.zone_index);
@@ -32,7 +39,7 @@ export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
         >
           <title id={`lashmap-${lashmap.id}-title`}>{lashmap.name}</title>
           <desc id={`lashmap-${lashmap.id}-desc`}>
-            Strukturalt lashmap rajz zonavonalakkal, hosszakal es ivekkel.
+            Strukturalt lashmap rajz zonavonalakkal, hosszakkal es ivekkel.
           </desc>
 
           <rect className="lashmap-canvas" x="0" y="0" width="720" height="360" rx="18" />
@@ -46,99 +53,128 @@ export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
         </svg>
       </div>
 
-      <figcaption className="lashmap-zone-list">
-        {zones.map((zone) => (
-          <div className="lashmap-zone-row" key={zone.zone_index}>
-            <span>{zone.zone_index}</span>
-            <strong>{zone.name}</strong>
-            <small>
-              {formatLength(zone.length_mm)} mm / {zone.curl}
-            </small>
-          </div>
-        ))}
-      </figcaption>
     </figure>
   );
 }
 
 function ZoneSegment({ zone }: { zone: LashmapZone }) {
-  const start = pointAt(zone.start_percent);
-  const end = pointAt(zone.end_percent);
-  const centerPercent = (zone.start_percent + zone.end_percent) / 2;
-  const center = pointAt(centerPercent);
-  const labelY = 58 + (zone.zone_index % 2) * 31;
-  const lineTopY = 112;
-  const lashes = lashPercents(zone);
+  const segments = buildLashSegments(zone);
+  const hasSubzones = segments.length > 1;
 
   return (
     <g className="lashmap-zone-segment">
-      <path
-        className="lashmap-zone-arc"
-        d={`M ${start.x} ${start.y} Q ${center.x} ${center.y - 24} ${end.x} ${end.y}`}
-      />
-      <line
-        className="lashmap-zone-boundary"
-        x1={start.x}
-        y1={lineTopY}
-        x2={start.x}
-        y2={start.y + 12}
-      />
-      <line
-        className="lashmap-zone-boundary"
-        x1={end.x}
-        y1={lineTopY}
-        x2={end.x}
-        y2={end.y + 12}
-      />
+      {zone.zone_index === 1 ? (
+        <BoundaryLine className="lashmap-zone-boundary" percent={zone.start_percent} />
+      ) : null}
+      <BoundaryLine className="lashmap-zone-boundary" percent={zone.end_percent} />
 
-      {lashes.map((percent, index) => (
-        <LashStroke
-          key={`${zone.zone_index}-${index}-${percent}`}
-          zone={zone}
-          percent={percent}
-          index={index}
+      {hasSubzones
+        ? segments.slice(1).map((segment) => (
+            <BoundaryLine
+              className="lashmap-subzone-boundary"
+              key={`${zone.zone_index}-subzone-boundary-${segment.segment_index}`}
+              percent={segment.start_percent}
+            />
+          ))
+        : null}
+
+      {segments.map((segment) => (
+        <SegmentLabel
+          curl={segment.curl}
+          className={hasSubzones ? "lashmap-subzone-length-label" : "lashmap-zone-label"}
+          length={segment.length_mm}
+          key={`${zone.zone_index}-length-${segment.segment_index}`}
+          percent={(segment.start_percent + segment.end_percent) / 2}
         />
       ))}
-
-      <circle className="lashmap-zone-point" cx={center.x} cy={center.y} r="4.5" />
-      <text className="lashmap-zone-label" x={center.x} y={labelY}>
-        {formatLength(zone.length_mm)} mm
-      </text>
-      <text className="lashmap-zone-curl" x={center.x} y={labelY + 19}>
-        {zone.curl}
-      </text>
     </g>
   );
 }
 
-function LashStroke({
-  zone,
+function BoundaryLine({
+  className,
   percent,
-  index,
 }: {
-  zone: LashmapZone;
+  className: string;
   percent: number;
-  index: number;
 }) {
-  const root = pointAt(percent);
-  const length = zone.length_mm * LASH_SCALE * (index % 2 === 0 ? 1 : 0.94);
-  const angle = ((percent - 50) / 100) * 74;
-  const radians = (angle * Math.PI) / 180;
-  const tip = {
-    x: root.x + Math.sin(radians) * length,
-    y: root.y - Math.cos(radians) * length,
-  };
-  const control = {
-    x: root.x + Math.sin(radians) * length * 0.35,
-    y: root.y - Math.cos(radians) * length * 0.62,
-  };
+  const { bottom, top } = guideLineAt(percent);
 
   return (
-    <path
-      className="lashmap-lash-stroke"
-      d={`M ${root.x.toFixed(1)} ${root.y.toFixed(1)} Q ${control.x.toFixed(1)} ${control.y.toFixed(1)} ${tip.x.toFixed(1)} ${tip.y.toFixed(1)}`}
+    <line
+      className={className}
+      x1={top.x}
+      y1={top.y}
+      x2={bottom.x}
+      y2={bottom.y}
     />
   );
+}
+
+function SegmentLabel({
+  className,
+  curl,
+  length,
+  percent,
+}: {
+  className: string;
+  curl: string;
+  length: number;
+  percent: number;
+}) {
+  const position = labelPointAt(percent);
+  const rotation = guideAngleAt(percent);
+
+  return (
+    <text
+      className={className}
+      transform={`rotate(${rotation.toFixed(1)} ${position.x} ${position.y})`}
+      x={position.x}
+      y={position.y}
+    >
+      <tspan x={position.x} dy="0">
+        {formatLength(length)}
+      </tspan>
+      <tspan className="lashmap-curl-label" x={position.x} dy="17">
+        {curl}
+      </tspan>
+    </text>
+  );
+}
+
+function buildLashSegments(zone: LashmapZone): LashSegment[] {
+  const subzones = [...(zone.subzones ?? [])].sort(
+    (a, b) => a.subzone_index - b.subzone_index,
+  );
+
+  if (subzones.length === 0) {
+    return [
+      {
+        segment_index: 1,
+        start_percent: zone.start_percent,
+        end_percent: zone.end_percent,
+        length_mm: zone.length_mm,
+        curl: zone.curl,
+      },
+    ];
+  }
+
+  const zoneWidth = zone.end_percent - zone.start_percent;
+  return subzones.map((subzone, index) => {
+    const startPercent = zone.start_percent + (zoneWidth * index) / subzones.length;
+    const endPercent =
+      index === subzones.length - 1
+        ? zone.end_percent
+        : zone.start_percent + (zoneWidth * (index + 1)) / subzones.length;
+
+    return {
+      segment_index: subzone.subzone_index,
+      start_percent: Number(startPercent.toFixed(2)),
+      end_percent: Number(endPercent.toFixed(2)),
+      length_mm: subzone.length_mm,
+      curl: subzone.curl,
+    };
+  });
 }
 
 function pointAt(percent: number): Point {
@@ -151,13 +187,34 @@ function pointAt(percent: number): Point {
   };
 }
 
-function lashPercents(zone: LashmapZone): number[] {
-  const width = zone.end_percent - zone.start_percent;
-  const count = Math.max(3, Math.min(6, Math.round(width / 7)));
-  return Array.from({ length: count }, (_, index) => {
-    const step = width / (count + 1);
-    return Number((zone.start_percent + step * (index + 1)).toFixed(2));
-  });
+function guideLineAt(percent: number): { bottom: Point; root: Point; top: Point } {
+  const root = pointAt(percent);
+  const radians = (guideAngleAt(percent) * Math.PI) / 180;
+  const topLength = 116;
+  const bottomLength = 12;
+  return {
+    bottom: {
+      x: root.x - Math.sin(radians) * bottomLength,
+      y: root.y + Math.cos(radians) * bottomLength,
+    },
+    root,
+    top: {
+      x: root.x + Math.sin(radians) * topLength,
+      y: root.y - Math.cos(radians) * topLength,
+    },
+  };
+}
+
+function labelPointAt(percent: number): Point {
+  const { root, top } = guideLineAt(percent);
+  return {
+    x: Number((root.x + (top.x - root.x) * 0.76).toFixed(1)),
+    y: Number((root.y + (top.y - root.y) * 0.76).toFixed(1)),
+  };
+}
+
+function guideAngleAt(percent: number) {
+  return ((clamp(percent, 0, 100) - 50) / 50) * 26;
 }
 
 function buildArcPath() {
@@ -169,7 +226,7 @@ function buildEyeFillPath() {
 }
 
 function formatLength(length: number) {
-  return Number.isInteger(length) ? String(length) : length.toFixed(1);
+  return String(Math.round(length));
 }
 
 function clamp(value: number, min: number, max: number) {
