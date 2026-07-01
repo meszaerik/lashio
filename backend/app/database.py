@@ -1,11 +1,21 @@
 from collections.abc import Iterable
+import json
 from pathlib import Path
 import sqlite3
+import struct
+from typing import Any
+import zlib
 
 from app.config import get_settings
 from app.models import (
+    EyeShapeType,
+    ExtractedPageStatus,
+    LashmapSource,
     KnowledgeItemStatus,
     KnowledgeItemType,
+    RenderedPageStatus,
+    SourceDocumentStatus,
+    StylingType,
     UserRole,
     WorkspaceType,
 )
@@ -100,6 +110,22 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS lashmap_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        styling_type TEXT NOT NULL,
+        eye_shape_type TEXT NOT NULL,
+        description TEXT NOT NULL,
+        rationale TEXT NOT NULL,
+        map_notes TEXT,
+        is_builtin INTEGER NOT NULL DEFAULT 1,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(styling_type, eye_shape_type)
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS source_documents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         filename TEXT NOT NULL,
@@ -191,11 +217,158 @@ BASE_TABLES: tuple[str, ...] = (
     "photos",
     "analyses",
     "lashmaps",
+    "lashmap_templates",
     "source_documents",
     "rendered_pages",
     "extracted_pages",
     "extracted_knowledge_items",
     "knowledge_items",
+)
+
+DEMO_EXTRACTED_SOURCE_FILE_PATH = "knowledge/sources/demo-admin-workflow.pdf"
+DEMO_RENDERED_PAGE_DIR = "data/rendered-pages/source-demo-admin-workflow"
+
+STYLING_TYPE_LABELS: dict[StylingType, str] = {
+    StylingType.DOLL: "Doll",
+    StylingType.CAT_EYE: "Cat Eye",
+    StylingType.SQUIRREL: "Squirrel",
+    StylingType.WET: "Wet",
+    StylingType.LAMI: "Lami",
+    StylingType.ANIME: "Anime",
+    StylingType.FOX: "Fox",
+    StylingType.EYELINER: "Eyeliner",
+}
+
+EYE_SHAPE_TYPE_LABELS: dict[EyeShapeType, str] = {
+    EyeShapeType.FLAT_ALMOND: "laposabb mandula",
+    EyeShapeType.ROUND_ALMOND: "kerekebb mandula",
+    EyeShapeType.ROUND: "kerek",
+    EyeShapeType.HOODED: "rejtett szemheju",
+    EyeShapeType.DEEP_SET: "melyen ulo",
+    EyeShapeType.DOWNTURNED: "lefele ivelo",
+    EyeShapeType.WIDE_SET: "tavol ulo",
+    EyeShapeType.CLOSE_SET: "kozel ulo",
+    EyeShapeType.PROTRUDING: "kidulledo",
+    EyeShapeType.SAGGING_LID: "megereszkedett szemheju",
+    EyeShapeType.SMALL_NARROW: "kicsi/keskeny",
+    EyeShapeType.ASYMMETRIC: "aszimmetrikus szem",
+    EyeShapeType.LOW_BROW: "alacsony szemoldok",
+}
+
+DEMO_LASHMAP_NAME = "Demo Cat Eye alap lashmap"
+
+DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
+    {
+        "zone_index": 1,
+        "name": "belso",
+        "start_percent": 0,
+        "end_percent": 20,
+        "length_mm": 8,
+        "curl": "C",
+        "notes": "Rovid inditas a belso szemzugnal.",
+    },
+    {
+        "zone_index": 2,
+        "name": "belso kozep",
+        "start_percent": 20,
+        "end_percent": 40,
+        "length_mm": 9,
+        "curl": "C",
+        "notes": "Finom atmenet a kozepso zona fele.",
+    },
+    {
+        "zone_index": 3,
+        "name": "kozep",
+        "start_percent": 40,
+        "end_percent": 60,
+        "length_mm": 10,
+        "curl": "CC",
+        "notes": "Nyitottabb kozep, stabil atmenettel.",
+    },
+    {
+        "zone_index": 4,
+        "name": "kulso kozep",
+        "start_percent": 60,
+        "end_percent": 82,
+        "length_mm": 11,
+        "curl": "CC",
+        "notes": "Cat Eye irany, de nem tulsagosan lehuzo kulso hangsullyal.",
+    },
+    {
+        "zone_index": 5,
+        "name": "kulso",
+        "start_percent": 82,
+        "end_percent": 100,
+        "length_mm": 10,
+        "curl": "C",
+        "notes": "Visszalepes a kulso saroknal a tiszta zarasert.",
+    },
+)
+
+DEMO_EXTRACTED_PAGES: tuple[dict[str, str | int], ...] = (
+    {
+        "page_number": 1,
+        "raw_text": "Cat Eye es kerek szem: a kulso harmad tulhuzasa nyujthat, de lefele allo szemnel ovatosan hasznalando.",
+        "cleaned_text": "Cat Eye es kerek szem: a kulso harmad tulhuzasa nyujthat, de lefele allo szemnel ovatosan hasznalando.",
+    },
+    {
+        "page_number": 2,
+        "raw_text": "Squirrel atmenetnel a leghosszabb zona nem feltetlenul a legkulso ponton van. Ivek: C, CC vagy D a szemformahoz igazodva.",
+        "cleaned_text": "Squirrel atmenetnel a leghosszabb zona nem feltetlenul a legkulso ponton van. Ivek: C, CC vagy D a szemformahoz igazodva.",
+    },
+    {
+        "page_number": 3,
+        "raw_text": "Altalanos figyelmeztetes: minden vendegre ugyanaz a styling nem alkalmazhato forras es szemforma ellenorzes nelkul.",
+        "cleaned_text": "Altalanos figyelmeztetes: minden vendegre ugyanaz a styling nem alkalmazhato forras es szemforma ellenorzes nelkul.",
+    },
+)
+
+DEMO_EXTRACTED_KNOWLEDGE_ITEMS: tuple[dict[str, Any], ...] = (
+    {
+        "demo_key": "pending-cat-eye-round-eye",
+        "source_page": 1,
+        "item_type": KnowledgeItemType.STYLING_RULE,
+        "status": KnowledgeItemStatus.PENDING_REVIEW,
+        "title": "Cat Eye kerek szemnel",
+        "body": "Kerek szemnel a Cat Eye csak akkor legyen erosen kulso hangsulyos, ha nem huzza le optikailag a tekintetet.",
+        "source_quote": "a kulso harmad tulhuzasa nyujthat, de lefele allo szemnel ovatosan hasznalando",
+    },
+    {
+        "demo_key": "pending-drooping-eye-lift",
+        "source_page": 1,
+        "item_type": KnowledgeItemType.EYE_SHAPE_RULE,
+        "status": KnowledgeItemStatus.PENDING_REVIEW,
+        "title": "Lefele ivelo szem emelese",
+        "body": "Lefele ivelo szemnel a kulso sarok tulhosszabbitasa helyett emelo atmenetet kell ellenorizni.",
+        "source_quote": "lefele allo szemnel ovatosan hasznalando",
+    },
+    {
+        "demo_key": "needs-revision-squirrel-zones",
+        "source_page": 2,
+        "item_type": KnowledgeItemType.LASHMAP_PATTERN,
+        "status": KnowledgeItemStatus.NEEDS_REVISION,
+        "title": "Squirrel zona bizonytalan forrasbol",
+        "body": "Squirrel mintanal a leghosszabb zona beljebb kerulhet, de a pontos zonaelosztas tovabbi forrasellenorzest igenyel.",
+        "source_quote": "a leghosszabb zona nem feltetlenul a legkulso ponton van",
+    },
+    {
+        "demo_key": "approved-d-curl-deep-set",
+        "source_page": 2,
+        "item_type": KnowledgeItemType.CURL_RECOMMENDATION,
+        "status": KnowledgeItemStatus.APPROVED,
+        "title": "D iv nyito hatasa",
+        "body": "D iv akkor hasznos, ha nyitottabb optikai hatas kell, de a szemhelyzet es termeszetes pillairany dont.",
+        "source_quote": "Ivek: C, CC vagy D a szemformahoz igazodva",
+    },
+    {
+        "demo_key": "rejected-one-size-fits-all",
+        "source_page": 3,
+        "item_type": KnowledgeItemType.WARNING,
+        "status": KnowledgeItemStatus.REJECTED,
+        "title": "Tul altalanos styling allitas",
+        "body": "Elutasitando allitas: minden vendegre ugyanaz a styling hasznalhato. Ez szakmailag nem eleg konkret.",
+        "source_quote": "minden vendegre ugyanaz a styling nem alkalmazhato",
+    },
 )
 
 
@@ -236,30 +409,48 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
     connection.commit()
 
 
-def initialize_database(database_url: str | None = None, *, seed_demo: bool = False) -> Path | str:
+def initialize_database(
+    database_url: str | None = None,
+    *,
+    seed_demo: bool = False,
+    project_root: Path = PROJECT_ROOT,
+) -> Path | str:
     resolved_url = database_url or get_settings().database_url
     database_path = database_path_from_url(resolved_url)
     connection = connect(resolved_url)
     try:
         initialize_schema(connection)
         if seed_demo:
-            seed_demo_data(connection)
+            seed_demo_data(connection, project_root=project_root)
     finally:
         connection.close()
     return database_path
 
 
-def seed_demo_data(connection: sqlite3.Connection) -> dict[str, int]:
+def seed_demo_data(
+    connection: sqlite3.Connection,
+    *,
+    project_root: Path = PROJECT_ROOT,
+) -> dict[str, int]:
     user_id = _upsert_demo_user(connection)
     workspace_id = _upsert_demo_workspace(connection, user_id)
     client_id = _upsert_demo_client(connection, workspace_id)
     knowledge_item_id = _upsert_demo_knowledge_item(connection, workspace_id)
+    extracted_knowledge_item_ids = _seed_demo_extracted_knowledge_items(
+        connection,
+        project_root=project_root,
+    )
+    lashmap_template_ids = _seed_builtin_lashmap_templates(connection)
+    lashmap_id = _upsert_demo_lashmap(connection, workspace_id, client_id)
     connection.commit()
     return {
         "user_id": user_id,
         "workspace_id": workspace_id,
         "client_id": client_id,
         "knowledge_item_id": knowledge_item_id,
+        "lashmap_id": lashmap_id,
+        "extracted_knowledge_item_count": len(extracted_knowledge_item_ids),
+        "lashmap_template_count": len(lashmap_template_ids),
     }
 
 
@@ -384,3 +575,442 @@ def _upsert_demo_knowledge_item(connection: sqlite3.Connection, workspace_id: in
         (workspace_id, "Demo styling szabaly"),
     ).fetchone()
     return int(row["id"])
+
+
+def _upsert_demo_lashmap(
+    connection: sqlite3.Connection,
+    workspace_id: int,
+    client_id: int,
+) -> int:
+    zones_json = json.dumps(DEMO_LASHMAP_ZONES, ensure_ascii=False, sort_keys=True)
+    existing = connection.execute(
+        """
+        SELECT id
+        FROM lashmaps
+        WHERE workspace_id = ? AND client_id = ? AND name = ?
+        ORDER BY id
+        LIMIT 1
+        """,
+        (workspace_id, client_id, DEMO_LASHMAP_NAME),
+    ).fetchone()
+    if existing is not None:
+        lashmap_id = int(existing["id"])
+        connection.execute(
+            """
+            UPDATE lashmaps
+            SET
+                styling_type = ?,
+                source = ?,
+                version = ?,
+                notes = ?,
+                zones_json = ?,
+                updated_at = datetime('now')
+            WHERE id = ?
+            """,
+            (
+                StylingType.CAT_EYE.value,
+                LashmapSource.TEMPLATE.value,
+                1,
+                "Demo tobb zonas lashmap a 3.2 adatmodell ellenorzesehez.",
+                zones_json,
+                lashmap_id,
+            ),
+        )
+        return lashmap_id
+
+    connection.execute(
+        """
+        INSERT INTO lashmaps (
+            workspace_id,
+            client_id,
+            name,
+            styling_type,
+            source,
+            version,
+            notes,
+            zones_json
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            workspace_id,
+            client_id,
+            DEMO_LASHMAP_NAME,
+            StylingType.CAT_EYE.value,
+            LashmapSource.TEMPLATE.value,
+            1,
+            "Demo tobb zonas lashmap a 3.2 adatmodell ellenorzesehez.",
+            zones_json,
+        ),
+    )
+    row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()
+    return int(row["id"])
+
+
+def _seed_builtin_lashmap_templates(connection: sqlite3.Connection) -> list[int]:
+    template_ids: list[int] = []
+    for styling_type, styling_label in STYLING_TYPE_LABELS.items():
+        for eye_shape_type, eye_shape_label in EYE_SHAPE_TYPE_LABELS.items():
+            template_ids.append(
+                _upsert_builtin_lashmap_template(
+                    connection,
+                    styling_type=styling_type,
+                    styling_label=styling_label,
+                    eye_shape_type=eye_shape_type,
+                    eye_shape_label=eye_shape_label,
+                )
+            )
+    return template_ids
+
+
+def _upsert_builtin_lashmap_template(
+    connection: sqlite3.Connection,
+    *,
+    styling_type: StylingType,
+    styling_label: str,
+    eye_shape_type: EyeShapeType,
+    eye_shape_label: str,
+) -> int:
+    metadata = {
+        "seed": "built_in_template_catalog",
+        "version": 1,
+    }
+    connection.execute(
+        """
+        INSERT INTO lashmap_templates (
+            name,
+            styling_type,
+            eye_shape_type,
+            description,
+            rationale,
+            map_notes,
+            is_builtin,
+            metadata_json
+        )
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+        ON CONFLICT(styling_type, eye_shape_type) DO UPDATE SET
+            name = excluded.name,
+            description = excluded.description,
+            rationale = excluded.rationale,
+            map_notes = excluded.map_notes,
+            is_builtin = excluded.is_builtin,
+            metadata_json = excluded.metadata_json,
+            updated_at = datetime('now')
+        """,
+        (
+            f"{styling_label} - {eye_shape_label}",
+            styling_type.value,
+            eye_shape_type.value,
+            f"Beepitett {styling_label} kiindulo sablon {eye_shape_label} szemformahoz.",
+            (
+                f"{styling_label} styling alapvaltozat {eye_shape_label} szemformahoz; "
+                "a vegso hossz, iv es zona szakemberi ellenorzest igenyel."
+            ),
+            "Reszletes zonaadatok a 3.2 lashmap adatmodell utan kerulnek a sablonhoz.",
+            json.dumps(metadata, ensure_ascii=False, sort_keys=True),
+        ),
+    )
+    row = connection.execute(
+        """
+        SELECT id
+        FROM lashmap_templates
+        WHERE styling_type = ? AND eye_shape_type = ?
+        """,
+        (styling_type.value, eye_shape_type.value),
+    ).fetchone()
+    return int(row["id"])
+
+
+def _seed_demo_extracted_knowledge_items(
+    connection: sqlite3.Connection,
+    *,
+    project_root: Path,
+) -> list[int]:
+    source_document_id = _upsert_demo_source_document(connection)
+    page_links: dict[int, tuple[int, int]] = {}
+
+    for page in DEMO_EXTRACTED_PAGES:
+        page_number = int(page["page_number"])
+        rendered_page_id = _upsert_demo_rendered_page(
+            connection,
+            source_document_id,
+            page_number,
+            project_root=project_root,
+        )
+        extracted_page_id = _upsert_demo_extracted_page(
+            connection,
+            source_document_id,
+            rendered_page_id,
+            page,
+        )
+        page_links[page_number] = (extracted_page_id, rendered_page_id)
+
+    item_ids: list[int] = []
+    for item in DEMO_EXTRACTED_KNOWLEDGE_ITEMS:
+        source_page = int(item["source_page"])
+        extracted_page_id, rendered_page_id = page_links[source_page]
+        item_ids.append(
+            _insert_demo_extracted_knowledge_item_if_missing(
+                connection,
+                source_document_id=source_document_id,
+                extracted_page_id=extracted_page_id,
+                rendered_page_id=rendered_page_id,
+                item=item,
+            )
+        )
+    return item_ids
+
+
+def _upsert_demo_source_document(connection: sqlite3.Connection) -> int:
+    connection.execute(
+        """
+        INSERT INTO source_documents (
+            filename,
+            display_name,
+            file_path,
+            version,
+            page_count,
+            file_size_bytes,
+            status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(file_path) DO UPDATE SET
+            filename = excluded.filename,
+            display_name = excluded.display_name,
+            version = excluded.version,
+            page_count = excluded.page_count,
+            file_size_bytes = excluded.file_size_bytes,
+            status = excluded.status,
+            updated_at = datetime('now')
+        """,
+        (
+            "demo-admin-workflow.pdf",
+            "Demo admin workflow",
+            DEMO_EXTRACTED_SOURCE_FILE_PATH,
+            "demo",
+            len(DEMO_EXTRACTED_PAGES),
+            0,
+            SourceDocumentStatus.REGISTERED.value,
+        ),
+    )
+    row = connection.execute(
+        "SELECT id FROM source_documents WHERE file_path = ?",
+        (DEMO_EXTRACTED_SOURCE_FILE_PATH,),
+    ).fetchone()
+    return int(row["id"])
+
+
+def _upsert_demo_rendered_page(
+    connection: sqlite3.Connection,
+    source_document_id: int,
+    page_number: int,
+    *,
+    project_root: Path,
+) -> int:
+    image_path = f"{DEMO_RENDERED_PAGE_DIR}/page-{page_number:04d}.png"
+    _write_demo_rendered_page_image(project_root / image_path, page_number)
+    connection.execute(
+        """
+        INSERT INTO rendered_pages (
+            source_document_id,
+            page_number,
+            image_path,
+            width_px,
+            height_px,
+            status,
+            error_message
+        )
+        VALUES (?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(source_document_id, page_number) DO UPDATE SET
+            image_path = excluded.image_path,
+            width_px = excluded.width_px,
+            height_px = excluded.height_px,
+            status = excluded.status,
+            error_message = excluded.error_message,
+            updated_at = datetime('now')
+        """,
+        (
+            source_document_id,
+            page_number,
+            image_path,
+            360,
+            520,
+            RenderedPageStatus.RENDERED.value,
+        ),
+    )
+    row = connection.execute(
+        """
+        SELECT id
+        FROM rendered_pages
+        WHERE source_document_id = ? AND page_number = ?
+        """,
+        (source_document_id, page_number),
+    ).fetchone()
+    return int(row["id"])
+
+
+def _upsert_demo_extracted_page(
+    connection: sqlite3.Connection,
+    source_document_id: int,
+    rendered_page_id: int,
+    page: dict[str, str | int],
+) -> int:
+    page_number = int(page["page_number"])
+    connection.execute(
+        """
+        INSERT INTO extracted_pages (
+            source_document_id,
+            rendered_page_id,
+            page_number,
+            raw_text,
+            cleaned_text,
+            status,
+            error_message
+        )
+        VALUES (?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(source_document_id, page_number) DO UPDATE SET
+            rendered_page_id = excluded.rendered_page_id,
+            raw_text = excluded.raw_text,
+            cleaned_text = excluded.cleaned_text,
+            status = excluded.status,
+            error_message = excluded.error_message,
+            updated_at = datetime('now')
+        """,
+        (
+            source_document_id,
+            rendered_page_id,
+            page_number,
+            str(page["raw_text"]),
+            str(page["cleaned_text"]),
+            ExtractedPageStatus.EXTRACTED.value,
+        ),
+    )
+    row = connection.execute(
+        """
+        SELECT id
+        FROM extracted_pages
+        WHERE source_document_id = ? AND page_number = ?
+        """,
+        (source_document_id, page_number),
+    ).fetchone()
+    return int(row["id"])
+
+
+def _insert_demo_extracted_knowledge_item_if_missing(
+    connection: sqlite3.Connection,
+    *,
+    source_document_id: int,
+    extracted_page_id: int,
+    rendered_page_id: int,
+    item: dict[str, Any],
+) -> int:
+    demo_key = str(item["demo_key"])
+    existing = connection.execute(
+        """
+        SELECT id
+        FROM extracted_knowledge_items
+        WHERE source_document_id = ? AND metadata_json LIKE ?
+        ORDER BY id
+        LIMIT 1
+        """,
+        (source_document_id, f'%"demo_key": "{demo_key}"%'),
+    ).fetchone()
+    if existing is not None:
+        return int(existing["id"])
+
+    metadata = {
+        "demo": True,
+        "demo_key": demo_key,
+        "seed": "admin_workflow",
+    }
+    connection.execute(
+        """
+        INSERT INTO extracted_knowledge_items (
+            source_document_id,
+            extracted_page_id,
+            rendered_page_id,
+            source_page,
+            item_type,
+            status,
+            title,
+            body,
+            source_quote,
+            metadata_json
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            source_document_id,
+            extracted_page_id,
+            rendered_page_id,
+            int(item["source_page"]),
+            item["item_type"].value,
+            item["status"].value,
+            str(item["title"]),
+            str(item["body"]),
+            str(item["source_quote"]),
+            json.dumps(metadata, ensure_ascii=False, sort_keys=True),
+        ),
+    )
+    row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()
+    return int(row["id"])
+
+
+def _write_demo_rendered_page_image(output_path: Path, page_number: int) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(_build_demo_rendered_page_png(page_number))
+
+
+def _build_demo_rendered_page_png(page_number: int) -> bytes:
+    width = 360
+    height = 520
+    accents = {
+        1: (82, 128, 106),
+        2: (151, 108, 120),
+        3: (96, 103, 112),
+    }
+    accent = accents.get(page_number, (82, 128, 106))
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        for x in range(width):
+            pixel = _demo_page_pixel(x, y, width, height, accent, page_number)
+            raw.extend(pixel)
+
+    signature = b"\x89PNG\r\n\x1a\n"
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"".join(
+        [
+            signature,
+            _png_chunk(b"IHDR", ihdr),
+            _png_chunk(b"IDAT", zlib.compress(bytes(raw), level=9)),
+            _png_chunk(b"IEND", b""),
+        ]
+    )
+
+
+def _demo_page_pixel(
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    accent: tuple[int, int, int],
+    page_number: int,
+) -> tuple[int, int, int]:
+    if x < 16 or x >= width - 16 or y < 16 or y >= height - 16:
+        return (222, 226, 220)
+    if 44 <= y <= 92 and 36 <= x <= width - 36:
+        return accent
+    if 126 <= y <= 138 and 44 <= x <= width - 44:
+        return (174, 184, 174)
+    if 170 <= y <= 410 and 44 <= x <= width - 44 and (y - 170) % 42 < 7:
+        shade = 202 - (page_number * 8)
+        return (shade, shade + 6, shade)
+    if 428 <= y <= 466 and 48 <= x <= width - 48:
+        return (236, 232, 224)
+    return (250, 250, 246)
+
+
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    checksum = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", checksum)

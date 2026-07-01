@@ -1,0 +1,160 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  FileImage,
+  ImageOff,
+} from "lucide-react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import Link from "next/link";
+
+import { KnowledgeReviewForm } from "./KnowledgeReviewForm";
+
+export const metadata: Metadata = {
+  title: "Tudaselem ellenorzes",
+};
+
+type KnowledgeStatus =
+  | "pending_review"
+  | "approved"
+  | "needs_revision"
+  | "rejected";
+
+type KnowledgeType =
+  | "styling_rule"
+  | "eye_shape_rule"
+  | "lashmap_pattern"
+  | "curl_recommendation"
+  | "warning";
+
+type ExtractedKnowledgeItem = {
+  id: number;
+  source_document_id: number;
+  extracted_page_id: number | null;
+  rendered_page_id: number | null;
+  source_page: number;
+  item_type: KnowledgeType;
+  status: KnowledgeStatus;
+  title: string;
+  body: string;
+  source_quote: string | null;
+  source_document_name: string | null;
+  rendered_page_image_path: string | null;
+  metadata: Record<string, unknown>;
+};
+
+type KnowledgeDetailPageProps = {
+  params: Promise<{ id: string }>;
+};
+
+const API_BASE_URL =
+  process.env.BACKEND_URL ??
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "http://127.0.0.1:8010";
+
+export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPageProps) {
+  const { id } = await params;
+  const itemId = Number.parseInt(id, 10);
+  if (!Number.isInteger(itemId) || itemId < 1) {
+    notFound();
+  }
+
+  const { item, error } = await fetchKnowledgeItem(itemId);
+  const sourceImageUrl = item?.rendered_page_id
+    ? new URL(`/knowledge/rendered-pages/${item.rendered_page_id}/image`, API_BASE_URL).toString()
+    : null;
+
+  return (
+    <main className="admin-shell" aria-labelledby="knowledge-detail-title">
+      <header className="admin-header">
+        <Link
+          aria-label="Vissza a tudaselemekhez"
+          className="admin-back-link"
+          href="/admin/knowledge"
+        >
+          <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
+        </Link>
+        <div>
+          <p className="eyebrow">Tudaselem ellenorzes</p>
+          <h1 id="knowledge-detail-title">Kinyert szabaly</h1>
+        </div>
+        <div className="admin-count" aria-label="Azonosito">
+          <strong>#{itemId}</strong>
+          <span>ID</span>
+        </div>
+      </header>
+
+      {error ? (
+        <section className="admin-empty-state" aria-live="polite">
+          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Tudaselem nem elerheto</h2>
+          <p>{error}</p>
+        </section>
+      ) : item ? (
+        <section className="knowledge-detail-grid" aria-label="Tudaselem reszletek">
+          <KnowledgeReviewForm apiBaseUrl={API_BASE_URL} item={item} />
+
+          <aside className="source-preview-panel" aria-label="Forras PDF oldal">
+            <div className="source-preview-topline">
+              <FileImage aria-hidden="true" size={19} strokeWidth={1.9} />
+              <div className="source-preview-title">
+                <strong>{item.source_document_name ?? "Ismeretlen PDF"}</strong>
+                <span>{item.source_page}. oldal</span>
+              </div>
+            </div>
+
+            <div className="source-preview-frame">
+              {sourceImageUrl ? (
+                <img
+                  alt={`${item.source_document_name ?? "PDF"} ${item.source_page}. oldal`}
+                  src={sourceImageUrl}
+                />
+              ) : (
+                <div className="source-preview-empty">
+                  <ImageOff aria-hidden="true" size={24} strokeWidth={1.9} />
+                  <p>Nincs renderelt oldalkep.</p>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <span className="source-meta-label">Kep fajlut</span>
+              <p className="review-message">
+                {item.rendered_page_image_path ?? "Nincs kepfajl hozzarendelve."}
+              </p>
+            </div>
+          </aside>
+        </section>
+      ) : null}
+    </main>
+  );
+}
+
+async function fetchKnowledgeItem(
+  itemId: number,
+): Promise<{ item: ExtractedKnowledgeItem | null; error: string | null }> {
+  const url = new URL(`/knowledge/extracted-items/${itemId}`, API_BASE_URL);
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (response.status === 404) {
+      return {
+        item: null,
+        error: "Ez a kinyert tudaselem nem talalhato.",
+      };
+    }
+    if (!response.ok) {
+      return {
+        item: null,
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const item = (await response.json()) as ExtractedKnowledgeItem;
+    return { item, error: null };
+  } catch {
+    return {
+      item: null,
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
+}

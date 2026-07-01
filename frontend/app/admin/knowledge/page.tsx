@@ -69,7 +69,7 @@ type TypeOption = {
 const API_BASE_URL =
   process.env.BACKEND_URL ??
   process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://127.0.0.1:8000";
+  "http://127.0.0.1:8010";
 
 const statusOptions: StatusOption[] = [
   { value: "pending_review", label: "Ellenorzesre var", Icon: CircleDot },
@@ -100,7 +100,14 @@ export default async function KnowledgeAdminPage({
   const params = (await searchParams) ?? {};
   const activeStatus = parseStatus(firstParam(params.status));
   const activeType = parseType(firstParam(params.item_type));
-  const { items, error } = await fetchKnowledgeItems(activeStatus, activeType);
+  const [reviewResult, approvedResult] = await Promise.all([
+    fetchKnowledgeItems(activeStatus, activeType),
+    activeStatus === "approved"
+      ? Promise.resolve({ items: [], error: null })
+      : fetchKnowledgeItems("approved", activeType),
+  ]);
+  const { items, error } = reviewResult;
+  const approvedItems = approvedResult.items;
 
   function filterHref(next: {
     status?: KnowledgeStatus | null;
@@ -205,7 +212,7 @@ export default async function KnowledgeAdminPage({
       ) : (
         <section className="knowledge-list" aria-label="Kinyert tudaselemek">
           {items.map((item) => (
-            <article className="knowledge-card" key={item.id}>
+            <Link className="knowledge-card knowledge-card-link" href={`/admin/knowledge/${item.id}`} key={item.id}>
               <div className="knowledge-card-main">
                 <div className="knowledge-card-topline">
                   <span className={`knowledge-status status-${item.status}`}>
@@ -220,6 +227,7 @@ export default async function KnowledgeAdminPage({
                 {item.source_quote ? (
                   <blockquote>{item.source_quote}</blockquote>
                 ) : null}
+                <span className="knowledge-open-label">Reszletek</span>
               </div>
 
               <aside className="knowledge-source" aria-label="Forras">
@@ -229,10 +237,35 @@ export default async function KnowledgeAdminPage({
                   <small>{item.rendered_page_image_path}</small>
                 ) : null}
               </aside>
-            </article>
+            </Link>
           ))}
         </section>
       )}
+
+      {approvedItems.length > 0 ? (
+        <section className="approved-knowledge-section" aria-label="Jovahagyott tudaselemek">
+          <div className="approved-section-heading">
+            <CheckCircle2 aria-hidden="true" size={18} strokeWidth={1.9} />
+            <h2>Jovahagyott elemek</h2>
+            <span>{approvedItems.length} elem</span>
+          </div>
+          <div className="approved-knowledge-list">
+            {approvedItems.map((item) => (
+              <Link
+                className="approved-knowledge-item"
+                href={`/admin/knowledge/${item.id}`}
+                key={item.id}
+              >
+                <span>{typeLabelByValue[item.item_type]}</span>
+                <strong>{item.title}</strong>
+                <small>
+                  {item.source_document_name ?? "Ismeretlen PDF"}, {item.source_page}. oldal
+                </small>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }

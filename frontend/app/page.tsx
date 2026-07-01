@@ -13,6 +13,7 @@ import Link from "next/link";
 type DashboardTile = {
   label: string;
   value: string;
+  href?: string;
   Icon: LucideIcon;
 };
 
@@ -26,8 +27,8 @@ type NavigationItem = {
 const summaryTiles: DashboardTile[] = [
   { label: "Elemzesek", value: "0", Icon: Camera },
   { label: "Vendegek", value: "0", Icon: Users },
-  { label: "Lashmapek", value: "0", Icon: Sparkles },
-  { label: "Sablonok", value: "0", Icon: BookOpen },
+  { label: "Lashmapek", value: "1", href: "/lashmaps/1", Icon: Sparkles },
+  { label: "Sablonok", value: "104", href: "/tar", Icon: BookOpen },
 ];
 
 const navigationItems: NavigationItem[] = [
@@ -58,13 +59,21 @@ export default function DashboardPage() {
       </section>
 
       <section className="summary-grid" aria-label="Mai attekintes">
-        {summaryTiles.map(({ label, value, Icon }) => (
-          <article className="summary-tile" key={label}>
-            <Icon aria-hidden="true" size={20} strokeWidth={1.9} />
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </article>
-        ))}
+        {summaryTiles.map(({ label, value, href, Icon }) =>
+          href ? (
+            <Link className="summary-tile summary-tile-link" href={href} key={label}>
+              <Icon aria-hidden="true" size={20} strokeWidth={1.9} />
+              <span>{label}</span>
+              <strong>{value}</strong>
+            </Link>
+          ) : (
+            <article className="summary-tile" key={label}>
+              <Icon aria-hidden="true" size={20} strokeWidth={1.9} />
+              <span>{label}</span>
+              <strong>{value}</strong>
+            </article>
+          ),
+        )}
       </section>
 
       <section className="empty-state" aria-label="Legutobbi munkak">

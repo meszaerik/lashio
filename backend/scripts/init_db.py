@@ -41,6 +41,9 @@ def main() -> None:
     if seed_ids:
         print(f"Demo user id: {seed_ids['user_id']}")
         print(f"Demo client id: {seed_ids['client_id']}")
+        print(f"Demo lashmap id: {seed_ids['lashmap_id']}")
+        print(f"Demo extracted knowledge items: {seed_ids['extracted_knowledge_item_count']}")
+        print(f"Built-in lashmap templates: {seed_ids['lashmap_template_count']}")
     print("Table counts:")
     for table, count in counts.items():
         print(f"- {table}: {count}")

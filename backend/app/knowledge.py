@@ -424,6 +424,10 @@ def create_extracted_knowledge_item(
     return _get_extracted_knowledge_item(connection, item_id)
 
 
+def get_extracted_knowledge_item(connection: sqlite3.Connection, item_id: int) -> ExtractedKnowledgeItem:
+    return _get_extracted_knowledge_item(connection, item_id)
+
+
 def list_extracted_knowledge_items(
     connection: sqlite3.Connection,
     *,
@@ -464,6 +468,97 @@ def list_extracted_knowledge_items(
         parameters,
     ).fetchall()
     return [_extracted_knowledge_item_from_row(row) for row in rows]
+
+
+def update_extracted_knowledge_item(
+    connection: sqlite3.Connection,
+    item_id: int,
+    changes: dict[str, Any],
+) -> ExtractedKnowledgeItem:
+    item = _get_extracted_knowledge_item(connection, item_id)
+    assignments: list[str] = []
+    parameters: list[str | None] = []
+
+    if "status" in changes:
+        raw_status = changes["status"]
+        status = (
+            raw_status
+            if isinstance(raw_status, KnowledgeItemStatus)
+            else KnowledgeItemStatus(str(raw_status))
+        )
+        assignments.append("status = ?")
+        parameters.append(status.value)
+
+    if "title" in changes:
+        assignments.append("title = ?")
+        parameters.append(_required_review_text(changes["title"], "title"))
+
+    if "body" in changes:
+        assignments.append("body = ?")
+        parameters.append(_required_review_text(changes["body"], "body"))
+
+    if "source_quote" in changes:
+        assignments.append("source_quote = ?")
+        parameters.append(_optional_review_text(changes["source_quote"]))
+
+    if not assignments:
+        return item
+
+    set_clause = ",\n            ".join([*assignments, "updated_at = datetime('now')"])
+    connection.execute(
+        f"""
+        UPDATE extracted_knowledge_items
+        SET {set_clause}
+        WHERE id = ?
+        """,
+        (*parameters, item_id),
+    )
+    connection.commit()
+    return _get_extracted_knowledge_item(connection, item_id)
+
+
+def get_rendered_page_image_path(
+    connection: sqlite3.Connection,
+    rendered_page_id: int,
+    *,
+    project_root: Path = PROJECT_ROOT,
+) -> Path | None:
+    row = connection.execute(
+        """
+        SELECT image_path
+        FROM rendered_pages
+        WHERE id = ? AND status = ?
+        """,
+        (rendered_page_id, RenderedPageStatus.RENDERED.value),
+    ).fetchone()
+    if row is None:
+        return None
+
+    image_path = _resolve_project_path(str(row["image_path"]), project_root)
+    resolved_root = project_root.resolve()
+    resolved_path = image_path.resolve()
+    try:
+        resolved_path.relative_to(resolved_root)
+    except ValueError as exc:
+        raise ValueError("Rendered page image path is outside the project root.") from exc
+
+    if not resolved_path.is_file():
+        return None
+    return resolved_path
+
+
+def _required_review_text(value: Any, field_name: str) -> str:
+    text = str(value).strip()
+    if not text:
+        raise ValueError(f"{field_name} cannot be empty.")
+    return text
+
+
+def _optional_review_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
 
 
 def _read_page_count_with_pymupdf(pdf_path: Path) -> int | None:

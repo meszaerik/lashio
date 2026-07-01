@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class UserRole(StrEnum):
@@ -34,6 +34,33 @@ class LashmapSource(StrEnum):
     AI = "ai"
     TEMPLATE = "template"
     MANUAL = "manual"
+
+
+class StylingType(StrEnum):
+    DOLL = "doll"
+    CAT_EYE = "cat_eye"
+    SQUIRREL = "squirrel"
+    WET = "wet"
+    LAMI = "lami"
+    ANIME = "anime"
+    FOX = "fox"
+    EYELINER = "eyeliner"
+
+
+class EyeShapeType(StrEnum):
+    FLAT_ALMOND = "flat_almond"
+    ROUND_ALMOND = "round_almond"
+    ROUND = "round"
+    HOODED = "hooded"
+    DEEP_SET = "deep_set"
+    DOWNTURNED = "downturned"
+    WIDE_SET = "wide_set"
+    CLOSE_SET = "close_set"
+    PROTRUDING = "protruding"
+    SAGGING_LID = "sagging_lid"
+    SMALL_NARROW = "small_narrow"
+    ASYMMETRIC = "asymmetric"
+    LOW_BROW = "low_brow"
 
 
 class KnowledgeItemStatus(StrEnum):
@@ -112,16 +139,64 @@ class Analysis(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class LashmapZone(BaseModel):
+    zone_index: int = Field(ge=1)
+    name: str = Field(min_length=1)
+    start_percent: int = Field(ge=0, le=100)
+    end_percent: int = Field(ge=0, le=100)
+    length_mm: float = Field(gt=0, le=25)
+    curl: str = Field(min_length=1, max_length=12)
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def validate_zone_range(self) -> "LashmapZone":
+        if self.end_percent <= self.start_percent:
+            raise ValueError("end_percent must be greater than start_percent.")
+        return self
+
+
+class LashmapCreate(BaseModel):
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    name: str = Field(min_length=1)
+    styling_type: StylingType
+    source: LashmapSource = LashmapSource.MANUAL
+    version: int = Field(default=1, ge=1)
+    notes: str | None = None
+    zones: list[LashmapZone] = Field(min_length=1)
+
+
+class LashmapUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    styling_type: StylingType | None = None
+    source: LashmapSource | None = None
+    version: int | None = Field(default=None, ge=1)
+    notes: str | None = None
+    zones: list[LashmapZone] | None = Field(default=None, min_length=1)
+
+
 class Lashmap(BaseModel):
     id: int
     workspace_id: int
     client_id: int
     name: str
-    styling_type: str
+    styling_type: StylingType
     source: LashmapSource = LashmapSource.MANUAL
     version: int = 1
     notes: str | None = None
-    zones: list[dict[str, Any]] = Field(default_factory=list)
+    zones: list[LashmapZone] = Field(default_factory=list)
+
+
+class LashmapTemplate(BaseModel):
+    id: int
+    name: str
+    styling_type: StylingType
+    eye_shape_type: EyeShapeType
+    description: str
+    rationale: str
+    map_notes: str | None = None
+    is_builtin: bool = True
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class KnowledgeItem(BaseModel):
@@ -150,6 +225,13 @@ class ExtractedKnowledgeItem(BaseModel):
     source_document_name: str | None = None
     rendered_page_image_path: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExtractedKnowledgeItemUpdate(BaseModel):
+    status: KnowledgeItemStatus | None = None
+    title: str | None = Field(default=None, min_length=1)
+    body: str | None = Field(default=None, min_length=1)
+    source_quote: str | None = None
 
 
 class SourceDocumentMetadata(BaseModel):

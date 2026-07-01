@@ -79,46 +79,46 @@ A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodo
 **Ellenorzes**: az admin feluleten latszanak a kinyert elemek, szurhetoek statusz es tipus alapjan.
 
 ### 2.5 Emberi jovahagyasi workflow
-- [ ] Tudaselem reszletezo nezet
-- [ ] Forras PDF oldal kepenek megjelenitese
-- [ ] Kinyert szabaly szerkesztheto szovegmezokkel
-- [ ] Jovahagyas, javitando, elutasitas muveletek
-- [ ] Jovahagyott elemek kulon listaja
+- [x] Tudaselem reszletezo nezet
+- [x] Forras PDF oldal kepenek megjelenitese
+- [x] Kinyert szabaly szerkesztheto szovegmezokkel
+- [x] Jovahagyas, javitando, elutasitas muveletek
+- [x] Jovahagyott elemek kulon listaja
 
 **Ellenorzes**: egy kinyert szabaly jovahagyhato, es utana csak jovahagyott statuszban hasznalhato a dontesi logikaban.
 
 ## 3. Fazis: Lashmap Es Styling Mag
 
 ### 3.1 Styling es szemforma sablonok
-- [ ] Styling tipusok rogzítese: Doll, Cat Eye, Squirrel, Wet, Lami, Anime, Fox, Eyeliner
-- [ ] Szemforma tipusok rogzítese a SCOPE.md alapjan
-- [ ] Sablon rekordok letrehozasa styling es szemforma szerint
-- [ ] Sablontar API es frontend lista
+- [x] Styling tipusok rogzítese: Doll, Cat Eye, Squirrel, Wet, Lami, Anime, Fox, Eyeliner
+- [x] Szemforma tipusok rogzítese a SCOPE.md alapjan
+- [x] Sablon rekordok letrehozasa styling es szemforma szerint
+- [x] Sablontar API es frontend lista
 
 **Ellenorzes**: a sablontarban lehet styling es szemforma szerint szurni.
 
 ### 3.2 Lashmap adatmodell
-- [ ] `Lashmap` es `LashmapZone` modellek letrehozasa
-- [ ] Zona, hossz, iv es jegyzet mezok rogzítese
-- [ ] Egy alap lashmap pelda letrehozasa
-- [ ] Lashmap mentese vendeghez
+- [x] `Lashmap` es `LashmapZone` modellek letrehozasa
+- [x] Zona, hossz, iv es jegyzet mezok rogzítese
+- [x] Egy alap lashmap pelda letrehozasa
+- [x] Lashmap mentese vendeghez
 
 **Ellenorzes**: egy vendeghez mentheto egy tobb zonas lashmap, es ujranyitaskor ugyanazok az adatok jelennek meg.
 
 ### 3.3 Lashmap kirajzolas
-- [ ] SVG vagy canvas alapu lashmap rajzkomponens
-- [ ] Zonavonalak es hosszak megjelenitese
-- [ ] Ivek megjelenitese zonankent
-- [ ] Stabil meret mobil nezetben
+- [x] SVG vagy canvas alapu lashmap rajzkomponens
+- [x] Zonavonalak es hosszak megjelenitese
+- [x] Ivek megjelenitese zonankent
+- [x] Stabil meret mobil nezetben
 
 **Ellenorzes**: ugyanaz a lashmap adat mindig ugyanazt a rajzot adja, es mobilon nem csuszik szet.
 
 ### 3.4 Lashmap szerkesztes
-- [ ] Zona hatar modositasa
-- [ ] Hossz modositasa
-- [ ] Iv modositasa
-- [ ] Jegyzet szerkesztese
-- [ ] Mentes vendeghez es mentes sablonkent
+- [x] Zona hatar modositasa
+- [x] Hossz modositasa
+- [x] Iv modositasa
+- [x] Jegyzet szerkesztese
+- [x] Mentes vendeghez es mentes sablonkent
 
 **Ellenorzes**: egy generalt vagy sablonbol inditott lashmap kezzel modositva mentheto es kesobb visszatoltheto.
 

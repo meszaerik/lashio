@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.database import BASE_TABLES, connect, initialize_database, table_counts
 from app.knowledge import (
+    get_extracted_knowledge_item,
+    get_rendered_page_image_path,
     RenderedPageImage,
     create_extracted_knowledge_item,
     extract_registered_source_page_texts,
@@ -14,23 +16,31 @@ from app.knowledge import (
     list_source_documents,
     register_source_documents,
     render_registered_source_documents,
+    update_extracted_knowledge_item,
 )
+from app.lashmaps import create_lashmap, get_lashmap, list_lashmaps, update_lashmap
 from app.main import create_app
 from app.models import (
+    EyeShapeType,
     ExtractedPageStatus,
+    LashmapCreate,
+    LashmapSource,
+    LashmapUpdate,
     KnowledgeItemStatus,
     KnowledgeItemType,
     RenderedPageStatus,
     SourceDocumentMetadata,
     SourceDocumentStatus,
+    StylingType,
 )
+from app.templates import list_lashmap_templates
 
 
 def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> None:
     database_path = tmp_path / "dreamlashes.sqlite3"
     database_url = f"sqlite:///{database_path}"
 
-    created_path = initialize_database(database_url, seed_demo=True)
+    created_path = initialize_database(database_url, seed_demo=True, project_root=tmp_path)
 
     assert created_path == database_path
     assert database_path.exists()
@@ -62,21 +72,50 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
             ("Demo Vendeg",),
         ).fetchone()
         counts = table_counts(connection)
+        demo_extracted_items = list_extracted_knowledge_items(connection)
+        lashmap_templates = list_lashmap_templates(connection)
+        demo_lashmaps = list_lashmaps(connection)
     finally:
         connection.close()
 
+    expected_template_count = len(StylingType) * len(EyeShapeType)
     assert demo_user["name"] == "Demo Szakember"
     assert demo_client["workspace_name"] == "Dreamlashes Demo Studio"
     assert counts["users"] == 1
     assert counts["clients"] == 1
+    assert counts["lashmaps"] == 1
     assert counts["knowledge_items"] == 1
+    assert counts["lashmap_templates"] == expected_template_count
+    assert counts["source_documents"] == 1
+    assert counts["rendered_pages"] == 3
+    assert counts["extracted_pages"] == 3
+    assert counts["extracted_knowledge_items"] == 5
+    assert len(lashmap_templates) == expected_template_count
+    assert lashmap_templates[0].is_builtin is True
+    assert lashmap_templates[0].metadata == {
+        "seed": "built_in_template_catalog",
+        "version": 1,
+    }
+    assert len(demo_lashmaps) == 1
+    assert demo_lashmaps[0].name == "Demo Cat Eye alap lashmap"
+    assert demo_lashmaps[0].source == LashmapSource.TEMPLATE
+    assert len(demo_lashmaps[0].zones) == 5
+    assert demo_lashmaps[0].zones[0].length_mm == 8
+    assert [item.status for item in demo_extracted_items] == [
+        KnowledgeItemStatus.PENDING_REVIEW,
+        KnowledgeItemStatus.PENDING_REVIEW,
+        KnowledgeItemStatus.NEEDS_REVISION,
+        KnowledgeItemStatus.APPROVED,
+        KnowledgeItemStatus.REJECTED,
+    ]
+    assert (tmp_path / "data/rendered-pages/source-demo-admin-workflow/page-0001.png").exists()
 
 
 def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
 
-    initialize_database(database_url, seed_demo=True)
-    initialize_database(database_url, seed_demo=True)
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
 
     connection = connect(database_url)
     try:
@@ -87,6 +126,346 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["users"] == 1
     assert counts["workspaces"] == 1
     assert counts["clients"] == 1
+    assert counts["lashmaps"] == 1
+    assert counts["lashmap_templates"] == len(StylingType) * len(EyeShapeType)
+    assert counts["source_documents"] == 1
+    assert counts["rendered_pages"] == 3
+    assert counts["extracted_pages"] == 3
+    assert counts["extracted_knowledge_items"] == 5
+
+
+def test_list_lashmap_templates_filters_by_styling_and_eye_shape(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        cat_eye_templates = list_lashmap_templates(
+            connection,
+            styling_type=StylingType.CAT_EYE,
+        )
+        round_eye_templates = list_lashmap_templates(
+            connection,
+            eye_shape_type=EyeShapeType.ROUND,
+        )
+        combined_templates = list_lashmap_templates(
+            connection,
+            styling_type=StylingType.CAT_EYE,
+            eye_shape_type=EyeShapeType.ROUND,
+        )
+    finally:
+        connection.close()
+
+    assert len(cat_eye_templates) == len(EyeShapeType)
+    assert {template.styling_type for template in cat_eye_templates} == {StylingType.CAT_EYE}
+    assert len(round_eye_templates) == len(StylingType)
+    assert {template.eye_shape_type for template in round_eye_templates} == {EyeShapeType.ROUND}
+    assert len(combined_templates) == 1
+    assert combined_templates[0].name == "Cat Eye - kerek"
+    assert combined_templates[0].styling_type == StylingType.CAT_EYE
+    assert combined_templates[0].eye_shape_type == EyeShapeType.ROUND
+
+
+def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            "/templates/lashmaps",
+            params={
+                "styling_type": StylingType.EYELINER.value,
+                "eye_shape_type": EyeShapeType.HOODED.value,
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": 95,
+            "name": "Eyeliner - rejtett szemheju",
+            "styling_type": "eyeliner",
+            "eye_shape_type": "hooded",
+            "description": "Beepitett Eyeliner kiindulo sablon rejtett szemheju szemformahoz.",
+            "rationale": (
+                "Eyeliner styling alapvaltozat rejtett szemheju szemformahoz; "
+                "a vegso hossz, iv es zona szakemberi ellenorzest igenyel."
+            ),
+            "map_notes": (
+                "Reszletes zonaadatok a 3.2 lashmap adatmodell utan kerulnek a sablonhoz."
+            ),
+            "is_builtin": True,
+            "metadata": {
+                "seed": "built_in_template_catalog",
+                "version": 1,
+            },
+        }
+    ]
+
+
+def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_context = connection.execute(
+            """
+            SELECT workspaces.id AS workspace_id, clients.id AS client_id
+            FROM clients
+            JOIN workspaces ON workspaces.id = clients.workspace_id
+            WHERE clients.name = ?
+            """,
+            ("Demo Vendeg",),
+        ).fetchone()
+        payload = LashmapCreate(
+            workspace_id=int(demo_context["workspace_id"]),
+            client_id=int(demo_context["client_id"]),
+            name="Mentett Wet lashmap",
+            styling_type=StylingType.WET,
+            source=LashmapSource.MANUAL,
+            notes="Kezzel rogzitett teszt lashmap.",
+            zones=[
+                {
+                    "zone_index": 1,
+                    "name": "belso",
+                    "start_percent": 0,
+                    "end_percent": 25,
+                    "length_mm": 7.5,
+                    "curl": "C",
+                    "notes": "Rovid belso inditas.",
+                },
+                {
+                    "zone_index": 2,
+                    "name": "kozep",
+                    "start_percent": 25,
+                    "end_percent": 70,
+                    "length_mm": 9.5,
+                    "curl": "CC",
+                    "notes": "Wet hatas kozepen.",
+                },
+                {
+                    "zone_index": 3,
+                    "name": "kulso",
+                    "start_percent": 70,
+                    "end_percent": 100,
+                    "length_mm": 8.5,
+                    "curl": "C",
+                    "notes": "Puha zaras.",
+                },
+            ],
+        )
+
+        saved = create_lashmap(connection, payload)
+        reopened = get_lashmap(connection, saved.id)
+        client_lashmaps = list_lashmaps(
+            connection,
+            workspace_id=int(demo_context["workspace_id"]),
+            client_id=int(demo_context["client_id"]),
+        )
+    finally:
+        connection.close()
+
+    assert saved.name == "Mentett Wet lashmap"
+    assert reopened.zones == saved.zones
+    assert reopened.zones[1].curl == "CC"
+    assert reopened.zones[1].length_mm == 9.5
+    assert {lashmap.name for lashmap in client_lashmaps} == {
+        "Demo Cat Eye alap lashmap",
+        "Mentett Wet lashmap",
+    }
+
+
+def test_update_lashmap_saves_manual_zone_edits(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_lashmap = list_lashmaps(connection)[0]
+        edited_zones = [zone.model_copy() for zone in demo_lashmap.zones]
+        edited_zones[0].end_percent = 24
+        edited_zones[1].start_percent = 24
+        edited_zones[2].length_mm = 10.5
+        edited_zones[2].curl = "D"
+        edited_zones[2].notes = "Kezzel modositott kozepso zona."
+
+        updated = update_lashmap(
+            connection,
+            demo_lashmap.id,
+            LashmapUpdate(
+                name="Modositott Cat Eye lashmap",
+                notes="Vendeghez mentett kezi modositas.",
+                zones=edited_zones,
+            ),
+        )
+        reopened = get_lashmap(connection, demo_lashmap.id)
+    finally:
+        connection.close()
+
+    assert updated.name == "Modositott Cat Eye lashmap"
+    assert updated.notes == "Vendeghez mentett kezi modositas."
+    assert reopened.zones[0].end_percent == 24
+    assert reopened.zones[1].start_percent == 24
+    assert reopened.zones[2].length_mm == 10.5
+    assert reopened.zones[2].curl == "D"
+    assert reopened.zones[2].notes == "Kezzel modositott kozepso zona."
+
+
+def test_lashmap_api_creates_and_reopens_client_lashmap(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_context = connection.execute(
+            """
+            SELECT workspaces.id AS workspace_id, clients.id AS client_id
+            FROM clients
+            JOIN workspaces ON workspaces.id = clients.workspace_id
+            WHERE clients.name = ?
+            """,
+            ("Demo Vendeg",),
+        ).fetchone()
+    finally:
+        connection.close()
+
+    payload = {
+        "workspace_id": int(demo_context["workspace_id"]),
+        "client_id": int(demo_context["client_id"]),
+        "name": "API Squirrel lashmap",
+        "styling_type": StylingType.SQUIRREL.value,
+        "source": LashmapSource.MANUAL.value,
+        "notes": "API-n mentett teszt lashmap.",
+        "zones": [
+            {
+                "zone_index": 1,
+                "name": "belso",
+                "start_percent": 0,
+                "end_percent": 20,
+                "length_mm": 8,
+                "curl": "C",
+                "notes": "Rovid kezdes.",
+            },
+            {
+                "zone_index": 2,
+                "name": "emeles",
+                "start_percent": 20,
+                "end_percent": 65,
+                "length_mm": 11,
+                "curl": "CC",
+                "notes": "Squirrel csucspont.",
+            },
+            {
+                "zone_index": 3,
+                "name": "kulso",
+                "start_percent": 65,
+                "end_percent": 100,
+                "length_mm": 9,
+                "curl": "C",
+                "notes": "Visszalepo kulso zona.",
+            },
+        ],
+    }
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        create_response = client.post("/lashmaps", json=payload)
+        created = create_response.json()
+        detail_response = client.get(f"/lashmaps/{created['id']}")
+        list_response = client.get(
+            "/lashmaps",
+            params={
+                "workspace_id": payload["workspace_id"],
+                "client_id": payload["client_id"],
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert create_response.status_code == 201
+    assert created["name"] == "API Squirrel lashmap"
+    assert created["styling_type"] == "squirrel"
+    assert created["zones"][1]["name"] == "emeles"
+    assert created["zones"][1]["length_mm"] == 11
+
+    assert detail_response.status_code == 200
+    assert detail_response.json()["zones"] == created["zones"]
+
+    assert list_response.status_code == 200
+    assert {item["name"] for item in list_response.json()} == {
+        "Demo Cat Eye alap lashmap",
+        "API Squirrel lashmap",
+    }
+
+
+def test_lashmap_api_updates_and_saves_copy_as_template(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        detail_response = client.get("/lashmaps/1")
+        current = detail_response.json()
+        edited_zones = current["zones"]
+        edited_zones[0]["end_percent"] = 22
+        edited_zones[1]["start_percent"] = 22
+        edited_zones[3]["length_mm"] = 11.5
+        edited_zones[3]["curl"] = "D"
+        edited_zones[3]["notes"] = "API-val modositott kulso kozep."
+
+        patch_response = client.patch(
+            "/lashmaps/1",
+            json={
+                "name": "API-val modositott lashmap",
+                "notes": "Vendeghez mentett API modositas.",
+                "zones": edited_zones,
+            },
+        )
+        reopened_response = client.get("/lashmaps/1")
+        template_response = client.post(
+            "/lashmaps",
+            json={
+                "workspace_id": current["workspace_id"],
+                "client_id": current["client_id"],
+                "name": "API-val modositott lashmap sablon",
+                "styling_type": current["styling_type"],
+                "source": "template",
+                "notes": "Sablonkent mentett masolat.",
+                "zones": edited_zones,
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert detail_response.status_code == 200
+    assert patch_response.status_code == 200
+    assert patch_response.json()["zones"][0]["end_percent"] == 22
+    assert patch_response.json()["zones"][3]["length_mm"] == 11.5
+    assert patch_response.json()["zones"][3]["curl"] == "D"
+
+    assert reopened_response.status_code == 200
+    assert reopened_response.json()["name"] == "API-val modositott lashmap"
+    assert reopened_response.json()["zones"] == patch_response.json()["zones"]
+
+    assert template_response.status_code == 201
+    assert template_response.json()["source"] == "template"
+    assert template_response.json()["name"] == "API-val modositott lashmap sablon"
 
 
 def test_register_source_documents_stores_pdf_metadata(tmp_path: Path) -> None:
@@ -530,6 +909,54 @@ def test_list_extracted_knowledge_items_filters_by_status_and_type(tmp_path: Pat
     assert approved_warnings[0].source_page == 2
 
 
+def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: "Cat eye forras idezet.",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        item = create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            title="Cat eye draft",
+            body="Draft tartalom.",
+        )
+
+        updated = update_extracted_knowledge_item(
+            connection,
+            item.id,
+            {
+                "status": KnowledgeItemStatus.APPROVED,
+                "title": "Cat eye jovahagyott szabaly",
+                "body": "A kulso harmad hosszabb lehet, ha nem huzza le a szemet.",
+                "source_quote": "Cat eye forras idezet.",
+            },
+        )
+        fetched = get_extracted_knowledge_item(connection, item.id)
+        image_path = get_rendered_page_image_path(
+            connection,
+            item.rendered_page_id or 0,
+            project_root=tmp_path,
+        )
+    finally:
+        connection.close()
+
+    assert updated.status == KnowledgeItemStatus.APPROVED
+    assert updated.title == "Cat eye jovahagyott szabaly"
+    assert updated.body == "A kulso harmad hosszabb lehet, ha nem huzza le a szemet."
+    assert updated.source_quote == "Cat eye forras idezet."
+    assert fetched.status == KnowledgeItemStatus.APPROVED
+    assert image_path is not None
+    assert image_path.name == "page-0001.png"
+
+
 def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch) -> None:
     database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
 
@@ -596,6 +1023,77 @@ def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch
             "metadata": {},
         }
     ]
+
+
+def test_extracted_knowledge_item_detail_patch_and_image_api(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: "Eredeti PDF oldal szoveg.",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        item = create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.EYE_SHAPE_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Draft szemforma szabaly",
+            body="Eredeti draft.",
+            source_quote="Eredeti idezet.",
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        detail_response = client.get(f"/knowledge/extracted-items/{item.id}")
+        patch_response = client.patch(
+            f"/knowledge/extracted-items/{item.id}",
+            json={
+                "status": "needs_revision",
+                "title": "Javitando szemforma szabaly",
+                "body": "Pontosabb indoklas kell.",
+                "source_quote": "",
+            },
+        )
+        image_response = client.get(f"/knowledge/rendered-pages/{item.rendered_page_id}/image")
+        missing_response = client.get("/knowledge/extracted-items/999")
+    finally:
+        get_settings.cache_clear()
+
+    assert detail_response.status_code == 200
+    assert detail_response.json()["title"] == "Draft szemforma szabaly"
+
+    assert patch_response.status_code == 200
+    assert patch_response.json() == {
+        "id": item.id,
+        "source_document_id": document.id,
+        "extracted_page_id": item.extracted_page_id,
+        "rendered_page_id": item.rendered_page_id,
+        "source_page": 1,
+        "item_type": "eye_shape_rule",
+        "status": "needs_revision",
+        "title": "Javitando szemforma szabaly",
+        "body": "Pontosabb indoklas kell.",
+        "source_quote": None,
+        "source_document_name": "Alap oktatas",
+        "rendered_page_image_path": "data/rendered-pages/source-1-alap-oktatas/page-0001.png",
+        "metadata": {},
+    }
+    assert image_response.status_code == 200
+    assert image_response.headers["content-type"] == "image/png"
+    assert image_response.content == b"Alap oktatas.pdf:1:180"
+    assert missing_response.status_code == 404
 
 
 def _prepare_rendered_source_document(

@@ -13,13 +13,23 @@ class Settings(BaseModel):
     uploads_dir: Path = Path("./data/uploads")
     rendered_pages_dir: Path = Path("./data/rendered-pages")
     exports_dir: Path = Path("./data/exports")
-    cors_origins: tuple[str, ...] = ("http://localhost:3000",)
+    cors_origins: tuple[str, ...] = (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3002",
+        "http://127.0.0.1:3002",
+    )
     secret_key: str = "change-me-in-local-development"
 
 
 def _split_origins(value: str) -> tuple[str, ...]:
     origins = tuple(item.strip() for item in value.split(",") if item.strip())
-    return origins or ("http://localhost:3000",)
+    return origins or (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3002",
+        "http://127.0.0.1:3002",
+    )
 
 
 @lru_cache
@@ -32,6 +42,11 @@ def get_settings() -> Settings:
         uploads_dir=Path(os.getenv("UPLOADS_DIR", "./data/uploads")),
         rendered_pages_dir=Path(os.getenv("RENDERED_PAGES_DIR", "./data/rendered-pages")),
         exports_dir=Path(os.getenv("EXPORTS_DIR", "./data/exports")),
-        cors_origins=_split_origins(os.getenv("CORS_ORIGINS", "http://localhost:3000")),
+        cors_origins=_split_origins(
+            os.getenv(
+                "CORS_ORIGINS",
+                "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3002,http://127.0.0.1:3002",
+            )
+        ),
         secret_key=os.getenv("SECRET_KEY", "change-me-in-local-development"),
     )
