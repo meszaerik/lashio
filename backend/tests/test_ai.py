@@ -563,6 +563,55 @@ def test_ai_client_maps_openai_api_error(monkeypatch: pytest.MonkeyPatch) -> Non
         )
 
 
+def test_ai_client_maps_openai_insufficient_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeAPIError(Exception):
+        status_code = 429
+        body = {"error": {"code": "insufficient_quota"}}
+
+    class ErrorResponses:
+        def parse(self, **kwargs):
+            raise FakeAPIError("quota exceeded")
+
+    monkeypatch.setattr(ai, "APIError", FakeAPIError)
+    client = AIClient(openai_client=SimpleNamespace(responses=ErrorResponses()))
+
+    with pytest.raises(AIRequestError, match="quota or credits"):
+        client.parse_structured_response(
+            response_model=AISmokeTestResult,
+            system_prompt="System prompt",
+            user_prompt="User prompt",
+        )
+
+
+def test_ai_client_maps_openai_bad_request_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeAPIError(Exception):
+        status_code = 400
+        body = {
+            "error": {
+                "message": "Invalid value for model sk-should-not-leak",
+                "type": "invalid_request_error",
+            }
+        }
+
+    class ErrorResponses:
+        def parse(self, **kwargs):
+            raise FakeAPIError("bad request")
+
+    monkeypatch.setattr(ai, "APIError", FakeAPIError)
+    client = AIClient(openai_client=SimpleNamespace(responses=ErrorResponses()))
+
+    with pytest.raises(AIRequestError) as error:
+        client.parse_structured_response(
+            response_model=AISmokeTestResult,
+            system_prompt="System prompt",
+            user_prompt="User prompt",
+        )
+
+    assert "OpenAI rejected the analysis request" in error.value.public_message
+    assert "sk-should-not-leak" not in error.value.public_message
+    assert "sk-***" in error.value.public_message
+
+
 def test_ai_smoke_test_endpoint_returns_structured_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

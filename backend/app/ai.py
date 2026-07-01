@@ -1,4 +1,5 @@
 from collections.abc import Callable
+import re
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, Field
@@ -138,7 +139,7 @@ class AIClient:
         if _is_openai_exception(exc, APIConnectionError):
             return AIRequestError("Could not connect to OpenAI.")
         if _is_openai_exception(exc, APIError):
-            return AIRequestError("OpenAI request failed.")
+            return AIRequestError(_public_openai_api_error_message(exc))
         return exc
 
     def _record_usage(
@@ -248,6 +249,113 @@ def _error_message(exc: Exception) -> str:
 
 def _is_openai_exception(exc: Exception, exception_class: type[Exception] | None) -> bool:
     return exception_class is not None and isinstance(exc, exception_class)
+
+
+def _public_openai_api_error_message(exc: Exception) -> str:
+    status_code = _openai_error_status_code(exc)
+    error_code = _openai_error_field(exc, "code")
+    error_type = _openai_error_field(exc, "type")
+    error_message = _sanitize_openai_error_message(_openai_error_message(exc))
+
+    if status_code == 401:
+        return "OpenAI rejected the backend API key. Create or configure a valid API key."
+    if status_code == 403:
+        return (
+            "OpenAI denied access to the selected model or project. "
+            "Check the API key project and model access."
+        )
+    if status_code == 404:
+        return (
+            "OpenAI could not find the selected model or endpoint. "
+            "Check OPENAI_EYE_PHOTO_ANALYSIS_MODEL."
+        )
+    if status_code == 429 and error_code == "insufficient_quota":
+        return "OpenAI quota or credits are not available for this project."
+    if status_code == 429:
+        return "OpenAI rate limit reached. Try again shortly."
+    if status_code is not None and status_code >= 500:
+        return "OpenAI returned an upstream service error. Try again shortly."
+    if status_code == 400:
+        return _append_openai_detail("OpenAI rejected the analysis request.", error_message)
+
+    label_parts = [
+        part
+        for part in (
+            f"status {status_code}" if status_code is not None else None,
+            f"code {error_code}" if error_code else None,
+            f"type {error_type}" if error_type else None,
+        )
+        if part is not None
+    ]
+    base_message = "OpenAI request failed."
+    if label_parts:
+        base_message = f"{base_message} ({', '.join(label_parts)})"
+    return _append_openai_detail(base_message, error_message)
+
+
+def _append_openai_detail(base_message: str, detail: str | None) -> str:
+    if not detail:
+        return base_message
+    return f"{base_message} {detail}"
+
+
+def _openai_error_status_code(exc: Exception) -> int | None:
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    response = getattr(exc, "response", None)
+    response_status = getattr(response, "status_code", None)
+    if isinstance(response_status, int):
+        return response_status
+    return None
+
+
+def _openai_error_field(exc: Exception, field_name: str) -> str | None:
+    direct_value = getattr(exc, field_name, None)
+    if isinstance(direct_value, str) and direct_value:
+        return direct_value
+
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        error_body = body.get("error")
+        if isinstance(error_body, dict):
+            value = error_body.get(field_name)
+            if isinstance(value, str) and value:
+                return value
+        value = body.get(field_name)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _openai_error_message(exc: Exception) -> str | None:
+    direct_message = getattr(exc, "message", None)
+    if isinstance(direct_message, str) and direct_message:
+        return direct_message
+
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        error_body = body.get("error")
+        if isinstance(error_body, dict):
+            message = error_body.get("message")
+            if isinstance(message, str) and message:
+                return message
+        message = body.get("message")
+        if isinstance(message, str) and message:
+            return message
+
+    message = str(exc)
+    return message or None
+
+
+def _sanitize_openai_error_message(message: str | None) -> str | None:
+    if not message:
+        return None
+    sanitized = re.sub(r"sk-[A-Za-z0-9_-]+", "sk-***", message)
+    sanitized = " ".join(sanitized.split())
+    if len(sanitized) > 240:
+        sanitized = sanitized[:237].rstrip() + "..."
+    return sanitized
 
 
 def create_ai_client() -> AIClient:
