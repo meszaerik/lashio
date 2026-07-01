@@ -25,7 +25,7 @@ type NavigationItem = {
 };
 
 const summaryTiles: DashboardTile[] = [
-  { label: "Elemzesek", value: "0", Icon: Camera },
+  { label: "Elemzesek", value: "0", href: "/elemzes", Icon: Camera },
   { label: "Vendegek", value: "0", Icon: Users },
   { label: "Lashmapek", value: "1", href: "/lashmaps/1", Icon: Sparkles },
   { label: "Sablonok", value: "104", href: "/tar", Icon: BookOpen },
@@ -33,7 +33,7 @@ const summaryTiles: DashboardTile[] = [
 
 const navigationItems: NavigationItem[] = [
   { label: "Fooldal", active: true, href: "/", Icon: Home },
-  { label: "Elemzes", Icon: Camera },
+  { label: "Elemzes", href: "/elemzes", Icon: Camera },
   { label: "Tudas", href: "/admin/knowledge", Icon: LibraryBig },
   { label: "Vendegek", Icon: Users },
   { label: "Fiok", Icon: UserCircle },

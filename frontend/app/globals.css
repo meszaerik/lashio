@@ -263,6 +263,10 @@ h2 {
   text-decoration: none;
 }
 
+.nav-item[href] {
+  cursor: pointer;
+}
+
 .nav-item[aria-current="page"] {
   background: var(--brand-soft);
   color: var(--brand);
@@ -1271,7 +1275,8 @@ h2 {
 }
 
 .review-field input,
-.review-field textarea {
+.review-field textarea,
+.analysis-select {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--border);
@@ -1287,10 +1292,20 @@ h2 {
   padding: 0 12px;
 }
 
+.review-field input[type="file"] {
+  min-height: auto;
+  padding: 10px 12px;
+}
+
 .review-field textarea {
   min-height: 136px;
   resize: vertical;
   padding: 11px 12px;
+}
+
+.analysis-select {
+  min-height: 44px;
+  padding: 0 12px;
 }
 
 .review-field textarea.short-textarea {
@@ -1298,7 +1313,8 @@ h2 {
 }
 
 .review-field input:focus,
-.review-field textarea:focus {
+.review-field textarea:focus,
+.analysis-select:focus {
   border-color: color-mix(in srgb, var(--brand) 48%, var(--border));
   outline: 3px solid color-mix(in srgb, var(--brand) 15%, transparent);
 }
@@ -1421,6 +1437,179 @@ h2 {
   color: var(--brand);
 }
 
+.analysis-shell {
+  max-width: 1080px;
+}
+
+.analysis-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 18px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.analysis-intro svg {
+  color: var(--brand);
+}
+
+.analysis-intro p {
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.analysis-form,
+.analysis-result-panel,
+.analysis-review-panel {
+  align-content: start;
+}
+
+.analysis-inline-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.analysis-result-header {
+  display: grid;
+  gap: 5px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--brand-soft);
+}
+
+.analysis-result-header strong {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 850;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.analysis-result-header span {
+  color: var(--brand);
+  font-size: 1.2rem;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.analysis-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0;
+}
+
+.analysis-facts div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.analysis-facts dt,
+.analysis-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.analysis-facts dt {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 850;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.analysis-facts dd {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 760;
+  line-height: 1.35;
+}
+
+.analysis-message-list {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.analysis-message-list strong {
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.25;
+}
+
+.analysis-message-list ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.analysis-review-panel {
+  grid-column: 1 / -1;
+}
+
+.analysis-readiness {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--brand-soft);
+}
+
+.analysis-readiness svg {
+  color: var(--brand);
+}
+
+.analysis-readiness strong,
+.analysis-readiness span {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.analysis-readiness strong {
+  color: var(--text);
+  font-size: 0.94rem;
+  line-height: 1.25;
+}
+
+.analysis-readiness span {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
 @media (min-width: 760px) {
   .admin-filter-band {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1465,6 +1654,10 @@ h2 {
   }
 
   .knowledge-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .analysis-grid {
     grid-template-columns: 1fr;
   }
 
