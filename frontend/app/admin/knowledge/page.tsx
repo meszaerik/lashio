@@ -184,6 +184,8 @@ export default async function KnowledgeAdminPage({
   const approvedItems = approvedResult.items;
   const coverage = coverageResult.coverage;
   const adminReviewReport = adminReviewResult.report;
+  const firstReviewTaskIssue =
+    adminReviewReport?.issues.find((issue) => issue.item_id) ?? null;
 
   function filterHref(next: {
     status?: KnowledgeStatus | null;
@@ -411,9 +413,13 @@ export default async function KnowledgeAdminPage({
           ) : (
             <div className="knowledge-review-issue-list">
               {adminReviewReport.issues.map((issue, index) => {
+                const isNextReviewTask = issue === firstReviewTaskIssue;
                 const issueContent = (
                   <>
                     <div className="knowledge-review-issue-topline">
+                      {isNextReviewTask ? (
+                        <span className="review-next-chip">Kovetkezo</span>
+                      ) : null}
                       <span className={`review-severity review-severity-${issue.severity}`}>
                         {reviewSeverityLabelByValue[issue.severity]}
                       </span>
@@ -430,7 +436,9 @@ export default async function KnowledgeAdminPage({
                 );
                 return issue.item_id ? (
                   <Link
-                    className="knowledge-review-issue"
+                    className={`knowledge-review-issue${
+                      isNextReviewTask ? " knowledge-review-issue-next" : ""
+                    }`}
                     href={`/admin/knowledge/${issue.item_id}`}
                     key={`${issue.issue_type}-${issue.item_id}-${index}`}
                   >
