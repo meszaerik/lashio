@@ -99,6 +99,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Jovahagyott elemek kulon listaja
 - [x] Jovahagyott tudaselemek coverage riportja a 4.4 styling ajanlas minimum tudastipusaihoz
 - [x] Jovahagyott tudastar keresheto API-ja es admin kereso nezete a 4.4 dontesi alap elokeszitesehez
+- [x] Admin review checklist a jovahagyott tudastar szakmai ellenorzesehez: `docs/approved-knowledge-admin-checklist.md`
 
 **Ellenorzes**: egy kinyert szabaly jovahagyhato, es utana csak jovahagyott statuszban hasznalhato a dontesi logikaban.
 
