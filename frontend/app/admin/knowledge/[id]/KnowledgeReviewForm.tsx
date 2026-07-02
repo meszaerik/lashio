@@ -2,6 +2,7 @@
 
 import {
   CheckCircle2,
+  ClipboardCheck,
   RotateCcw,
   Save,
   XCircle,
@@ -43,6 +44,22 @@ type KnowledgeReviewFormProps = {
   item: ExtractedKnowledgeItem;
 };
 
+type ChecklistState = "pass" | "warning" | "fail";
+
+type ChecklistItem = {
+  label: string;
+  detail: string;
+  state: ChecklistState;
+};
+
+type ChecklistSummary = {
+  items: ChecklistItem[];
+  failedCount: number;
+  warningCount: number;
+  suggestedStatus: KnowledgeStatus;
+  suggestedReason: string;
+};
+
 const statusLabelByValue: Record<KnowledgeStatus, string> = {
   pending_review: "Ellenorzesre var",
   approved: "Jovahagyva",
@@ -67,6 +84,13 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("Mentesre kesz.");
   const [isError, setIsError] = useState(false);
+  const checklist = buildChecklistSummary({
+    item,
+    status,
+    title,
+    body,
+    sourceQuote,
+  });
 
   async function submitReview(nextStatus?: KnowledgeStatus) {
     const nextTitle = title.trim();
@@ -166,6 +190,35 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
         />
       </div>
 
+      <section className="knowledge-checklist-panel" aria-label="Admin ellenorzes">
+        <div className="knowledge-checklist-header">
+          <ClipboardCheck aria-hidden="true" size={18} strokeWidth={1.9} />
+          <div>
+            <span>Admin ellenorzes</span>
+            <strong>{statusLabelByValue[checklist.suggestedStatus]}</strong>
+          </div>
+        </div>
+
+        <div className="knowledge-checklist-summary">
+          <span>
+            {checklist.failedCount} hiba / {checklist.warningCount} figyelmeztetes
+          </span>
+          <p>{checklist.suggestedReason}</p>
+        </div>
+
+        <div className="knowledge-checklist-list">
+          {checklist.items.map((checkItem) => (
+            <div
+              className={`knowledge-checklist-item checklist-${checkItem.state}`}
+              key={checkItem.label}
+            >
+              <span>{checkItem.label}</span>
+              <p>{checkItem.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <div className="review-actions" aria-label="Jovahagyasi muveletek">
         <button
           className="review-action-button review-action-primary"
@@ -209,4 +262,143 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
       </p>
     </form>
   );
+}
+
+function buildChecklistSummary({
+  item,
+  status,
+  title,
+  body,
+  sourceQuote,
+}: {
+  item: ExtractedKnowledgeItem;
+  status: KnowledgeStatus;
+  title: string;
+  body: string;
+  sourceQuote: string;
+}): ChecklistSummary {
+  const normalizedTitle = normalizeReviewText(title);
+  const normalizedBody = normalizeReviewText(body);
+  const normalizedSourceQuote = normalizeReviewText(sourceQuote);
+  const hasSourceReference = Boolean(item.source_document_name && item.source_page);
+  const hasRenderedPage = Boolean(item.rendered_page_id || item.rendered_page_image_path);
+  const items: ChecklistItem[] = [
+    {
+      label: "Forras PDF es oldalszam",
+      detail: hasSourceReference
+        ? `${item.source_document_name}, ${item.source_page}. oldal`
+        : "Hianyzik a forras PDF vagy az oldalszam.",
+      state: hasSourceReference ? "pass" : "fail",
+    },
+    {
+      label: "Renderelt oldal",
+      detail: hasRenderedPage
+        ? "Van renderelt PDF-oldal, visszaellenorizheto a forras."
+        : "Nincs renderelt PDF-oldal az admin ellenorzeshez.",
+      state: hasRenderedPage ? "pass" : "warning",
+    },
+    {
+      label: "Forras idezet",
+      detail: normalizedSourceQuote
+        ? "Van source_quote az oldalon beluli visszakereseshez."
+        : "Approved elott kell ellenorizheto source_quote.",
+      state: normalizedSourceQuote ? "pass" : "fail",
+    },
+    {
+      label: "Idezet erossege",
+      detail:
+        normalizedSourceQuote.length >= 18
+          ? "Az idezet eleg hosszu az ellenorzeshez."
+          : "Az idezet tul rovid vagy hianyzik.",
+      state:
+        normalizedSourceQuote.length >= 18
+          ? "pass"
+          : normalizedSourceQuote
+            ? "warning"
+            : "fail",
+    },
+    {
+      label: "Cim",
+      detail: normalizedTitle
+        ? "A cim kitoltott."
+        : "Cim nelkul nem mentheto es nem jovahagyhato.",
+      state: normalizedTitle ? "pass" : "fail",
+    },
+    {
+      label: "Szakmai konkretum",
+      detail:
+        normalizedBody.length >= 70
+          ? "A torzs eleg reszletes ahhoz, hogy dontesi alap lehessen."
+          : "A torzs tul rovid; legyen benne feltetel, kontextus vagy szakmai korlat.",
+      state:
+        normalizedBody.length >= 70
+          ? "pass"
+          : normalizedBody.length >= 30
+            ? "warning"
+            : "fail",
+    },
+    {
+      label: "Approved ovatos hasznalat",
+      detail:
+        status === "approved"
+          ? "Approved statusznal minden hibat kulon ellenorizni kell."
+          : "Meg nem approved, ezert nem hasznalhato 4.4 dontesi alapnak.",
+      state: "pass",
+    },
+  ];
+  const failedCount = items.filter((checkItem) => checkItem.state === "fail").length;
+  const warningCount = items.filter((checkItem) => checkItem.state === "warning").length;
+  const suggestedStatus = suggestChecklistStatus(
+    failedCount,
+    warningCount,
+    Boolean(normalizedTitle && normalizedBody),
+  );
+  return {
+    items,
+    failedCount,
+    warningCount,
+    suggestedStatus,
+    suggestedReason: suggestedStatusReason(suggestedStatus, failedCount, warningCount),
+  };
+}
+
+function suggestChecklistStatus(
+  failedCount: number,
+  warningCount: number,
+  hasRequiredText: boolean,
+): KnowledgeStatus {
+  if (!hasRequiredText || failedCount >= 3) {
+    return "rejected";
+  }
+  if (failedCount > 0) {
+    return "needs_revision";
+  }
+  if (warningCount > 0) {
+    return "needs_revision";
+  }
+  return "approved";
+}
+
+function suggestedStatusReason(
+  suggestedStatus: KnowledgeStatus,
+  failedCount: number,
+  warningCount: number,
+): string {
+  if (suggestedStatus === "approved") {
+    return "Automatikus admin ellenorzes alapjan jovahagyhato, szakmai review utan.";
+  }
+  if (suggestedStatus === "rejected") {
+    return "Javasolt statusz: elutasitva, mert a tartalom vagy a forras ellenorzes tul hianyos.";
+  }
+  if (failedCount > 0) {
+    return "Elobb javitas kell: hianyzo forras, idezet vagy konkret tartalom van.";
+  }
+  if (warningCount > 0) {
+    return "Javasolt statusz: javitando, mert van gyenge pont az approved hasznalathoz.";
+  }
+  return "Szakmai dontes szukseges.";
+}
+
+function normalizeReviewText(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
 }

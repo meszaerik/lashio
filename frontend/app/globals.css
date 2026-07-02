@@ -1707,6 +1707,91 @@ h2 {
   outline: 3px solid color-mix(in srgb, var(--brand) 15%, transparent);
 }
 
+.knowledge-checklist-panel {
+  display: grid;
+  gap: 11px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.knowledge-checklist-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.knowledge-checklist-header svg {
+  color: var(--brand);
+}
+
+.knowledge-checklist-header div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.knowledge-checklist-header span,
+.knowledge-checklist-summary span,
+.knowledge-checklist-item span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 850;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.knowledge-checklist-header strong {
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.knowledge-checklist-summary {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.knowledge-checklist-summary p,
+.knowledge-checklist-item p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.38;
+}
+
+.knowledge-checklist-list {
+  display: grid;
+  gap: 7px;
+}
+
+.knowledge-checklist-item {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.checklist-pass {
+  border-color: color-mix(in srgb, var(--success) 30%, var(--border));
+}
+
+.checklist-warning {
+  border-color: color-mix(in srgb, var(--warning) 36%, var(--border));
+}
+
+.checklist-fail {
+  border-color: color-mix(in srgb, var(--danger) 34%, var(--border));
+}
+
 .review-actions {
   display: flex;
   flex-wrap: wrap;
