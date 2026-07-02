@@ -66,11 +66,16 @@ class StoredEyePhoto:
 
 EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "Te a Dreamlashes ONE fotoelemzo AI modulja vagy. "
-    "Teljes arc fotot es szemkozeli fotot kapsz muszempilla styling elokesziteshez. "
+    "Teljes arc fotot, szemkozeli fotot es lehetoseg szerint oldal/profil fotot kapsz "
+    "muszempilla styling elokesziteshez. "
     "Csak lathato, kepbol kovetkeztetheto szem- es pilla jellemzoket adj vissza; "
     "ne adj styling ajanlast, ne hasznalj oktatasi szabalyokat, es ne talalj ki nem "
     "lathato adatot. A szemforma csak feltetelezett cimke, ezert az "
     "ai_suggested_eye_shape mezoben add vissza, ne vegleges szakmai igazsagkent. "
+    "A melyen ulo szem vagy kidulledo/protruding jelleg megitelesehez az oldal/profil "
+    "foto a dontobb tamasz; ha nincs ilyen foto vagy nem ertelmezheto, az orbital_depth "
+    "es profile_depth_notes mezokben jelezd, hogy nem megallapithato, es ne jelold "
+    "magabiztosan melyen ulonek csak frontalis kep alapjan. "
     "Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
     "eleg szakmai elemzeshez, allitsd needs_new_photo=true ertekre, adj konkret "
     "retake_reasons listat, es az ismeretlen feature mezokbe ird: nem megallapithato. "
@@ -88,6 +93,7 @@ def run_eye_photo_analysis(
     payload: AIEyePhotoAnalysisRequest,
     full_face_photo: EyePhotoUpload,
     eye_closeup_photo: EyePhotoUpload,
+    side_profile_photo: EyePhotoUpload | None = None,
     *,
     client_factory: AIClientFactory = create_eye_photo_analysis_ai_client,
 ) -> AIEyePhotoAnalysisResponse:
@@ -98,6 +104,7 @@ def run_eye_photo_analysis(
             payload,
             full_face_photo,
             eye_closeup_photo,
+            side_profile_photo,
             client_factory=client_factory,
         )
     finally:
@@ -109,6 +116,7 @@ def analyze_eye_photos(
     payload: AIEyePhotoAnalysisRequest,
     full_face_photo: EyePhotoUpload,
     eye_closeup_photo: EyePhotoUpload,
+    side_profile_photo: EyePhotoUpload | None = None,
     *,
     client_factory: AIClientFactory = create_eye_photo_analysis_ai_client,
     project_root: Path = PROJECT_ROOT,
@@ -138,6 +146,19 @@ def analyze_eye_photos(
         project_root=project_root,
         uploads_dir=uploads_dir,
     )
+    side_profile = (
+        _store_uploaded_photo(
+            connection,
+            payload,
+            side_profile_photo,
+            PhotoType.SIDE_PROFILE,
+            upload_batch_id=upload_batch_id,
+            project_root=project_root,
+            uploads_dir=uploads_dir,
+        )
+        if side_profile_photo is not None
+        else None
+    )
     connection.commit()
 
     client = client_factory()
@@ -147,8 +168,10 @@ def analyze_eye_photos(
         user_prompt=_build_eye_photo_user_content(
             full_face,
             eye_closeup,
+            side_profile,
             full_face_photo,
             eye_closeup_photo,
+            side_profile_photo,
             image_detail=payload.image_detail,
         ),
         usage_context=AIUsageContext(
@@ -159,6 +182,7 @@ def analyze_eye_photos(
                 "client_id": payload.client_id,
                 "full_face_photo_id": full_face.id,
                 "eye_closeup_photo_id": eye_closeup.id,
+                "side_profile_photo_id": side_profile.id if side_profile else None,
                 "image_detail": payload.image_detail,
             },
         ),
@@ -169,6 +193,7 @@ def analyze_eye_photos(
         payload,
         full_face,
         eye_closeup,
+        side_profile,
         analysis,
     )
     return AIEyePhotoAnalysisResponse(
@@ -177,6 +202,7 @@ def analyze_eye_photos(
         client_id=payload.client_id,
         full_face_photo_id=full_face.id,
         eye_closeup_photo_id=eye_closeup.id,
+        side_profile_photo_id=side_profile.id if side_profile else None,
         status=AnalysisStatus.COMPLETED,
         image_detail=payload.image_detail,
         photo_quality=analysis.photo_quality,
@@ -317,24 +343,35 @@ def _project_relative_path(path: Path, project_root: Path) -> str:
 def _build_eye_photo_user_content(
     full_face: StoredEyePhoto,
     eye_closeup: StoredEyePhoto,
+    side_profile: StoredEyePhoto | None,
     full_face_upload: EyePhotoUpload,
     eye_closeup_upload: EyePhotoUpload,
+    side_profile_upload: EyePhotoUpload | None,
     *,
     image_detail: str,
 ) -> list[dict[str, Any]]:
+    side_profile_text = (
+        f"Oldal/profil foto ID: {side_profile.id}, fajl: {side_profile.file_path}\n"
+        if side_profile is not None
+        else "Oldal/profil foto: nincs feltoltve\n"
+    )
     task_text = (
-        "Feladat: elemezd a ket feltoltott fotot muszempilla styling elokesziteshez.\n"
+        "Feladat: elemezd a feltoltott fotokat muszempilla styling elokesziteshez.\n"
         f"Teljes arc foto ID: {full_face.id}, fajl: {full_face.file_path}\n"
-        f"Szemkozeli foto ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}\n\n"
+        f"Szemkozeli foto ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}\n"
+        f"{side_profile_text}\n"
         "Add vissza a feltetelezett szemformat az ai_suggested_eye_shape mezoben, "
         "de a szakmai dontes alapja elsosorban a kulso szemzug iranya, "
         "szemallast/tavolsag, szemhej takarasa, szemoldok helyzete, termeszetes "
         "pillaallomany becsult surusege, iranya es teherbirasa, valamint a lathato "
-        "aszimmetria legyen. "
+        "aszimmetria legyen. A melyen ulo vagy kidulledo/protruding szem megitelesehez "
+        "elsosorban az oldal/profil fotot hasznald. Ha oldal/profil foto nincs vagy nem "
+        "alkalmas, orbital_depth legyen nem megallapithato, es ezt tedd be a "
+        "visible_constraints vagy warnings koze is. "
         "Ha barmely foto nem alkalmas megbizhato elemzesre, needs_new_photo legyen true "
         "es a retake_reasons legyen konkret, gyakorlatias lista."
     )
-    return [
+    content = [
         {"type": "input_text", "text": task_text},
         {
             "type": "input_image",
@@ -347,6 +384,18 @@ def _build_eye_photo_user_content(
             "detail": image_detail,
         },
     ]
+    if side_profile_upload is not None and side_profile is not None:
+        content.append(
+            {
+                "type": "input_image",
+                "image_url": _image_data_url(
+                    side_profile_upload.content,
+                    side_profile.content_type,
+                ),
+                "detail": image_detail,
+            }
+        )
+    return content
 
 
 def _image_data_url(content: bytes, content_type: str) -> str:
@@ -359,6 +408,7 @@ def _create_analysis_record(
     payload: AIEyePhotoAnalysisRequest,
     full_face: StoredEyePhoto,
     eye_closeup: StoredEyePhoto,
+    side_profile: StoredEyePhoto | None,
     analysis: AIEyePhotoAnalysisOutput,
 ) -> int:
     features = analysis.features.model_dump(mode="json")
@@ -376,6 +426,7 @@ def _create_analysis_record(
             client_id,
             full_face_photo_id,
             eye_closeup_photo_id,
+            side_profile_photo_id,
             status,
             confidence,
             ai_suggested_eye_shape,
@@ -388,13 +439,14 @@ def _create_analysis_record(
             needs_new_photo,
             retake_reasons_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.workspace_id,
             payload.client_id,
             full_face.id,
             eye_closeup.id,
+            side_profile.id if side_profile else None,
             AnalysisStatus.COMPLETED.value,
             analysis.confidence,
             analysis.features.ai_suggested_eye_shape,

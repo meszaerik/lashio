@@ -11,6 +11,8 @@ type EyePhotoFeatureSet = {
   eye_spacing: string;
   outer_corner_direction: string;
   eyelid_state: string;
+  orbital_depth?: string | null;
+  profile_depth_notes?: string | null;
   brow_position?: string | null;
   natural_lash_density?: string | null;
   natural_lash_direction?: string | null;
@@ -44,6 +46,7 @@ type AnalysisResponse = {
   human_corrected_eye_shape?: string | null;
   review_status: ReviewStatus;
   reviewer_notes?: string | null;
+  side_profile_photo_id?: number | null;
   features: EyePhotoFeatureSet;
   warnings: string[];
 };
@@ -75,6 +78,7 @@ export function EyePhotoAnalysisForm() {
   const [clientId, setClientId] = useState("1");
   const [fullFacePhoto, setFullFacePhoto] = useState<File | null>(null);
   const [eyeCloseupPhoto, setEyeCloseupPhoto] = useState<File | null>(null);
+  const [sideProfilePhoto, setSideProfilePhoto] = useState<File | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
   const [readiness, setReadiness] = useState<StylingReadiness | null>(null);
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>("approved");
@@ -85,17 +89,22 @@ export function EyePhotoAnalysisForm() {
   const [isReviewing, setIsReviewing] = useState(false);
 
   const canSubmitAnalysis = useMemo(
-    () => workspaceId.trim() && clientId.trim() && fullFacePhoto && eyeCloseupPhoto,
-    [clientId, eyeCloseupPhoto, fullFacePhoto, workspaceId],
+    () =>
+      workspaceId.trim() &&
+      clientId.trim() &&
+      fullFacePhoto &&
+      eyeCloseupPhoto &&
+      sideProfilePhoto,
+    [clientId, eyeCloseupPhoto, fullFacePhoto, sideProfilePhoto, workspaceId],
   );
 
   async function submitAnalysis(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!fullFacePhoto || !eyeCloseupPhoto) {
-      setMessage("Tolts fel teljes arc es szemkozeli fotot is.");
+    if (!fullFacePhoto || !eyeCloseupPhoto || !sideProfilePhoto) {
+      setMessage("Tolts fel teljes arc, szemkozeli es oldal/profil fotot is.");
       return;
     }
-    const oversizedPhoto = [fullFacePhoto, eyeCloseupPhoto].find(
+    const oversizedPhoto = [fullFacePhoto, eyeCloseupPhoto, sideProfilePhoto].find(
       (photo) => photo.size > maxEyePhotoUploadBytes,
     );
     if (oversizedPhoto) {
@@ -116,6 +125,7 @@ export function EyePhotoAnalysisForm() {
     formData.set("image_detail", "high");
     formData.set("full_face_photo", fullFacePhoto);
     formData.set("eye_closeup_photo", eyeCloseupPhoto);
+    formData.set("side_profile_photo", sideProfilePhoto);
 
     try {
       const response = await fetch(buildClientApiUrl("/ai/eye-photos/analyze"), {
@@ -262,6 +272,15 @@ export function EyePhotoAnalysisForm() {
           />
         </label>
 
+        <label className="review-field">
+          <span>Oldal/profil foto</span>
+          <input
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            onChange={(event) => setSideProfilePhoto(event.target.files?.[0] ?? null)}
+            type="file"
+          />
+        </label>
+
         <div className="review-actions">
           <button
             className="review-action-button review-action-primary"
@@ -310,6 +329,14 @@ export function EyePhotoAnalysisForm() {
               <div>
                 <dt>Szemhej</dt>
                 <dd>{analysis.features.eyelid_state}</dd>
+              </div>
+              <div>
+                <dt>Melyseg/profil</dt>
+                <dd>{analysis.features.orbital_depth ?? "nincs adat"}</dd>
+              </div>
+              <div>
+                <dt>Profil jegyzet</dt>
+                <dd>{analysis.features.profile_depth_notes ?? "nincs adat"}</dd>
               </div>
               <div>
                 <dt>Szemkoz</dt>

@@ -70,18 +70,19 @@ A kinyert elemek strukturalt formatumba kerulnek:
 Minden kinyert elem alapbol **ellenorzesre var** statuszba kerul. Te vagy egy kijelolt szakmai jovahagyo atnezi, javitja, jovahagyja vagy elutasitja. Az eles app csak jovahagyott tudasbazis elemet hasznalhat.
 
 ### 3. AI Styling Elemzes
-A felhasznalo teljes arc fotot es szemkozeli fotokat tolt fel vagy keszit. Az AI elemzi:
+A felhasznalo teljes arc fotot, szemkozeli fotot es oldal/profil fotot tolt fel vagy keszit. Az AI elemzi:
 
 - szemformat
 - szemallast es tavolsagot
 - kulso szemzug iranyat
 - szemhej allapotat
+- orbitalis melyseget, kulonosen a melyen ulo vagy kidulledo szem jeleit oldal/profil fotobol
 - szemoldok helyzetet
 - termeszetes pillaallomany becsult suruseget, iranyat es teherbirasat
 - lathato aszimmetriakat
 - styling szempontokat es figyelmezteteseket
 
-Ha a foto nem eleg eles, rossz szogbol keszult, takarasban van a szem, vagy nem alkalmas szakmai elemzesre, az app uj fotot ker. Bizonytalan kepbol nem ad magabiztos szakmai dontest.
+Ha a foto nem eleg eles, rossz szogbol keszult, takarasban van a szem, vagy nem alkalmas szakmai elemzesre, az app uj fotot ker. Melyen ulo szemrol oldal/profil foto nelkul nem adhat magabiztos dontest. Bizonytalan kepbol nem ad magabiztos szakmai dontest.
 
 ### 4. Styling Ajanlas
 A rendszer a felismert jellemzoket osszeveti a jovahagyott Dreamlashes tudasbazissal. Tobb styling verziot ajanl, peldaul:

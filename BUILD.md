@@ -164,6 +164,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 ### 4.3 Fotoelemzes prototipus
 - [x] Teljes arc foto feltoltese
 - [x] Szemkozeli foto feltoltese
+- [x] Oldal/profil foto feltoltese a melyen ulo vagy kidulledo szem ovatosabb megitelesehez
 - [x] AI altal visszaadott szemjellemzok strukturalt modellje
 - [x] Bizonyossagi szint es figyelmeztetesek
 - [x] Rossz foto eseten uj kep kerese

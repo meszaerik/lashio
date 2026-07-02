@@ -88,8 +88,8 @@ A Lashmap Szerkeszto es az Osszehasonlito belso kepernyokent nyilik, hogy az als
 
 ### 2. AI Styling Elemzes
 - **Cel**: fotok feltoltese vagy keszitese, majd szakmai elemzes inditasa.
-- **Fo elemek**: teljes arc foto, szemkozeli fotok, foto-minoseg visszajelzes, elemzes inditasa.
-- **Eredmeny**: szemforma, szemallas, szemhej allapot, pillaallomany, aszimmetria, figyelmeztetesek.
+- **Fo elemek**: teljes arc foto, szemkozeli foto, oldal/profil foto, foto-minoseg visszajelzes, elemzes inditasa.
+- **Eredmeny**: szemforma, szemallas, szemhej allapot, orbitalis melyseg/profil jegyzet, pillaallomany, aszimmetria, figyelmeztetesek.
 
 ### 3. Styling Ajanlasok
 - **Cel**: tobb styling verzio osszehasonlithato bemutatasa.

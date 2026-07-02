@@ -65,11 +65,13 @@ Az elemzes oldalon:
 2. `Vendeg ID`: `1`
 3. Tolts fel egy teljes arc fotot.
 4. Tolts fel egy szemkozeli fotot.
-5. Kattints az `Elemzes inditasa` gombra.
+5. Tolts fel egy oldal/profil fotot.
+6. Kattints az `Elemzes inditasa` gombra.
 
 Korlatozasok:
 
 - egy foto legfeljebb 12 MB lehet;
+- melyen ulo szem megitelesehez az oldal/profil foto kotelezo a szakmai validacios korben;
 - a frontend kozvetlenul a `8010` backendnek kuldi a foto feltoltest;
 - a Next dev szerver `32mb` proxy limitet hasznal, de a foto feltoltesnel nem erre tamaszkodunk.
 

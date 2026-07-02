@@ -80,6 +80,7 @@ async def create_eye_photo_analysis(
     client_id: Annotated[int, Form(ge=1)],
     full_face_photo: Annotated[UploadFile, File()],
     eye_closeup_photo: Annotated[UploadFile, File()],
+    side_profile_photo: Annotated[UploadFile | None, File()] = None,
     user_id: Annotated[int | None, Form(ge=1)] = None,
     image_detail: Annotated[
         Literal["low", "high", "auto", "original"],
@@ -105,6 +106,13 @@ async def create_eye_photo_analysis(
                 content_type=eye_closeup_photo.content_type,
                 content=await eye_closeup_photo.read(),
             ),
+            EyePhotoUpload(
+                filename=side_profile_photo.filename or "side-profile",
+                content_type=side_profile_photo.content_type,
+                content=await side_profile_photo.read(),
+            )
+            if side_profile_photo is not None
+            else None,
         )
     except EyePhotoAnalysisInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

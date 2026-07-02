@@ -290,6 +290,8 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
             eye_spacing="atlagos tavolsag",
             outer_corner_direction="enyhen lefele ivelo",
             eyelid_state="reszben rejtett szemhej",
+            orbital_depth="oldalnezeti foto alapjan enyhen melyebben ulo",
+            profile_depth_notes="A szemoldokcsont enyhen elorebb van, de nem extrem melyen ulo.",
             brow_position="kozepes magassagu szemoldok",
             natural_lash_density="kozepes suruseg",
             natural_lash_direction="vegyes pillairany",
@@ -336,6 +338,11 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
                 content_type="image/jpeg",
                 content=b"eye-closeup-image",
             ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
             client_factory=lambda: AIClient(
                 model="gpt-5.4-mini",
                 openai_client=fake_client,
@@ -362,22 +369,31 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
 
     assert result.status == AnalysisStatus.COMPLETED
     assert result.full_face_photo_id != result.eye_closeup_photo_id
+    assert result.side_profile_photo_id is not None
+    assert result.side_profile_photo_id not in {
+        result.full_face_photo_id,
+        result.eye_closeup_photo_id,
+    }
     assert result.needs_new_photo is True
     assert result.retake_reasons == ["Keszits elesebb szemkozeli fotot nyitott szemmel."]
     assert result.ai_suggested_eye_shape == "kerekebb mandula"
     assert result.human_corrected_eye_shape is None
     assert result.review_status == EyePhotoReviewStatus.PENDING_REVIEW
     assert result.features.ai_suggested_eye_shape == "kerekebb mandula"
+    assert result.features.orbital_depth == "oldalnezeti foto alapjan enyhen melyebben ulo"
 
-    assert len(photo_rows) == 2
+    assert len(photo_rows) == 3
     assert photo_rows[0]["photo_type"] == "full_face"
     assert photo_rows[1]["photo_type"] == "eye_closeup"
+    assert photo_rows[2]["photo_type"] == "side_profile"
     assert (tmp_path / photo_rows[0]["file_path"]).read_bytes() == b"full-face-image"
     assert (tmp_path / photo_rows[1]["file_path"]).read_bytes() == b"eye-closeup-image"
+    assert (tmp_path / photo_rows[2]["file_path"]).read_bytes() == b"side-profile-image"
     assert json.loads(photo_rows[0]["metadata_json"])["original_filename"] == "teljes-arc.png"
 
     assert analysis_row["full_face_photo_id"] == result.full_face_photo_id
     assert analysis_row["eye_closeup_photo_id"] == result.eye_closeup_photo_id
+    assert analysis_row["side_profile_photo_id"] == result.side_profile_photo_id
     assert analysis_row["status"] == "completed"
     assert analysis_row["confidence"] == 0.46
     assert analysis_row["ai_suggested_eye_shape"] == "kerekebb mandula"
@@ -391,6 +407,10 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert stored_features["ai_suggested_eye_shape"] == "kerekebb mandula"
     assert stored_features["features"]["ai_suggested_eye_shape"] == "kerekebb mandula"
     assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele ivelo"
+    assert (
+        stored_features["features"]["profile_depth_notes"]
+        == "A szemoldokcsont enyhen elorebb van, de nem extrem melyen ulo."
+    )
     assert json.loads(analysis_row["warnings_json"]) == [
         "Alacsony bizonyossag miatt szakmai ellenorzes szukseges."
     ]
@@ -406,6 +426,8 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert user_content[1]["image_url"].startswith("data:image/png;base64,")
     assert user_content[2]["type"] == "input_image"
     assert user_content[2]["image_url"].startswith("data:image/jpeg;base64,")
+    assert user_content[3]["type"] == "input_image"
+    assert user_content[3]["image_url"].startswith("data:image/webp;base64,")
 
     assert usage_event["workspace_id"] == workspace_id
     assert usage_event["user_id"] == 1
@@ -797,6 +819,7 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
         payload: AIEyePhotoAnalysisRequest,
         full_face_photo: EyePhotoUpload,
         eye_closeup_photo: EyePhotoUpload,
+        side_profile_photo: EyePhotoUpload | None = None,
     ) -> AIEyePhotoAnalysisResponse:
         assert payload.workspace_id == 3
         assert payload.client_id == 5
@@ -808,12 +831,17 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
         assert eye_closeup_photo.filename == "eye.jpg"
         assert eye_closeup_photo.content_type == "image/jpeg"
         assert eye_closeup_photo.content == b"eye-bytes"
+        assert side_profile_photo is not None
+        assert side_profile_photo.filename == "profile.webp"
+        assert side_profile_photo.content_type == "image/webp"
+        assert side_profile_photo.content == b"profile-bytes"
         return AIEyePhotoAnalysisResponse(
             analysis_id=12,
             workspace_id=payload.workspace_id,
             client_id=payload.client_id,
             full_face_photo_id=20,
             eye_closeup_photo_id=21,
+            side_profile_photo_id=22,
             status=AnalysisStatus.COMPLETED,
             image_detail=payload.image_detail,
             photo_quality="A fotok elemzesre alkalmasak.",
@@ -830,6 +858,8 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
                 eye_spacing="atlagos",
                 outer_corner_direction="egyenes",
                 eyelid_state="nyitott szemhej",
+                orbital_depth="profil alapjan nem melyen ulo",
+                profile_depth_notes="Az oldalnezeti foto ertelmezheto.",
             ),
             warnings=[],
         )
@@ -847,12 +877,14 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
         files={
             "full_face_photo": ("face.png", b"face-bytes", "image/png"),
             "eye_closeup_photo": ("eye.jpg", b"eye-bytes", "image/jpeg"),
+            "side_profile_photo": ("profile.webp", b"profile-bytes", "image/webp"),
         },
     )
 
     assert response.status_code == 201
     assert response.json()["analysis_id"] == 12
     assert response.json()["full_face_photo_id"] == 20
+    assert response.json()["side_profile_photo_id"] == 22
     assert response.json()["ai_suggested_eye_shape"] == "mandula"
     assert response.json()["review_status"] == "pending_review"
     assert response.json()["features"]["ai_suggested_eye_shape"] == "mandula"

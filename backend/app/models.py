@@ -18,6 +18,7 @@ class WorkspaceType(StrEnum):
 class PhotoType(StrEnum):
     FULL_FACE = "full_face"
     EYE_CLOSEUP = "eye_closeup"
+    SIDE_PROFILE = "side_profile"
     BEFORE = "before"
     AFTER = "after"
 
@@ -154,6 +155,7 @@ class Analysis(BaseModel):
     client_id: int
     full_face_photo_id: int | None = None
     eye_closeup_photo_id: int | None = None
+    side_profile_photo_id: int | None = None
     status: AnalysisStatus = AnalysisStatus.DRAFT
     confidence: float | None = None
     ai_suggested_eye_shape: str | None = None
@@ -260,6 +262,8 @@ class EyePhotoFeatureSet(BaseModel):
     eye_spacing: str = Field(min_length=1, max_length=160)
     outer_corner_direction: str = Field(min_length=1, max_length=160)
     eyelid_state: str = Field(min_length=1, max_length=160)
+    orbital_depth: str | None = Field(default=None, max_length=180)
+    profile_depth_notes: str | None = Field(default=None, max_length=400)
     brow_position: str | None = Field(default=None, max_length=180)
     natural_lash_density: str | None = Field(default=None, max_length=180)
     natural_lash_direction: str | None = Field(default=None, max_length=180)
@@ -304,6 +308,7 @@ class AIEyePhotoAnalysisResponse(BaseModel):
     client_id: int = Field(ge=1)
     full_face_photo_id: int = Field(ge=1)
     eye_closeup_photo_id: int = Field(ge=1)
+    side_profile_photo_id: int | None = Field(default=None, ge=1)
     status: AnalysisStatus
     image_detail: Literal["low", "high", "auto", "original"]
     photo_quality: str

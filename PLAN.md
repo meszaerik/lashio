@@ -1,7 +1,7 @@
 # Dreamlashes ONE - Implementacios Terv
 
 ## Projekt Attekintes
-A Dreamlashes ONE egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. A rendszer teljes arc es szemkozeli fotok alapjan styling ajanlasokat es szerkesztheto lashmapeket keszit.
+A Dreamlashes ONE egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. A rendszer teljes arc, szemkozeli es oldal/profil fotok alapjan styling ajanlasokat es szerkesztheto lashmapeket keszit.
 
 A termek legfontosabb erteke nem az altalanos AI-tudas, hanem a Dreamlashes oktatasi anyagokbol epitett, melyen elemzett es emberileg jovahagyott szakmai tudasbazis. Emiatt az elso fejlesztesi cel nem az elofizetes vagy a latvanyos app, hanem a szakmai mag bizonyitasa: PDF-ek, abrak, styling logika, lashmap szabalyok es jovahagyasi folyamat.
 
@@ -104,12 +104,12 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 
 ### Vendegprofil
 - **Client**: nev, email/telefon opcionálisan, megjegyzes, letrehozas datuma
-- **ClientPhoto**: vendeg, fajl utvonal, tipus: teljes arc / szemkozeli / elotte / utana, metaadatok
+- **ClientPhoto**: vendeg, fajl utvonal, tipus: teljes arc / szemkozeli / oldal-profil / elotte / utana, metaadatok
 - **ClientNote**: konzultacios jegyzet, allergia, erzekenyseg, preferencia
 
 ### AI Elemzes
 - **AnalysisSession**: vendeg, feltoltott fotok, statusz, AI bizonyossagi szint
-- **DetectedEyeFeatures**: szemforma, szemallas, szemhej, szemzug irany, szemoldok, pillaallomany becsles
+- **DetectedEyeFeatures**: szemforma, szemallas, szemhej, szemzug irany, szemoldok, orbitalis melyseg oldal/profil fotobol, pillaallomany becsles
 - **StylingRecommendation**: ajanlott styling neve, indoklas, vendegbarat magyarazat, figyelmeztetesek, kapcsolodo tudasbazis szabalyok
 
 ### Lashmap

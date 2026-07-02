@@ -4,7 +4,7 @@ Ez a checklist a 4.3a fotoelemzes szakmai validalasahoz keszult. A cel nem az, h
 
 ## Tesztelési alapelv
 
-Minden teszt egy teljes arc fotobol es egy szemkozeli fotobol all. Az elemzes utan szakember dont:
+Minden teszt egy teljes arc fotobol, egy szemkozeli fotobol es egy oldal/profil fotobol all. Az elemzes utan szakember dont:
 
 - az AI javaslata elfogadhato-e;
 - kell-e javitott szemforma;
@@ -18,6 +18,7 @@ Az AI `ai_suggested_eye_shape` mezot csak feltetelezett cimkekent kezeld. A keso
 1. Foto minoseg
    - Eles a teljes arc foto?
    - Eles a szemkozeli foto?
+   - Eles es ertelmezheto az oldal/profil foto?
    - Latszik mindket szem?
    - Szembol vagy ertelmezheto szogbol keszult?
    - Van smink, arnyek, haj, pilla vagy szemhej takaras?
@@ -32,6 +33,7 @@ Az AI `ai_suggested_eye_shape` mezot csak feltetelezett cimkekent kezeld. A keso
    - Szemhej takarasa helyes?
    - Szemkoz/tavolsag helyes?
    - Szemoldok helyzete hasznos-e?
+   - Melyen ulo vagy kidulledo jelleg csak oldal/profil foto alapjan lett-e jelolve?
    - Pillaallomany becslese realis-e?
    - Aszimmetria jelzese hasznos-e?
 
@@ -97,6 +99,7 @@ Javasolt elso validacios kor:
 - 5 kozepes minosegu vagy arnyekos par;
 - 3 szandekosan rossz szemkozeli foto;
 - 3 rejtett/megereszkedett szemheju eset;
+- 3 melyen ulo vagy kidulledo gyanus eset oldal/profil fotoval;
 - 3 lefele ivelo vagy aszimmetrikus eset;
 - 3 tavol ulo vagy kozel ulo eset.
 
