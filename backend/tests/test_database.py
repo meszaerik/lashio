@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.database import BASE_TABLES, connect, initialize_database, table_counts
 from app.knowledge import (
+    get_approved_knowledge_coverage,
     get_extracted_knowledge_item,
     get_rendered_page_image_path,
     RenderedPageImage,
@@ -135,6 +136,66 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
     assert counts["extracted_knowledge_items"] == 5
+
+
+def test_approved_knowledge_coverage_reports_missing_styling_inputs(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        coverage = get_approved_knowledge_coverage(connection)
+    finally:
+        connection.close()
+
+    by_type = {item.item_type: item for item in coverage.by_type}
+    assert coverage.total_approved_count == 1
+    assert coverage.ready_for_styling_recommendation is False
+    assert coverage.required_item_types == [
+        KnowledgeItemType.STYLING_RULE,
+        KnowledgeItemType.EYE_SHAPE_RULE,
+        KnowledgeItemType.CURL_RECOMMENDATION,
+        KnowledgeItemType.WARNING,
+    ]
+    assert coverage.missing_required_item_types == [
+        KnowledgeItemType.STYLING_RULE,
+        KnowledgeItemType.EYE_SHAPE_RULE,
+        KnowledgeItemType.WARNING,
+    ]
+    assert by_type[KnowledgeItemType.CURL_RECOMMENDATION].approved_count == 1
+    assert by_type[KnowledgeItemType.CURL_RECOMMENDATION].source_document_count == 1
+    assert by_type[KnowledgeItemType.STYLING_RULE].approved_count == 0
+
+
+def test_approved_knowledge_coverage_endpoint_returns_summary(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get("/knowledge/approved-coverage")
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total_approved_count"] == 1
+    assert payload["ready_for_styling_recommendation"] is False
+    assert payload["missing_required_item_types"] == [
+        "styling_rule",
+        "eye_shape_rule",
+        "warning",
+    ]
+    assert payload["by_type"][3] == {
+        "item_type": "curl_recommendation",
+        "approved_count": 1,
+        "source_document_count": 1,
+    }
 
 
 def test_list_lashmap_templates_filters_by_styling_and_eye_shape(tmp_path: Path) -> None:

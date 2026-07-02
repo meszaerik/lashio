@@ -11,6 +11,8 @@ import unicodedata
 
 from app.database import PROJECT_ROOT
 from app.models import (
+    ApprovedKnowledgeCoverage,
+    ApprovedKnowledgeTypeCoverage,
     ExtractedPage,
     ExtractedPageStatus,
     ExtractedKnowledgeItem,
@@ -26,6 +28,12 @@ from app.models import (
 
 DEFAULT_SOURCE_DIR = PROJECT_ROOT / "knowledge" / "sources"
 DEFAULT_RENDERED_PAGES_DIR = PROJECT_ROOT / "data" / "rendered-pages"
+REQUIRED_APPROVED_TYPES_FOR_STYLING: tuple[KnowledgeItemType, ...] = (
+    KnowledgeItemType.STYLING_RULE,
+    KnowledgeItemType.EYE_SHAPE_RULE,
+    KnowledgeItemType.CURL_RECOMMENDATION,
+    KnowledgeItemType.WARNING,
+)
 MetadataReader = Callable[[Path], SourceDocumentMetadata]
 PageRenderer = Callable[[Path, int, Path, int], "RenderedPageImage"]
 PageTextExtractor = Callable[[Path, int], str | None]
@@ -468,6 +476,54 @@ def list_extracted_knowledge_items(
         parameters,
     ).fetchall()
     return [_extracted_knowledge_item_from_row(row) for row in rows]
+
+
+def get_approved_knowledge_coverage(
+    connection: sqlite3.Connection,
+) -> ApprovedKnowledgeCoverage:
+    rows = connection.execute(
+        """
+        SELECT
+            item_type,
+            COUNT(*) AS approved_count,
+            COUNT(DISTINCT source_document_id) AS source_document_count
+        FROM extracted_knowledge_items
+        WHERE status = ?
+        GROUP BY item_type
+        """,
+        (KnowledgeItemStatus.APPROVED.value,),
+    ).fetchall()
+    coverage_by_type = {
+        KnowledgeItemType(str(row["item_type"])): ApprovedKnowledgeTypeCoverage(
+            item_type=KnowledgeItemType(str(row["item_type"])),
+            approved_count=int(row["approved_count"]),
+            source_document_count=int(row["source_document_count"]),
+        )
+        for row in rows
+    }
+    by_type = [
+        coverage_by_type.get(
+            item_type,
+            ApprovedKnowledgeTypeCoverage(
+                item_type=item_type,
+                approved_count=0,
+                source_document_count=0,
+            ),
+        )
+        for item_type in KnowledgeItemType
+    ]
+    missing_required_item_types = [
+        item_type
+        for item_type in REQUIRED_APPROVED_TYPES_FOR_STYLING
+        if coverage_by_type.get(item_type) is None
+    ]
+    return ApprovedKnowledgeCoverage(
+        total_approved_count=sum(item.approved_count for item in by_type),
+        ready_for_styling_recommendation=not missing_required_item_types,
+        required_item_types=list(REQUIRED_APPROVED_TYPES_FOR_STYLING),
+        missing_required_item_types=missing_required_item_types,
+        by_type=by_type,
+    )
 
 
 def update_extracted_knowledge_item(

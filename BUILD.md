@@ -97,6 +97,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Kinyert szabaly szerkesztheto szovegmezokkel
 - [x] Jovahagyas, javitando, elutasitas muveletek
 - [x] Jovahagyott elemek kulon listaja
+- [x] Jovahagyott tudaselemek coverage riportja a 4.4 styling ajanlas minimum tudastipusaihoz
 
 **Ellenorzes**: egy kinyert szabaly jovahagyhato, es utana csak jovahagyott statuszban hasznalhato a dontesi logikaban.
 

@@ -7,12 +7,14 @@ from fastapi.responses import FileResponse
 from app.config import get_settings
 from app.database import PROJECT_ROOT, connect, database_path_from_url
 from app.knowledge import (
+    get_approved_knowledge_coverage,
     get_extracted_knowledge_item,
     get_rendered_page_image_path,
     list_extracted_knowledge_items,
     update_extracted_knowledge_item,
 )
 from app.models import (
+    ApprovedKnowledgeCoverage,
     ExtractedKnowledgeItem,
     ExtractedKnowledgeItemUpdate,
     KnowledgeItemStatus,
@@ -21,6 +23,15 @@ from app.models import (
 
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+
+
+@router.get("/approved-coverage", response_model=ApprovedKnowledgeCoverage)
+def get_approved_knowledge_coverage_endpoint() -> ApprovedKnowledgeCoverage:
+    connection = connect()
+    try:
+        return get_approved_knowledge_coverage(connection)
+    finally:
+        connection.close()
 
 
 @router.get("/extracted-items", response_model=list[ExtractedKnowledgeItem])

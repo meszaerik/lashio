@@ -538,6 +538,20 @@ class ExtractedKnowledgeItem(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ApprovedKnowledgeTypeCoverage(BaseModel):
+    item_type: KnowledgeItemType
+    approved_count: int = Field(ge=0)
+    source_document_count: int = Field(ge=0)
+
+
+class ApprovedKnowledgeCoverage(BaseModel):
+    total_approved_count: int = Field(ge=0)
+    ready_for_styling_recommendation: bool = False
+    required_item_types: list[KnowledgeItemType] = Field(default_factory=list)
+    missing_required_item_types: list[KnowledgeItemType] = Field(default_factory=list)
+    by_type: list[ApprovedKnowledgeTypeCoverage] = Field(default_factory=list)
+
+
 class ExtractedKnowledgeItemUpdate(BaseModel):
     status: KnowledgeItemStatus | None = None
     title: str | None = Field(default=None, min_length=1)

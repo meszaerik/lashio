@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
   CircleDot,
   FileText,
@@ -44,6 +45,20 @@ type ExtractedKnowledgeItem = {
   source_document_name: string | null;
   rendered_page_image_path: string | null;
   metadata: Record<string, unknown>;
+};
+
+type ApprovedKnowledgeTypeCoverage = {
+  item_type: KnowledgeType;
+  approved_count: number;
+  source_document_count: number;
+};
+
+type ApprovedKnowledgeCoverage = {
+  total_approved_count: number;
+  ready_for_styling_recommendation: boolean;
+  required_item_types: KnowledgeType[];
+  missing_required_item_types: KnowledgeType[];
+  by_type: ApprovedKnowledgeTypeCoverage[];
 };
 
 type SearchParams = {
@@ -100,14 +115,16 @@ export default async function KnowledgeAdminPage({
   const params = (await searchParams) ?? {};
   const activeStatus = parseStatus(firstParam(params.status));
   const activeType = parseType(firstParam(params.item_type));
-  const [reviewResult, approvedResult] = await Promise.all([
+  const [reviewResult, approvedResult, coverageResult] = await Promise.all([
     fetchKnowledgeItems(activeStatus, activeType),
     activeStatus === "approved"
       ? Promise.resolve({ items: [], error: null })
       : fetchKnowledgeItems("approved", activeType),
+    fetchApprovedCoverage(),
   ]);
   const { items, error } = reviewResult;
   const approvedItems = approvedResult.items;
+  const coverage = coverageResult.coverage;
 
   function filterHref(next: {
     status?: KnowledgeStatus | null;
@@ -197,6 +214,62 @@ export default async function KnowledgeAdminPage({
         </div>
       </section>
 
+      {coverage ? (
+        <section className="knowledge-coverage-panel" aria-label="Jovahagyott tudastar allapota">
+          <div className="knowledge-coverage-header">
+            <div>
+              <span className="knowledge-type">4.4 elokeszites</span>
+              <h2>Jovahagyott tudastar</h2>
+            </div>
+            <span
+              className={`knowledge-status ${
+                coverage.ready_for_styling_recommendation
+                  ? "status-approved"
+                  : "status-needs_revision"
+              }`}
+            >
+              {coverage.ready_for_styling_recommendation
+                ? "Minimum kesz"
+                : "Hianyos alap"}
+            </span>
+          </div>
+
+          <div className="knowledge-coverage-summary">
+            <BarChart3 aria-hidden="true" size={19} strokeWidth={1.9} />
+            <div>
+              <strong>{coverage.total_approved_count} jovahagyott elem</strong>
+              <span>
+                {coverage.missing_required_item_types.length === 0
+                  ? "A 4.4 minimum tudastipusai mind rendelkeznek jovahagyott elemmel."
+                  : `Hianyzo minimum: ${coverage.missing_required_item_types
+                      .map((itemType) => typeLabelByValue[itemType])
+                      .join(", ")}.`}
+              </span>
+            </div>
+          </div>
+
+          <div className="knowledge-coverage-grid">
+            {coverage.by_type.map((item) => (
+              <Link
+                className="knowledge-coverage-type"
+                href={filterHref({ status: "approved", itemType: item.item_type })}
+                key={item.item_type}
+              >
+                <span>{typeLabelByValue[item.item_type]}</span>
+                <strong>{item.approved_count}</strong>
+                <small>{item.source_document_count} forras PDF</small>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : coverageResult.error ? (
+        <section className="admin-empty-state" aria-live="polite">
+          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Jovahagyott tudastar riport nem elerheto</h2>
+          <p>{coverageResult.error}</p>
+        </section>
+      ) : null}
+
       {error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
@@ -268,6 +341,30 @@ export default async function KnowledgeAdminPage({
       ) : null}
     </main>
   );
+}
+
+async function fetchApprovedCoverage(): Promise<{
+  coverage: ApprovedKnowledgeCoverage | null;
+  error: string | null;
+}> {
+  const url = new URL("/knowledge/approved-coverage", API_BASE_URL);
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return {
+        coverage: null,
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const coverage = (await response.json()) as ApprovedKnowledgeCoverage;
+    return { coverage, error: null };
+  } catch {
+    return {
+      coverage: null,
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
 }
 
 async function fetchKnowledgeItems(
