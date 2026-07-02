@@ -10,6 +10,7 @@ from app.knowledge import (
     get_approved_knowledge_coverage,
     get_extracted_knowledge_item,
     get_rendered_page_image_path,
+    list_approved_knowledge_items,
     list_extracted_knowledge_items,
     update_extracted_knowledge_item,
 )
@@ -30,6 +31,26 @@ def get_approved_knowledge_coverage_endpoint() -> ApprovedKnowledgeCoverage:
     connection = connect()
     try:
         return get_approved_knowledge_coverage(connection)
+    finally:
+        connection.close()
+
+
+@router.get("/approved-items", response_model=list[ExtractedKnowledgeItem])
+def get_approved_knowledge_items(
+    item_type: KnowledgeItemType | None = None,
+    source_document_id: int | None = Query(default=None, ge=1),
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[ExtractedKnowledgeItem]:
+    connection = connect()
+    try:
+        return list_approved_knowledge_items(
+            connection,
+            item_type=item_type,
+            source_document_id=source_document_id,
+            q=q,
+            limit=limit,
+        )
     finally:
         connection.close()
 

@@ -11,6 +11,7 @@ from app.knowledge import (
     RenderedPageImage,
     create_extracted_knowledge_item,
     extract_registered_source_page_texts,
+    list_approved_knowledge_items,
     list_extracted_knowledge_items,
     list_extracted_pages,
     list_rendered_pages,
@@ -1166,6 +1167,114 @@ def test_list_extracted_knowledge_items_filters_by_status_and_type(tmp_path: Pat
     assert approved_warnings[0].source_page == 2
 
 
+def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=3)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.APPROVED,
+            title="TitleKulcs cat eye szabaly",
+            body="Styling tartalom.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.EYE_SHAPE_RULE,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Szemforma szabaly",
+            body="BodyKulcs mandula szemhez.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=3,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Terhelesi figyelmeztetes",
+            body="Figyelmezteto tartalom.",
+            source_quote="QuoteKulcs forras idezet.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="TitleKulcs pending elem",
+            body="Nem jelenhet meg.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.NEEDS_REVISION,
+            title="BodyKulcs javitando elem",
+            body="Nem jelenhet meg.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=3,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.REJECTED,
+            title="QuoteKulcs elutasitott elem",
+            body="Nem jelenhet meg.",
+        )
+
+        approved_items = list_approved_knowledge_items(connection)
+        styling_items = list_approved_knowledge_items(
+            connection,
+            item_type=KnowledgeItemType.STYLING_RULE,
+        )
+        title_matches = list_approved_knowledge_items(connection, q="titlekulcs")
+        body_matches = list_approved_knowledge_items(connection, q="BodyKulcs")
+        quote_matches = list_approved_knowledge_items(connection, q="QuoteKulcs")
+        source_matches = list_approved_knowledge_items(
+            connection,
+            source_document_id=document.id,
+        )
+        missing_source_matches = list_approved_knowledge_items(
+            connection,
+            source_document_id=document.id + 999,
+        )
+        limited_items = list_approved_knowledge_items(connection, limit=2)
+    finally:
+        connection.close()
+
+    assert [item.status for item in approved_items] == [
+        KnowledgeItemStatus.APPROVED,
+        KnowledgeItemStatus.APPROVED,
+        KnowledgeItemStatus.APPROVED,
+    ]
+    assert {item.title for item in approved_items} == {
+        "TitleKulcs cat eye szabaly",
+        "Szemforma szabaly",
+        "Terhelesi figyelmeztetes",
+    }
+    assert [item.item_type for item in styling_items] == [KnowledgeItemType.STYLING_RULE]
+    assert [item.title for item in title_matches] == ["TitleKulcs cat eye szabaly"]
+    assert [item.title for item in body_matches] == ["Szemforma szabaly"]
+    assert [item.title for item in quote_matches] == ["Terhelesi figyelmeztetes"]
+    assert len(source_matches) == 3
+    assert missing_source_matches == []
+    assert len(limited_items) == 2
+    assert approved_items[0].source_document_name == "Alap oktatas"
+    assert approved_items[0].source_page == 1
+
+
 def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> None:
     database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
 
@@ -1280,6 +1389,81 @@ def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch
             "metadata": {},
         }
     ]
+
+
+def test_approved_knowledge_items_api_matches_approved_search(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="API keresett pending figyelmeztetes",
+            body="APIKulcs nem johet vissza.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Jovahagyott styling",
+            body="Masik approved elem.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.APPROVED,
+            title="API keresett figyelmeztetes",
+            body="APIKulcs approved tartalom.",
+            source_quote="Forras idezet APIKulcs.",
+        )
+        expected = list_approved_knowledge_items(
+            connection,
+            item_type=KnowledgeItemType.WARNING,
+            source_document_id=document.id,
+            q="APIKulcs",
+            limit=10,
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            "/knowledge/approved-items",
+            params={
+                "item_type": KnowledgeItemType.WARNING.value,
+                "source_document_id": document.id,
+                "q": "APIKulcs",
+                "limit": 10,
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json() == [item.model_dump(mode="json") for item in expected]
+    assert response.json()[0]["status"] == "approved"
+    assert response.json()[0]["source_document_name"] == "Alap oktatas"
+    assert response.json()[0]["source_page"] == 2
 
 
 def test_extracted_knowledge_item_detail_patch_and_image_api(

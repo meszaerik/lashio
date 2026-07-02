@@ -7,6 +7,7 @@ import {
   FileText,
   ListFilter,
   RotateCcw,
+  Search,
   Sparkles,
   XCircle,
 } from "lucide-react";
@@ -64,6 +65,8 @@ type ApprovedKnowledgeCoverage = {
 type SearchParams = {
   status?: string | string[];
   item_type?: string | string[];
+  approved_q?: string | string[];
+  approved_item_type?: string | string[];
 };
 
 type KnowledgeAdminPageProps = {
@@ -115,11 +118,15 @@ export default async function KnowledgeAdminPage({
   const params = (await searchParams) ?? {};
   const activeStatus = parseStatus(firstParam(params.status));
   const activeType = parseType(firstParam(params.item_type));
+  const approvedQuery = normalizeQuery(firstParam(params.approved_q));
+  const approvedType = parseType(firstParam(params.approved_item_type));
   const [reviewResult, approvedResult, coverageResult] = await Promise.all([
     fetchKnowledgeItems(activeStatus, activeType),
-    activeStatus === "approved"
-      ? Promise.resolve({ items: [], error: null })
-      : fetchKnowledgeItems("approved", activeType),
+    fetchApprovedKnowledgeItems({
+      itemType: approvedType,
+      q: approvedQuery,
+      limit: 100,
+    }),
     fetchApprovedCoverage(),
   ]);
   const { items, error } = reviewResult;
@@ -138,6 +145,18 @@ export default async function KnowledgeAdminPage({
     }
     if (nextType) {
       urlParams.set("item_type", nextType);
+    }
+    const query = urlParams.toString();
+    return query ? `/admin/knowledge?${query}` : "/admin/knowledge";
+  }
+
+  function approvedResetHref() {
+    const urlParams = new URLSearchParams();
+    if (activeStatus) {
+      urlParams.set("status", activeStatus);
+    }
+    if (activeType) {
+      urlParams.set("item_type", activeType);
     }
     const query = urlParams.toString();
     return query ? `/admin/knowledge?${query}` : "/admin/knowledge";
@@ -270,6 +289,95 @@ export default async function KnowledgeAdminPage({
         </section>
       ) : null}
 
+      <section className="approved-search-section" aria-label="Jovahagyott tudastar kereso">
+        <div className="approved-search-heading">
+          <div>
+            <span className="knowledge-type">Csak jovahagyott</span>
+            <h2>Jovahagyott tudastar</h2>
+          </div>
+          <span className="knowledge-status status-approved">
+            {approvedItems.length} elem
+          </span>
+        </div>
+
+        <form className="approved-search-form">
+          {activeStatus ? <input name="status" type="hidden" value={activeStatus} /> : null}
+          {activeType ? <input name="item_type" type="hidden" value={activeType} /> : null}
+          <label className="approved-search-field" htmlFor="approved-q">
+            <span>Kereses</span>
+            <input
+              defaultValue={approvedQuery ?? ""}
+              id="approved-q"
+              name="approved_q"
+              placeholder="Cim, szabaly vagy forras idezet"
+              type="search"
+            />
+          </label>
+          <label className="approved-search-field" htmlFor="approved-item-type">
+            <span>Tipus</span>
+            <select
+              defaultValue={approvedType ?? ""}
+              id="approved-item-type"
+              name="approved_item_type"
+            >
+              <option value="">Osszes tipus</option>
+              {typeOptions.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="approved-search-action" type="submit">
+            <Search aria-hidden="true" size={17} strokeWidth={1.9} />
+            Kereses
+          </button>
+          <Link className="approved-search-reset" href={approvedResetHref()}>
+            <RotateCcw aria-hidden="true" size={16} strokeWidth={1.9} />
+            Torles
+          </Link>
+        </form>
+
+        {approvedResult.error ? (
+          <div className="admin-empty-state approved-search-empty" aria-live="polite">
+            <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+            <h2>Jovahagyott tudastar nem elerheto</h2>
+            <p>{approvedResult.error}</p>
+          </div>
+        ) : approvedItems.length === 0 ? (
+          <div className="admin-empty-state approved-search-empty" aria-live="polite">
+            <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
+            <h2>Nincs talalat a jovahagyott tudastarban</h2>
+            <p>Modositsd a keresest vagy a tipus szurot.</p>
+          </div>
+        ) : (
+          <div className="approved-knowledge-list">
+            {approvedItems.map((item) => (
+              <Link
+                className="approved-knowledge-item"
+                href={`/admin/knowledge/${item.id}`}
+                key={item.id}
+              >
+                <div className="approved-knowledge-item-topline">
+                  <span className="knowledge-status status-approved">
+                    {statusLabelByValue[item.status]}
+                  </span>
+                  <span className="knowledge-type">
+                    {typeLabelByValue[item.item_type]}
+                  </span>
+                </div>
+                <strong>{item.title}</strong>
+                <p>{item.body}</p>
+                {item.source_quote ? <small>{item.source_quote}</small> : null}
+                <small>
+                  {item.source_document_name ?? "Ismeretlen PDF"}, {item.source_page}. oldal
+                </small>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
       {error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
@@ -314,31 +422,6 @@ export default async function KnowledgeAdminPage({
           ))}
         </section>
       )}
-
-      {approvedItems.length > 0 ? (
-        <section className="approved-knowledge-section" aria-label="Jovahagyott tudaselemek">
-          <div className="approved-section-heading">
-            <CheckCircle2 aria-hidden="true" size={18} strokeWidth={1.9} />
-            <h2>Jovahagyott elemek</h2>
-            <span>{approvedItems.length} elem</span>
-          </div>
-          <div className="approved-knowledge-list">
-            {approvedItems.map((item) => (
-              <Link
-                className="approved-knowledge-item"
-                href={`/admin/knowledge/${item.id}`}
-                key={item.id}
-              >
-                <span>{typeLabelByValue[item.item_type]}</span>
-                <strong>{item.title}</strong>
-                <small>
-                  {item.source_document_name ?? "Ismeretlen PDF"}, {item.source_page}. oldal
-                </small>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
     </main>
   );
 }
@@ -362,6 +445,42 @@ async function fetchApprovedCoverage(): Promise<{
   } catch {
     return {
       coverage: null,
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
+}
+
+async function fetchApprovedKnowledgeItems({
+  itemType,
+  q,
+  limit,
+}: {
+  itemType: KnowledgeType | undefined;
+  q: string | undefined;
+  limit: number;
+}): Promise<{ items: ExtractedKnowledgeItem[]; error: string | null }> {
+  const url = new URL("/knowledge/approved-items", API_BASE_URL);
+  if (itemType) {
+    url.searchParams.set("item_type", itemType);
+  }
+  if (q) {
+    url.searchParams.set("q", q);
+  }
+  url.searchParams.set("limit", String(limit));
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return {
+        items: [],
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const items = (await response.json()) as ExtractedKnowledgeItem[];
+    return { items, error: null };
+  } catch {
+    return {
+      items: [],
       error: "A FastAPI backend jelenleg nem valaszol.",
     };
   }
@@ -399,6 +518,11 @@ async function fetchKnowledgeItems(
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
+}
+
+function normalizeQuery(value: string | undefined): string | undefined {
+  const trimmedValue = value?.trim();
+  return trimmedValue ? trimmedValue : undefined;
 }
 
 function parseStatus(value: string | undefined): KnowledgeStatus | undefined {

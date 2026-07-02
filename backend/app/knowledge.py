@@ -478,6 +478,64 @@ def list_extracted_knowledge_items(
     return [_extracted_knowledge_item_from_row(row) for row in rows]
 
 
+def list_approved_knowledge_items(
+    connection: sqlite3.Connection,
+    *,
+    item_type: KnowledgeItemType | None = None,
+    source_document_id: int | None = None,
+    q: str | None = None,
+    limit: int | None = 100,
+) -> list[ExtractedKnowledgeItem]:
+    clauses: list[str] = ["extracted_knowledge_items.status = ?"]
+    parameters: list[int | str] = [KnowledgeItemStatus.APPROVED.value]
+    if item_type is not None:
+        clauses.append("extracted_knowledge_items.item_type = ?")
+        parameters.append(item_type.value)
+    if source_document_id is not None:
+        clauses.append("extracted_knowledge_items.source_document_id = ?")
+        parameters.append(source_document_id)
+    search_query = q.strip() if q is not None else ""
+    if search_query:
+        clauses.append(
+            """
+            (
+                extracted_knowledge_items.title LIKE ? COLLATE NOCASE
+                OR extracted_knowledge_items.body LIKE ? COLLATE NOCASE
+                OR COALESCE(extracted_knowledge_items.source_quote, '') LIKE ? COLLATE NOCASE
+            )
+            """
+        )
+        search_pattern = f"%{search_query}%"
+        parameters.extend([search_pattern, search_pattern, search_pattern])
+
+    limit_clause = ""
+    if limit is not None:
+        limit_clause = "LIMIT ?"
+        parameters.append(limit)
+
+    rows = connection.execute(
+        f"""
+        SELECT
+            extracted_knowledge_items.*,
+            source_documents.display_name AS source_document_name,
+            rendered_pages.image_path AS rendered_page_image_path
+        FROM extracted_knowledge_items
+        JOIN source_documents
+            ON source_documents.id = extracted_knowledge_items.source_document_id
+        LEFT JOIN rendered_pages
+            ON rendered_pages.id = extracted_knowledge_items.rendered_page_id
+        WHERE {' AND '.join(clauses)}
+        ORDER BY
+            source_documents.display_name COLLATE NOCASE,
+            extracted_knowledge_items.source_page,
+            extracted_knowledge_items.id
+        {limit_clause}
+        """,
+        parameters,
+    ).fetchall()
+    return [_extracted_knowledge_item_from_row(row) for row in rows]
+
+
 def get_approved_knowledge_coverage(
     connection: sqlite3.Connection,
 ) -> ApprovedKnowledgeCoverage:
