@@ -9,6 +9,7 @@ from app.database import PROJECT_ROOT, connect, database_path_from_url
 from app.knowledge import (
     get_approved_knowledge_coverage,
     get_extracted_knowledge_item,
+    get_knowledge_admin_review_report,
     get_rendered_page_image_path,
     list_approved_knowledge_items,
     list_extracted_knowledge_items,
@@ -20,6 +21,7 @@ from app.models import (
     ExtractedKnowledgeItemUpdate,
     KnowledgeItemStatus,
     KnowledgeItemType,
+    KnowledgeReviewReport,
 )
 
 
@@ -50,6 +52,20 @@ def get_approved_knowledge_items(
             source_document_id=source_document_id,
             q=q,
             limit=limit,
+        )
+    finally:
+        connection.close()
+
+
+@router.get("/admin-review-report", response_model=KnowledgeReviewReport)
+def get_knowledge_admin_review_report_endpoint(
+    issue_limit: int = Query(default=50, ge=1, le=200),
+) -> KnowledgeReviewReport:
+    connection = connect()
+    try:
+        return get_knowledge_admin_review_report(
+            connection,
+            issue_limit=issue_limit,
         )
     finally:
         connection.close()

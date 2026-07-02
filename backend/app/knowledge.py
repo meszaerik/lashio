@@ -18,6 +18,11 @@ from app.models import (
     ExtractedKnowledgeItem,
     KnowledgeItemStatus,
     KnowledgeItemType,
+    KnowledgeReviewIssue,
+    KnowledgeReviewIssueSeverity,
+    KnowledgeReviewIssueType,
+    KnowledgeReviewReport,
+    KnowledgeStatusCount,
     RenderedPage,
     RenderedPageStatus,
     SourceDocument,
@@ -581,6 +586,132 @@ def get_approved_knowledge_coverage(
         required_item_types=list(REQUIRED_APPROVED_TYPES_FOR_STYLING),
         missing_required_item_types=missing_required_item_types,
         by_type=by_type,
+    )
+
+
+def get_knowledge_admin_review_report(
+    connection: sqlite3.Connection,
+    *,
+    issue_limit: int = 50,
+) -> KnowledgeReviewReport:
+    items = list_extracted_knowledge_items(connection)
+    coverage = get_approved_knowledge_coverage(connection)
+    status_counts_by_value = {
+        status: sum(1 for item in items if item.status == status)
+        for status in KnowledgeItemStatus
+    }
+    issues: list[KnowledgeReviewIssue] = []
+
+    for item_type in coverage.missing_required_item_types:
+        issues.append(
+            KnowledgeReviewIssue(
+                issue_type=KnowledgeReviewIssueType.MISSING_REQUIRED_TYPE,
+                severity=KnowledgeReviewIssueSeverity.ACTION,
+                title=f"Hianyzo minimum tipus: {item_type.value}",
+                message="A 4.4 styling ajanlas elott ebbol a tipusbol kell legalabb egy jovahagyott elem.",
+                item_type=item_type,
+            )
+        )
+
+    approved_items = [
+        item for item in items if item.status == KnowledgeItemStatus.APPROVED
+    ]
+    for item in approved_items:
+        source_quote = _normalized_review_text(item.source_quote)
+        body = _normalized_review_text(item.body)
+        if not source_quote:
+            issues.append(
+                _knowledge_review_issue_from_item(
+                    item,
+                    issue_type=KnowledgeReviewIssueType.MISSING_SOURCE_QUOTE,
+                    severity=KnowledgeReviewIssueSeverity.ACTION,
+                    title="Hianyzo forras idezet",
+                    message="Approved elemnel legyen ellenorizheto source_quote a forrasoldalrol.",
+                )
+            )
+        elif len(source_quote) < 18:
+            issues.append(
+                _knowledge_review_issue_from_item(
+                    item,
+                    issue_type=KnowledgeReviewIssueType.WEAK_SOURCE_QUOTE,
+                    severity=KnowledgeReviewIssueSeverity.WARNING,
+                    title="Tul rovid forras idezet",
+                    message="Az idezet tul rovid ahhoz, hogy kenyelmesen visszaellenorizheto legyen.",
+                )
+            )
+        if len(body) < 70:
+            issues.append(
+                _knowledge_review_issue_from_item(
+                    item,
+                    issue_type=KnowledgeReviewIssueType.APPROVED_TOO_SHORT,
+                    severity=KnowledgeReviewIssueSeverity.WARNING,
+                    title="Tul rovid approved tartalom",
+                    message="A szabaly valoszinuleg pontositasra szorul: legyen benne dontesi feltetel vagy szakmai kontextus.",
+                )
+            )
+
+    for duplicate_items in _duplicate_approved_title_groups(approved_items):
+        first_item = duplicate_items[0]
+        issues.append(
+            _knowledge_review_issue_from_item(
+                first_item,
+                issue_type=KnowledgeReviewIssueType.DUPLICATE_APPROVED_TITLE,
+                severity=KnowledgeReviewIssueSeverity.WARNING,
+                title="Duplikacio gyanus approved cim",
+                message=f"{len(duplicate_items)} jovahagyott elem azonos vagy nagyon hasonlo cimmel szerepel.",
+                related_item_ids=[item.id for item in duplicate_items],
+            )
+        )
+
+    for item in items:
+        if item.status == KnowledgeItemStatus.PENDING_REVIEW:
+            issues.append(
+                _knowledge_review_issue_from_item(
+                    item,
+                    issue_type=KnowledgeReviewIssueType.PENDING_REVIEW,
+                    severity=KnowledgeReviewIssueSeverity.ACTION,
+                    title="Ellenorzesre var",
+                    message="Szakmai/admin dontes kell: approved, needs_revision vagy rejected.",
+                )
+            )
+        elif item.status == KnowledgeItemStatus.NEEDS_REVISION:
+            issues.append(
+                _knowledge_review_issue_from_item(
+                    item,
+                    issue_type=KnowledgeReviewIssueType.NEEDS_REVISION,
+                    severity=KnowledgeReviewIssueSeverity.ACTION,
+                    title="Javitando tudaselem",
+                    message="At kell irni, szet kell bontani, vagy pontosabb forrasidezetet kell adni.",
+                )
+            )
+        elif item.status == KnowledgeItemStatus.REJECTED:
+            issues.append(
+                _knowledge_review_issue_from_item(
+                    item,
+                    issue_type=KnowledgeReviewIssueType.REJECTED,
+                    severity=KnowledgeReviewIssueSeverity.INFO,
+                    title="Elutasitott tudaselem",
+                    message="Nem hasznalhato 4.4 dontesi alapnak; csak audit miatt latszik a riportban.",
+                )
+            )
+
+    issue_count = len(issues)
+    limited_issues = issues[:issue_limit]
+    return KnowledgeReviewReport(
+        total_item_count=len(items),
+        approved_count=status_counts_by_value[KnowledgeItemStatus.APPROVED],
+        open_review_count=(
+            status_counts_by_value[KnowledgeItemStatus.PENDING_REVIEW]
+            + status_counts_by_value[KnowledgeItemStatus.NEEDS_REVISION]
+        ),
+        issue_count=issue_count,
+        returned_issue_count=len(limited_issues),
+        status_counts=[
+            KnowledgeStatusCount(status=status, count=status_counts_by_value[status])
+            for status in KnowledgeItemStatus
+        ],
+        missing_required_item_types=coverage.missing_required_item_types,
+        issues=limited_issues,
     )
 
 
@@ -1283,3 +1414,48 @@ def _extracted_knowledge_item_from_row(row: sqlite3.Row) -> ExtractedKnowledgeIt
         rendered_page_image_path=row["rendered_page_image_path"],
         metadata=_metadata_from_json(str(row["metadata_json"])),
     )
+
+
+def _knowledge_review_issue_from_item(
+    item: ExtractedKnowledgeItem,
+    *,
+    issue_type: KnowledgeReviewIssueType,
+    severity: KnowledgeReviewIssueSeverity,
+    title: str,
+    message: str,
+    related_item_ids: list[int] | None = None,
+) -> KnowledgeReviewIssue:
+    return KnowledgeReviewIssue(
+        issue_type=issue_type,
+        severity=severity,
+        title=title,
+        message=message,
+        item_id=item.id,
+        item_title=item.title,
+        item_type=item.item_type,
+        status=item.status,
+        source_document_name=item.source_document_name,
+        source_page=item.source_page,
+        related_item_ids=related_item_ids or [],
+    )
+
+
+def _normalized_review_text(value: str | None) -> str:
+    return re.sub(r"\s+", " ", value or "").strip()
+
+
+def _duplicate_approved_title_groups(
+    items: list[ExtractedKnowledgeItem],
+) -> list[list[ExtractedKnowledgeItem]]:
+    groups: dict[str, list[ExtractedKnowledgeItem]] = {}
+    for item in items:
+        key = _duplicate_title_key(item.title)
+        if key:
+            groups.setdefault(key, []).append(item)
+    return [group for group in groups.values() if len(group) > 1]
+
+
+def _duplicate_title_key(title: str) -> str:
+    normalized = unicodedata.normalize("NFKD", title.casefold())
+    ascii_title = "".join(character for character in normalized if not unicodedata.combining(character))
+    return re.sub(r"[^a-z0-9]+", " ", ascii_title).strip()

@@ -674,6 +674,183 @@ h2 {
   line-height: 1;
 }
 
+.knowledge-review-panel {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.knowledge-review-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: start;
+  justify-content: space-between;
+}
+
+.knowledge-review-header h2 {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 1.06rem;
+  line-height: 1.2;
+}
+
+.knowledge-review-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.knowledge-review-metrics div,
+.knowledge-review-status,
+.knowledge-review-note,
+.knowledge-review-empty,
+.knowledge-review-issue {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.knowledge-review-metrics div {
+  display: grid;
+  gap: 5px;
+  padding: 11px;
+}
+
+.knowledge-review-metrics span,
+.knowledge-review-status span,
+.knowledge-review-note span,
+.knowledge-review-empty span,
+.knowledge-review-issue small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 820;
+  line-height: 1.25;
+}
+
+.knowledge-review-metrics span,
+.knowledge-review-status span {
+  text-transform: uppercase;
+}
+
+.knowledge-review-metrics strong,
+.knowledge-review-status strong {
+  color: var(--text);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.knowledge-review-status-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.knowledge-review-status {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.knowledge-review-status:hover,
+.knowledge-review-status:focus-visible,
+.knowledge-review-issue:hover,
+.knowledge-review-issue:focus-visible {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--border));
+  outline: none;
+}
+
+.knowledge-review-note,
+.knowledge-review-empty {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 11px;
+}
+
+.knowledge-review-note svg {
+  color: var(--warning);
+}
+
+.knowledge-review-empty svg {
+  color: var(--success);
+}
+
+.knowledge-review-issue-list {
+  display: grid;
+  gap: 8px;
+}
+
+.knowledge-review-issue {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.knowledge-review-issue-topline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.review-severity {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 850;
+  line-height: 1;
+}
+
+.review-severity-action {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+.review-severity-warning {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  color: var(--warning);
+}
+
+.review-severity-info {
+  background: color-mix(in srgb, var(--info) 13%, transparent);
+  color: var(--info);
+}
+
+.knowledge-review-issue strong,
+.knowledge-review-issue p,
+.knowledge-review-issue small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-review-issue strong {
+  color: var(--text);
+  font-size: 0.96rem;
+  line-height: 1.25;
+}
+
+.knowledge-review-issue p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.38;
+}
+
 .approved-search-section,
 .approved-knowledge-section {
   display: grid;
@@ -2020,6 +2197,11 @@ h2 {
   }
 
   .knowledge-coverage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .knowledge-review-metrics,
+  .knowledge-review-status-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

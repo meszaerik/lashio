@@ -7,6 +7,7 @@ from app.database import BASE_TABLES, connect, initialize_database, table_counts
 from app.knowledge import (
     get_approved_knowledge_coverage,
     get_extracted_knowledge_item,
+    get_knowledge_admin_review_report,
     get_rendered_page_image_path,
     RenderedPageImage,
     create_extracted_knowledge_item,
@@ -31,6 +32,7 @@ from app.models import (
     LashmapUpdate,
     KnowledgeItemStatus,
     KnowledgeItemType,
+    KnowledgeReviewIssueType,
     RenderedPageStatus,
     SourceDocumentMetadata,
     SourceDocumentStatus,
@@ -1464,6 +1466,139 @@ def test_approved_knowledge_items_api_matches_approved_search(
     assert response.json()[0]["status"] == "approved"
     assert response.json()[0]["source_document_name"] == "Alap oktatas"
     assert response.json()[0]["source_page"] == 2
+
+
+def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=3)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Dupla cat eye szabaly",
+            body="Rovid.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.WARNING,
+            status=KnowledgeItemStatus.APPROVED,
+            title="Dupla cat eye szabaly",
+            body=(
+                "Ez a warning akkor hasznos, ha a kulso szemzug lefele tart, "
+                "mert ilyenkor ovatosabb kulso hossz kell."
+            ),
+            source_quote="rovid",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.EYE_SHAPE_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Pending szemforma",
+            body="Meg ellenorizni kell.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.CURL_RECOMMENDATION,
+            status=KnowledgeItemStatus.NEEDS_REVISION,
+            title="Javitando iv",
+            body="Iv ajanlas pontositas kell.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=3,
+            item_type=KnowledgeItemType.LASHMAP_PATTERN,
+            status=KnowledgeItemStatus.REJECTED,
+            title="Elutasitott lashmap",
+            body="Hibas kivonat.",
+        )
+
+        report = get_knowledge_admin_review_report(connection, issue_limit=5)
+    finally:
+        connection.close()
+
+    issue_types = [issue.issue_type for issue in report.issues]
+    status_counts = {item.status: item.count for item in report.status_counts}
+
+    assert report.total_item_count == 5
+    assert report.approved_count == 2
+    assert report.open_review_count == 2
+    assert report.issue_count == 9
+    assert report.returned_issue_count == 5
+    assert report.missing_required_item_types == [
+        KnowledgeItemType.EYE_SHAPE_RULE,
+        KnowledgeItemType.CURL_RECOMMENDATION,
+    ]
+    assert status_counts[KnowledgeItemStatus.APPROVED] == 2
+    assert status_counts[KnowledgeItemStatus.PENDING_REVIEW] == 1
+    assert status_counts[KnowledgeItemStatus.NEEDS_REVISION] == 1
+    assert status_counts[KnowledgeItemStatus.REJECTED] == 1
+    assert issue_types == [
+        KnowledgeReviewIssueType.MISSING_REQUIRED_TYPE,
+        KnowledgeReviewIssueType.MISSING_REQUIRED_TYPE,
+        KnowledgeReviewIssueType.MISSING_SOURCE_QUOTE,
+        KnowledgeReviewIssueType.APPROVED_TOO_SHORT,
+        KnowledgeReviewIssueType.WEAK_SOURCE_QUOTE,
+    ]
+
+
+def test_knowledge_admin_review_report_endpoint_returns_report(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="API pending szabaly",
+            body="API riportban latszania kell.",
+        )
+        expected = get_knowledge_admin_review_report(connection, issue_limit=10)
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            "/knowledge/admin-review-report",
+            params={"issue_limit": 10},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json() == expected.model_dump(mode="json")
+    assert response.json()["issues"][-1]["issue_type"] == "pending_review"
 
 
 def test_extracted_knowledge_item_detail_patch_and_image_api(

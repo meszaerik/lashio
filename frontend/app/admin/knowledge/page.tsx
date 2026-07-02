@@ -4,6 +4,7 @@ import {
   BarChart3,
   CheckCircle2,
   CircleDot,
+  ClipboardCheck,
   FileText,
   ListFilter,
   RotateCcw,
@@ -62,6 +63,48 @@ type ApprovedKnowledgeCoverage = {
   by_type: ApprovedKnowledgeTypeCoverage[];
 };
 
+type KnowledgeReviewIssueSeverity = "action" | "warning" | "info";
+
+type KnowledgeReviewIssueType =
+  | "missing_required_type"
+  | "missing_source_quote"
+  | "weak_source_quote"
+  | "approved_too_short"
+  | "duplicate_approved_title"
+  | "pending_review"
+  | "needs_revision"
+  | "rejected";
+
+type KnowledgeStatusCount = {
+  status: KnowledgeStatus;
+  count: number;
+};
+
+type KnowledgeReviewIssue = {
+  issue_type: KnowledgeReviewIssueType;
+  severity: KnowledgeReviewIssueSeverity;
+  title: string;
+  message: string;
+  item_id: number | null;
+  item_title: string | null;
+  item_type: KnowledgeType | null;
+  status: KnowledgeStatus | null;
+  source_document_name: string | null;
+  source_page: number | null;
+  related_item_ids: number[];
+};
+
+type KnowledgeReviewReport = {
+  total_item_count: number;
+  approved_count: number;
+  open_review_count: number;
+  issue_count: number;
+  returned_issue_count: number;
+  status_counts: KnowledgeStatusCount[];
+  missing_required_item_types: KnowledgeType[];
+  issues: KnowledgeReviewIssue[];
+};
+
 type SearchParams = {
   status?: string | string[];
   item_type?: string | string[];
@@ -112,6 +155,12 @@ const typeLabelByValue = Object.fromEntries(
   typeOptions.map((option) => [option.value, option.label]),
 ) as Record<KnowledgeType, string>;
 
+const reviewSeverityLabelByValue: Record<KnowledgeReviewIssueSeverity, string> = {
+  action: "Teendo",
+  warning: "Figyelem",
+  info: "Info",
+};
+
 export default async function KnowledgeAdminPage({
   searchParams,
 }: KnowledgeAdminPageProps) {
@@ -120,18 +169,21 @@ export default async function KnowledgeAdminPage({
   const activeType = parseType(firstParam(params.item_type));
   const approvedQuery = normalizeQuery(firstParam(params.approved_q));
   const approvedType = parseType(firstParam(params.approved_item_type));
-  const [reviewResult, approvedResult, coverageResult] = await Promise.all([
-    fetchKnowledgeItems(activeStatus, activeType),
-    fetchApprovedKnowledgeItems({
-      itemType: approvedType,
-      q: approvedQuery,
-      limit: 100,
-    }),
-    fetchApprovedCoverage(),
-  ]);
+  const [reviewResult, approvedResult, coverageResult, adminReviewResult] =
+    await Promise.all([
+      fetchKnowledgeItems(activeStatus, activeType),
+      fetchApprovedKnowledgeItems({
+        itemType: approvedType,
+        q: approvedQuery,
+        limit: 100,
+      }),
+      fetchApprovedCoverage(),
+      fetchKnowledgeAdminReviewReport(),
+    ]);
   const { items, error } = reviewResult;
   const approvedItems = approvedResult.items;
   const coverage = coverageResult.coverage;
+  const adminReviewReport = adminReviewResult.report;
 
   function filterHref(next: {
     status?: KnowledgeStatus | null;
@@ -286,6 +338,121 @@ export default async function KnowledgeAdminPage({
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
           <h2>Jovahagyott tudastar riport nem elerheto</h2>
           <p>{coverageResult.error}</p>
+        </section>
+      ) : null}
+
+      {adminReviewReport ? (
+        <section className="knowledge-review-panel" aria-label="Admin review queue">
+          <div className="knowledge-review-header">
+            <div>
+              <span className="knowledge-type">Admin checklist</span>
+              <h2>Admin review queue</h2>
+            </div>
+            <span
+              className={`knowledge-status ${
+                adminReviewReport.issue_count === 0
+                  ? "status-approved"
+                  : "status-needs_revision"
+              }`}
+            >
+              {adminReviewReport.issue_count === 0 ? "Tiszta" : "Teendok"}
+            </span>
+          </div>
+
+          <div className="knowledge-review-metrics">
+            <div>
+              <span>Osszes elem</span>
+              <strong>{adminReviewReport.total_item_count}</strong>
+            </div>
+            <div>
+              <span>Approved</span>
+              <strong>{adminReviewReport.approved_count}</strong>
+            </div>
+            <div>
+              <span>Nyitott review</span>
+              <strong>{adminReviewReport.open_review_count}</strong>
+            </div>
+            <div>
+              <span>Teendo</span>
+              <strong>{adminReviewReport.issue_count}</strong>
+            </div>
+          </div>
+
+          <div className="knowledge-review-status-row" aria-label="Statusz osszesito">
+            {adminReviewReport.status_counts.map((item) => (
+              <Link
+                className={`knowledge-review-status status-${item.status}`}
+                href={filterHref({ status: item.status })}
+                key={item.status}
+              >
+                <span>{statusLabelByValue[item.status]}</span>
+                <strong>{item.count}</strong>
+              </Link>
+            ))}
+          </div>
+
+          {adminReviewReport.missing_required_item_types.length > 0 ? (
+            <div className="knowledge-review-note">
+              <AlertTriangle aria-hidden="true" size={17} strokeWidth={1.9} />
+              <span>
+                Hianyzo 4.4 minimum:{" "}
+                {adminReviewReport.missing_required_item_types
+                  .map((itemType) => typeLabelByValue[itemType])
+                  .join(", ")}
+              </span>
+            </div>
+          ) : null}
+
+          {adminReviewReport.issues.length === 0 ? (
+            <div className="knowledge-review-empty">
+              <ClipboardCheck aria-hidden="true" size={20} strokeWidth={1.9} />
+              <span>Nincs automatikusan jelzett admin teendo.</span>
+            </div>
+          ) : (
+            <div className="knowledge-review-issue-list">
+              {adminReviewReport.issues.map((issue, index) => {
+                const issueContent = (
+                  <>
+                    <div className="knowledge-review-issue-topline">
+                      <span className={`review-severity review-severity-${issue.severity}`}>
+                        {reviewSeverityLabelByValue[issue.severity]}
+                      </span>
+                      {issue.item_type ? (
+                        <span className="knowledge-type">
+                          {typeLabelByValue[issue.item_type]}
+                        </span>
+                      ) : null}
+                    </div>
+                    <strong>{issue.title}</strong>
+                    <p>{issue.message}</p>
+                    <small>{reviewIssueMeta(issue)}</small>
+                  </>
+                );
+                return issue.item_id ? (
+                  <Link
+                    className="knowledge-review-issue"
+                    href={`/admin/knowledge/${issue.item_id}`}
+                    key={`${issue.issue_type}-${issue.item_id}-${index}`}
+                  >
+                    {issueContent}
+                  </Link>
+                ) : (
+                  <div
+                    className="knowledge-review-issue"
+                    key={`${issue.issue_type}-${issue.item_type ?? "global"}-${index}`}
+                  >
+                    {issueContent}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : adminReviewResult.error ? (
+        <section className="admin-empty-state" aria-live="polite">
+          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Admin review riport nem elerheto</h2>
+          <p>{adminReviewResult.error}</p>
         </section>
       ) : null}
 
@@ -486,6 +653,31 @@ async function fetchApprovedKnowledgeItems({
   }
 }
 
+async function fetchKnowledgeAdminReviewReport(): Promise<{
+  report: KnowledgeReviewReport | null;
+  error: string | null;
+}> {
+  const url = new URL("/knowledge/admin-review-report", API_BASE_URL);
+  url.searchParams.set("issue_limit", "50");
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return {
+        report: null,
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const report = (await response.json()) as KnowledgeReviewReport;
+    return { report, error: null };
+  } catch {
+    return {
+      report: null,
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
+}
+
 async function fetchKnowledgeItems(
   status: KnowledgeStatus | undefined,
   itemType: KnowledgeType | undefined,
@@ -535,4 +727,21 @@ function parseType(value: string | undefined): KnowledgeType | undefined {
   return typeOptions.some((option) => option.value === value)
     ? (value as KnowledgeType)
     : undefined;
+}
+
+function reviewIssueMeta(issue: KnowledgeReviewIssue): string {
+  const parts: string[] = [];
+  if (issue.status) {
+    parts.push(statusLabelByValue[issue.status]);
+  }
+  if (issue.item_title) {
+    parts.push(issue.item_title);
+  }
+  if (issue.source_document_name && issue.source_page) {
+    parts.push(`${issue.source_document_name}, ${issue.source_page}. oldal`);
+  }
+  if (issue.related_item_ids.length > 1) {
+    parts.push(`Kapcsolodo elemek: ${issue.related_item_ids.join(", ")}`);
+  }
+  return parts.join(" / ") || "Altalanos tudastar teendo";
 }

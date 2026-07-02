@@ -86,6 +86,23 @@ class KnowledgeItemType(StrEnum):
     WARNING = "warning"
 
 
+class KnowledgeReviewIssueSeverity(StrEnum):
+    ACTION = "action"
+    WARNING = "warning"
+    INFO = "info"
+
+
+class KnowledgeReviewIssueType(StrEnum):
+    MISSING_REQUIRED_TYPE = "missing_required_type"
+    MISSING_SOURCE_QUOTE = "missing_source_quote"
+    WEAK_SOURCE_QUOTE = "weak_source_quote"
+    APPROVED_TOO_SHORT = "approved_too_short"
+    DUPLICATE_APPROVED_TITLE = "duplicate_approved_title"
+    PENDING_REVIEW = "pending_review"
+    NEEDS_REVISION = "needs_revision"
+    REJECTED = "rejected"
+
+
 class SourceDocumentStatus(StrEnum):
     REGISTERED = "registered"
     FAILED = "failed"
@@ -550,6 +567,36 @@ class ApprovedKnowledgeCoverage(BaseModel):
     required_item_types: list[KnowledgeItemType] = Field(default_factory=list)
     missing_required_item_types: list[KnowledgeItemType] = Field(default_factory=list)
     by_type: list[ApprovedKnowledgeTypeCoverage] = Field(default_factory=list)
+
+
+class KnowledgeStatusCount(BaseModel):
+    status: KnowledgeItemStatus
+    count: int = Field(ge=0)
+
+
+class KnowledgeReviewIssue(BaseModel):
+    issue_type: KnowledgeReviewIssueType
+    severity: KnowledgeReviewIssueSeverity
+    title: str
+    message: str
+    item_id: int | None = Field(default=None, ge=1)
+    item_title: str | None = None
+    item_type: KnowledgeItemType | None = None
+    status: KnowledgeItemStatus | None = None
+    source_document_name: str | None = None
+    source_page: int | None = Field(default=None, ge=1)
+    related_item_ids: list[int] = Field(default_factory=list)
+
+
+class KnowledgeReviewReport(BaseModel):
+    total_item_count: int = Field(ge=0)
+    approved_count: int = Field(ge=0)
+    open_review_count: int = Field(ge=0)
+    issue_count: int = Field(ge=0)
+    returned_issue_count: int = Field(ge=0)
+    status_counts: list[KnowledgeStatusCount] = Field(default_factory=list)
+    missing_required_item_types: list[KnowledgeItemType] = Field(default_factory=list)
+    issues: list[KnowledgeReviewIssue] = Field(default_factory=list)
 
 
 class ExtractedKnowledgeItemUpdate(BaseModel):
