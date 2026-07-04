@@ -667,37 +667,46 @@ def get_knowledge_admin_review_report(
             )
         )
 
-    for item in items:
-        if item.status == KnowledgeItemStatus.PENDING_REVIEW:
-            issues.append(
-                _knowledge_review_issue_from_item(
-                    item,
-                    issue_type=KnowledgeReviewIssueType.PENDING_REVIEW,
-                    severity=KnowledgeReviewIssueSeverity.ACTION,
-                    title="Ellenorzesre var",
-                    message="Szakmai/admin dontes kell: approved, needs_revision vagy rejected.",
-                )
+    pending_review_items = [
+        item for item in items if item.status == KnowledgeItemStatus.PENDING_REVIEW
+    ]
+    needs_revision_items = [
+        item for item in items if item.status == KnowledgeItemStatus.NEEDS_REVISION
+    ]
+    rejected_items = [
+        item for item in items if item.status == KnowledgeItemStatus.REJECTED
+    ]
+
+    for item in pending_review_items:
+        issues.append(
+            _knowledge_review_issue_from_item(
+                item,
+                issue_type=KnowledgeReviewIssueType.PENDING_REVIEW,
+                severity=KnowledgeReviewIssueSeverity.ACTION,
+                title="Ellenorzesre var",
+                message="Szakmai/admin dontes kell: approved, needs_revision vagy rejected.",
             )
-        elif item.status == KnowledgeItemStatus.NEEDS_REVISION:
-            issues.append(
-                _knowledge_review_issue_from_item(
-                    item,
-                    issue_type=KnowledgeReviewIssueType.NEEDS_REVISION,
-                    severity=KnowledgeReviewIssueSeverity.ACTION,
-                    title="Javitando tudaselem",
-                    message="At kell irni, szet kell bontani, vagy pontosabb forrasidezetet kell adni.",
-                )
+        )
+    for item in needs_revision_items:
+        issues.append(
+            _knowledge_review_issue_from_item(
+                item,
+                issue_type=KnowledgeReviewIssueType.NEEDS_REVISION,
+                severity=KnowledgeReviewIssueSeverity.ACTION,
+                title="Javitando tudaselem",
+                message="At kell irni, szet kell bontani, vagy pontosabb forrasidezetet kell adni.",
             )
-        elif item.status == KnowledgeItemStatus.REJECTED:
-            issues.append(
-                _knowledge_review_issue_from_item(
-                    item,
-                    issue_type=KnowledgeReviewIssueType.REJECTED,
-                    severity=KnowledgeReviewIssueSeverity.INFO,
-                    title="Elutasitott tudaselem",
-                    message="Nem hasznalhato 4.4 dontesi alapnak; csak audit miatt latszik a riportban.",
-                )
+        )
+    for item in rejected_items:
+        issues.append(
+            _knowledge_review_issue_from_item(
+                item,
+                issue_type=KnowledgeReviewIssueType.REJECTED,
+                severity=KnowledgeReviewIssueSeverity.INFO,
+                title="Elutasitott tudaselem",
+                message="Nem hasznalhato 4.4 dontesi alapnak; csak audit miatt latszik a riportban.",
             )
+        )
 
     issue_count = len(issues)
     limited_issues = issues[:issue_limit]

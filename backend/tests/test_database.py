@@ -1557,6 +1557,15 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
         create_extracted_knowledge_item(
             connection,
             source_document_id=document.id,
+            source_page=3,
+            item_type=KnowledgeItemType.LASHMAP_PATTERN,
+            status=KnowledgeItemStatus.REJECTED,
+            title="Elutasitott lashmap",
+            body="Hibas kivonat.",
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
             source_page=1,
             item_type=KnowledgeItemType.EYE_SHAPE_RULE,
             status=KnowledgeItemStatus.PENDING_REVIEW,
@@ -1572,21 +1581,23 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
             title="Javitando iv",
             body="Iv ajanlas pontositas kell.",
         )
-        create_extracted_knowledge_item(
-            connection,
-            source_document_id=document.id,
-            source_page=3,
-            item_type=KnowledgeItemType.LASHMAP_PATTERN,
-            status=KnowledgeItemStatus.REJECTED,
-            title="Elutasitott lashmap",
-            body="Hibas kivonat.",
-        )
 
         report = get_knowledge_admin_review_report(connection, issue_limit=5)
+        full_report = get_knowledge_admin_review_report(connection, issue_limit=20)
     finally:
         connection.close()
 
     issue_types = [issue.issue_type for issue in report.issues]
+    open_or_audit_issue_types = {
+        KnowledgeReviewIssueType.PENDING_REVIEW,
+        KnowledgeReviewIssueType.NEEDS_REVISION,
+        KnowledgeReviewIssueType.REJECTED,
+    }
+    status_issue_types = [
+        issue.issue_type
+        for issue in full_report.issues
+        if issue.issue_type in open_or_audit_issue_types
+    ]
     status_counts = {item.status: item.count for item in report.status_counts}
 
     assert report.total_item_count == 5
@@ -1608,6 +1619,11 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
         KnowledgeReviewIssueType.MISSING_SOURCE_QUOTE,
         KnowledgeReviewIssueType.APPROVED_TOO_SHORT,
         KnowledgeReviewIssueType.WEAK_SOURCE_QUOTE,
+    ]
+    assert status_issue_types == [
+        KnowledgeReviewIssueType.PENDING_REVIEW,
+        KnowledgeReviewIssueType.NEEDS_REVISION,
+        KnowledgeReviewIssueType.REJECTED,
     ]
 
 
