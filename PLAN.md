@@ -123,6 +123,8 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 - **ExtractedKnowledgeItem**: AI altal kinyert nyers szabaly vagy minta
 - **ApprovedKnowledgeItem**: emberileg jovahagyott szakmai szabaly
 - **KnowledgeReference**: forras PDF, oldalszam, rovid idezet vagy hivatkozas
+- **EyeShapeGuide**: approved tudaselemekbol osszeallitott, szerkesztheto szemforma utmutato felismeresi, styling cel, ajanlott/kerulendo styling, iv, hosszlogika, hangsuly es figyelmeztetes mezokkel.
+- **EyeShapeGuideKnowledgeLink**: kapcsolat az EyeShapeGuide es a jovahagyott PDF-eredetu tudaselemek kozott, hogy a 4.4 styling ajanlo ellenorzott szemforma utmutatokbol dolgozhasson.
 
 ## Epitesi Sorrend
 

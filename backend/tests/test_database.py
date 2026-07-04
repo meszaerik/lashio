@@ -1,9 +1,17 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.database import BASE_TABLES, connect, initialize_database, table_counts
+from app.eye_shape_guides import (
+    add_eye_shape_guide_knowledge_link,
+    get_eye_shape_guide,
+    list_eye_shape_guides,
+    remove_eye_shape_guide_knowledge_link,
+    update_eye_shape_guide,
+)
 from app.knowledge import (
     get_approved_knowledge_coverage,
     get_extracted_knowledge_item,
@@ -24,6 +32,8 @@ from app.knowledge import (
 from app.lashmaps import create_lashmap, get_lashmap, list_lashmaps, update_lashmap
 from app.main import create_app
 from app.models import (
+    EyeShapeGuideStatus,
+    EyeShapeGuideUpdate,
     EyeShapeType,
     ExtractedPageStatus,
     LashmapCreate,
@@ -80,6 +90,7 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
         demo_extracted_items = list_extracted_knowledge_items(connection)
         lashmap_templates = list_lashmap_templates(connection)
         demo_lashmaps = list_lashmaps(connection)
+        eye_shape_guides = list_eye_shape_guides(connection)
     finally:
         connection.close()
 
@@ -91,11 +102,20 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
     assert counts["lashmaps"] == 1
     assert counts["knowledge_items"] == 1
     assert counts["lashmap_templates"] == expected_template_count
+    assert counts["eye_shape_guides"] == 11
+    assert counts["eye_shape_guide_knowledge_links"] == 0
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
     assert counts["extracted_knowledge_items"] == 5
     assert len(lashmap_templates) == expected_template_count
+    assert len(eye_shape_guides) == 11
+    assert {guide.slug for guide in eye_shape_guides} >= {
+        "wide_set",
+        "close_set",
+        "almond",
+        "upturned",
+    }
     assert lashmap_templates[0].is_builtin is True
     assert lashmap_templates[0].metadata == {
         "seed": "built_in_template_catalog",
@@ -135,6 +155,7 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["clients"] == 1
     assert counts["lashmaps"] == 1
     assert counts["lashmap_templates"] == len(StylingType) * len(EyeShapeType)
+    assert counts["eye_shape_guides"] == 11
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
@@ -214,6 +235,139 @@ def test_approved_knowledge_coverage_reports_missing_styling_inputs(tmp_path: Pa
     assert by_type[KnowledgeItemType.CURL_RECOMMENDATION].approved_count == 1
     assert by_type[KnowledgeItemType.CURL_RECOMMENDATION].source_document_count == 1
     assert by_type[KnowledgeItemType.STYLING_RULE].approved_count == 0
+
+
+def test_eye_shape_guides_save_fields_and_link_only_approved_items(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        guides = list_eye_shape_guides(connection)
+        wide_set_guide = next(guide for guide in guides if guide.slug == "wide_set")
+        approved_item = list_approved_knowledge_items(connection)[0]
+        pending_item = list_extracted_knowledge_items(
+            connection,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+        )[0]
+
+        updated = update_eye_shape_guide(
+            connection,
+            wide_set_guide.id,
+            EyeShapeGuideUpdate(
+                recognition_notes="A ket szem kozotti tavolsag lathatoan nagyobb.",
+                styling_goal="Optikailag kozeliteni kell a tekintetet.",
+                recommended_stylings=["Squirrel", "Doll"],
+                avoid_stylings=["eros kulso Cat Eye"],
+                recommended_curls=["C", "CC"],
+                avoid_curls=["tul eros kulso D"],
+                length_logic="A hossz ne fusson ki tul erosen a kulso sarokra.",
+                mapping_direction="Belso es kozepso zona kapjon tobb hangsulyt.",
+                preferred_effect="kozelito, harmonizalo hatas",
+                warnings=["Ne szelesitse tovabb optikailag a szemallast."],
+                status=EyeShapeGuideStatus.NEEDS_REVISION,
+                review_notes="Elso szakmai vaz, forraslink ellenorzes utan jovahagyhato.",
+            ),
+        )
+        linked = add_eye_shape_guide_knowledge_link(
+            connection,
+            wide_set_guide.id,
+            approved_item.id,
+        )
+        with pytest.raises(ValueError, match="Only approved knowledge items"):
+            add_eye_shape_guide_knowledge_link(
+                connection,
+                wide_set_guide.id,
+                pending_item.id,
+            )
+        unlinked = remove_eye_shape_guide_knowledge_link(
+            connection,
+            wide_set_guide.id,
+            approved_item.id,
+        )
+        reopened = get_eye_shape_guide(connection, wide_set_guide.id)
+    finally:
+        connection.close()
+
+    assert updated.status == EyeShapeGuideStatus.NEEDS_REVISION
+    assert updated.recommended_stylings == ["Squirrel", "Doll"]
+    assert updated.warnings == ["Ne szelesitse tovabb optikailag a szemallast."]
+    assert [item.id for item in linked.linked_knowledge_items] == [approved_item.id]
+    assert [page.model_dump() for page in linked.source_pages] == [
+        {
+            "source_document_id": approved_item.source_document_id,
+            "source_document_name": approved_item.source_document_name,
+            "source_page": approved_item.source_page,
+        }
+    ]
+    assert unlinked.linked_knowledge_items == []
+    assert reopened.linked_knowledge_items == []
+
+
+def test_eye_shape_guides_api_crud_and_linking(tmp_path: Path, monkeypatch) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        approved_item = list_approved_knowledge_items(connection)[0]
+        pending_item = list_extracted_knowledge_items(
+            connection,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+        )[0]
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        list_response = client.get("/eye-shape-guides")
+        create_response = client.post(
+            "/eye-shape-guides",
+            json={
+                "eye_shape_type": "test_shape",
+                "slug": "test_shape",
+                "name_hu": "teszt szemforma",
+                "styling_goal": "Teszt cel.",
+                "recommended_stylings": ["Doll"],
+            },
+        )
+        created = create_response.json()
+        patch_response = client.patch(
+            f"/eye-shape-guides/{created['id']}",
+            json={
+                "status": "needs_revision",
+                "review_notes": "API teszt jegyzet.",
+            },
+        )
+        link_response = client.post(
+            f"/eye-shape-guides/{created['id']}/knowledge-links",
+            json={"knowledge_item_id": approved_item.id},
+        )
+        invalid_link_response = client.post(
+            f"/eye-shape-guides/{created['id']}/knowledge-links",
+            json={"knowledge_item_id": pending_item.id},
+        )
+        unlink_response = client.delete(
+            f"/eye-shape-guides/{created['id']}/knowledge-links/{approved_item.id}"
+        )
+        delete_response = client.delete(f"/eye-shape-guides/{created['id']}")
+    finally:
+        get_settings.cache_clear()
+
+    assert list_response.status_code == 200
+    assert len(list_response.json()) == 11
+    assert create_response.status_code == 201
+    assert created["slug"] == "test_shape"
+    assert patch_response.status_code == 200
+    assert patch_response.json()["status"] == "needs_revision"
+    assert link_response.status_code == 200
+    assert link_response.json()["linked_knowledge_items"][0]["id"] == approved_item.id
+    assert invalid_link_response.status_code == 422
+    assert unlink_response.status_code == 200
+    assert unlink_response.json()["linked_knowledge_items"] == []
+    assert delete_response.status_code == 204
 
 
 def test_approved_knowledge_coverage_endpoint_returns_summary(

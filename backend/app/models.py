@@ -78,6 +78,12 @@ class EyePhotoReviewStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class EyeShapeGuideStatus(StrEnum):
+    DRAFT = "draft"
+    APPROVED = "approved"
+    NEEDS_REVISION = "needs_revision"
+
+
 class KnowledgeItemType(StrEnum):
     STYLING_RULE = "styling_rule"
     EYE_SHAPE_RULE = "eye_shape_rule"
@@ -598,6 +604,94 @@ class KnowledgeReviewReport(BaseModel):
     status_counts: list[KnowledgeStatusCount] = Field(default_factory=list)
     missing_required_item_types: list[KnowledgeItemType] = Field(default_factory=list)
     issues: list[KnowledgeReviewIssue] = Field(default_factory=list)
+
+
+class EyeShapeGuideSourcePage(BaseModel):
+    source_document_id: int = Field(ge=1)
+    source_document_name: str
+    source_page: int = Field(ge=1)
+
+
+class EyeShapeGuideLinkedKnowledgeItem(BaseModel):
+    id: int = Field(ge=1)
+    item_type: KnowledgeItemType
+    title: str
+    body: str
+    source_quote: str | None = None
+    source_document_name: str | None = None
+    source_page: int = Field(ge=1)
+
+
+class EyeShapeGuideSummary(BaseModel):
+    id: int = Field(ge=1)
+    eye_shape_type: str = Field(min_length=1, max_length=80)
+    slug: str = Field(min_length=1, max_length=80)
+    name_hu: str = Field(min_length=1, max_length=120)
+    status: EyeShapeGuideStatus = EyeShapeGuideStatus.DRAFT
+    styling_goal: str | None = Field(default=None, max_length=1600)
+    linked_knowledge_item_count: int = Field(default=0, ge=0)
+    source_pages: list[EyeShapeGuideSourcePage] = Field(default_factory=list)
+
+
+class EyeShapeGuide(BaseModel):
+    id: int = Field(ge=1)
+    eye_shape_type: str = Field(min_length=1, max_length=80)
+    slug: str = Field(min_length=1, max_length=80)
+    name_hu: str = Field(min_length=1, max_length=120)
+    recognition_notes: str | None = Field(default=None, max_length=2400)
+    styling_goal: str | None = Field(default=None, max_length=1600)
+    recommended_stylings: list[str] = Field(default_factory=list, max_length=16)
+    avoid_stylings: list[str] = Field(default_factory=list, max_length=16)
+    recommended_curls: list[str] = Field(default_factory=list, max_length=16)
+    avoid_curls: list[str] = Field(default_factory=list, max_length=16)
+    length_logic: str | None = Field(default=None, max_length=2400)
+    mapping_direction: str | None = Field(default=None, max_length=2000)
+    preferred_effect: str | None = Field(default=None, max_length=1600)
+    warnings: list[str] = Field(default_factory=list, max_length=16)
+    status: EyeShapeGuideStatus = EyeShapeGuideStatus.DRAFT
+    review_notes: str | None = Field(default=None, max_length=1200)
+    linked_knowledge_items: list[EyeShapeGuideLinkedKnowledgeItem] = Field(default_factory=list)
+    source_pages: list[EyeShapeGuideSourcePage] = Field(default_factory=list)
+
+
+class EyeShapeGuideCreate(BaseModel):
+    eye_shape_type: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9_]+$")
+    slug: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9_]+$")
+    name_hu: str = Field(min_length=1, max_length=120)
+    recognition_notes: str | None = Field(default=None, max_length=2400)
+    styling_goal: str | None = Field(default=None, max_length=1600)
+    recommended_stylings: list[str] = Field(default_factory=list, max_length=16)
+    avoid_stylings: list[str] = Field(default_factory=list, max_length=16)
+    recommended_curls: list[str] = Field(default_factory=list, max_length=16)
+    avoid_curls: list[str] = Field(default_factory=list, max_length=16)
+    length_logic: str | None = Field(default=None, max_length=2400)
+    mapping_direction: str | None = Field(default=None, max_length=2000)
+    preferred_effect: str | None = Field(default=None, max_length=1600)
+    warnings: list[str] = Field(default_factory=list, max_length=16)
+    status: EyeShapeGuideStatus = EyeShapeGuideStatus.DRAFT
+    review_notes: str | None = Field(default=None, max_length=1200)
+
+
+class EyeShapeGuideUpdate(BaseModel):
+    eye_shape_type: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[a-z0-9_]+$")
+    slug: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[a-z0-9_]+$")
+    name_hu: str | None = Field(default=None, min_length=1, max_length=120)
+    recognition_notes: str | None = Field(default=None, max_length=2400)
+    styling_goal: str | None = Field(default=None, max_length=1600)
+    recommended_stylings: list[str] | None = Field(default=None, max_length=16)
+    avoid_stylings: list[str] | None = Field(default=None, max_length=16)
+    recommended_curls: list[str] | None = Field(default=None, max_length=16)
+    avoid_curls: list[str] | None = Field(default=None, max_length=16)
+    length_logic: str | None = Field(default=None, max_length=2400)
+    mapping_direction: str | None = Field(default=None, max_length=2000)
+    preferred_effect: str | None = Field(default=None, max_length=1600)
+    warnings: list[str] | None = Field(default=None, max_length=16)
+    status: EyeShapeGuideStatus | None = None
+    review_notes: str | None = Field(default=None, max_length=1200)
+
+
+class EyeShapeGuideKnowledgeLinkCreate(BaseModel):
+    knowledge_item_id: int = Field(ge=1)
 
 
 class ExtractedKnowledgeItemUpdate(BaseModel):

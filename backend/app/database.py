@@ -9,6 +9,7 @@ import zlib
 from app.config import get_settings
 from app.models import (
     EyePhotoReviewStatus,
+    EyeShapeGuideStatus,
     EyeShapeType,
     ExtractedPageStatus,
     LashmapSource,
@@ -141,6 +142,38 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS eye_shape_guides (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        eye_shape_type TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        name_hu TEXT NOT NULL,
+        recognition_notes TEXT,
+        styling_goal TEXT,
+        recommended_stylings_json TEXT NOT NULL DEFAULT '[]',
+        avoid_stylings_json TEXT NOT NULL DEFAULT '[]',
+        recommended_curls_json TEXT NOT NULL DEFAULT '[]',
+        avoid_curls_json TEXT NOT NULL DEFAULT '[]',
+        length_logic TEXT,
+        mapping_direction TEXT,
+        preferred_effect TEXT,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'draft',
+        review_notes TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS eye_shape_guide_knowledge_links (
+        guide_id INTEGER NOT NULL,
+        knowledge_item_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (guide_id, knowledge_item_id),
+        FOREIGN KEY(guide_id) REFERENCES eye_shape_guides(id) ON DELETE CASCADE,
+        FOREIGN KEY(knowledge_item_id) REFERENCES extracted_knowledge_items(id) ON DELETE CASCADE
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS source_documents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         filename TEXT NOT NULL,
@@ -255,6 +288,8 @@ BASE_TABLES: tuple[str, ...] = (
     "analyses",
     "lashmaps",
     "lashmap_templates",
+    "eye_shape_guides",
+    "eye_shape_guide_knowledge_links",
     "source_documents",
     "rendered_pages",
     "extracted_pages",
@@ -292,6 +327,64 @@ EYE_SHAPE_TYPE_LABELS: dict[EyeShapeType, str] = {
     EyeShapeType.ASYMMETRIC: "aszimmetrikus szem",
     EyeShapeType.LOW_BROW: "alacsony szemoldok",
 }
+
+DEFAULT_EYE_SHAPE_GUIDES: tuple[dict[str, str], ...] = (
+    {
+        "eye_shape_type": "wide_set",
+        "slug": "wide_set",
+        "name_hu": "tavol ulo szem",
+    },
+    {
+        "eye_shape_type": "close_set",
+        "slug": "close_set",
+        "name_hu": "kozel ulo szem",
+    },
+    {
+        "eye_shape_type": "almond",
+        "slug": "almond",
+        "name_hu": "mandula szem",
+    },
+    {
+        "eye_shape_type": "small_narrow",
+        "slug": "small_narrow",
+        "name_hu": "kicsi/keskeny szem",
+    },
+    {
+        "eye_shape_type": "round",
+        "slug": "round",
+        "name_hu": "kerek szem",
+    },
+    {
+        "eye_shape_type": "protruding",
+        "slug": "protruding",
+        "name_hu": "kidulledo szem",
+    },
+    {
+        "eye_shape_type": "deep_set",
+        "slug": "deep_set",
+        "name_hu": "melyen ulo szem",
+    },
+    {
+        "eye_shape_type": "downturned",
+        "slug": "downturned",
+        "name_hu": "szomoru/lefele ivelo szem",
+    },
+    {
+        "eye_shape_type": "upturned",
+        "slug": "upturned",
+        "name_hu": "felfele ivelo szem",
+    },
+    {
+        "eye_shape_type": "asymmetric",
+        "slug": "asymmetric",
+        "name_hu": "aszimmetrikus szem",
+    },
+    {
+        "eye_shape_type": "sagging_lid",
+        "slug": "sagging_lid",
+        "name_hu": "megereszkedett szemhej",
+    },
+)
 
 DEMO_LASHMAP_NAME = "Demo Cat Eye alap lashmap"
 
@@ -434,6 +527,7 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
     _ensure_analysis_photo_columns(connection)
     _ensure_lashmap_asymmetry_columns(connection)
     _ensure_extracted_knowledge_review_columns(connection)
+    _seed_default_eye_shape_guides(connection)
     connection.commit()
 
 
@@ -491,6 +585,28 @@ def _ensure_extracted_knowledge_review_columns(connection: sqlite3.Connection) -
         connection.execute("ALTER TABLE extracted_knowledge_items ADD COLUMN review_notes TEXT")
 
 
+def _seed_default_eye_shape_guides(connection: sqlite3.Connection) -> None:
+    for guide in DEFAULT_EYE_SHAPE_GUIDES:
+        connection.execute(
+            """
+            INSERT INTO eye_shape_guides (
+                eye_shape_type,
+                slug,
+                name_hu,
+                status
+            )
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(slug) DO NOTHING
+            """,
+            (
+                guide["eye_shape_type"],
+                guide["slug"],
+                guide["name_hu"],
+                EyeShapeGuideStatus.DRAFT.value,
+            ),
+        )
+
+
 def initialize_database(
     database_url: str | None = None,
     *,
@@ -524,6 +640,11 @@ def seed_demo_data(
     )
     lashmap_template_ids = _seed_builtin_lashmap_templates(connection)
     lashmap_id = _upsert_demo_lashmap(connection, workspace_id, client_id)
+    eye_shape_guide_count = int(
+        connection.execute("SELECT COUNT(*) AS count FROM eye_shape_guides").fetchone()[
+            "count"
+        ]
+    )
     connection.commit()
     return {
         "user_id": user_id,
@@ -533,6 +654,7 @@ def seed_demo_data(
         "lashmap_id": lashmap_id,
         "extracted_knowledge_item_count": len(extracted_knowledge_item_ids),
         "lashmap_template_count": len(lashmap_template_ids),
+        "eye_shape_guide_count": eye_shape_guide_count,
     }
 
 

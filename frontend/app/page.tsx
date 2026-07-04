@@ -29,6 +29,7 @@ const summaryTiles: DashboardTile[] = [
   { label: "Vendegek", value: "0", Icon: Users },
   { label: "Lashmapek", value: "1", href: "/lashmaps/1", Icon: Sparkles },
   { label: "Sablonok", value: "104", href: "/tar", Icon: BookOpen },
+  { label: "Szemformak", value: "11", href: "/admin/eye-shape-guides", Icon: LibraryBig },
 ];
 
 const navigationItems: NavigationItem[] = [

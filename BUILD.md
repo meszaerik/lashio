@@ -195,6 +195,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 **Ellenorzes**: a fotoelemzes nem tekinti vegleges igazsagnak az AI szemforma-cimket, es szakember altal javithato/jovahagyhato dontesi bemenetet ad.
 
 ### 4.4 Styling ajanlas jovahagyott tudasbol
+- [x] Szemforma utmutato admin reteg: EyeShapeGuide adatmodell, CRUD, approved tudaselem kapcsolas
 - [ ] Felismert szemjellemzok osszevetese jovahagyott szabalyokkal
 - [ ] Tobb styling ajanlas letrehozasa
 - [ ] Szakmai indoklas es vendegbarat magyarazat

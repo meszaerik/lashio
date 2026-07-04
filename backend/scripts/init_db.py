@@ -44,6 +44,7 @@ def main() -> None:
         print(f"Demo lashmap id: {seed_ids['lashmap_id']}")
         print(f"Demo extracted knowledge items: {seed_ids['extracted_knowledge_item_count']}")
         print(f"Built-in lashmap templates: {seed_ids['lashmap_template_count']}")
+        print(f"Eye shape guides: {seed_ids['eye_shape_guide_count']}")
     print("Table counts:")
     for table, count in counts.items():
         print(f"- {table}: {count}")
