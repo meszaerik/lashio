@@ -115,7 +115,7 @@ export const stylingOptions = [
   },
 ] as const;
 
-export const curlOptions = ["J", "B", "C", "CC", "D", "V", "M", "L", "L+"] as const;
+export const curlOptions = ["J", "B", "C", "CC", "D", "M", "L", "L+"] as const;
 
 export function multilineToList(value: string): string[] {
   return value
