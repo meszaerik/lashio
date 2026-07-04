@@ -230,35 +230,6 @@ export function KnowledgeReviewForm({
         />
       </div>
 
-      <section className="knowledge-checklist-panel" aria-label="Admin ellenorzes">
-        <div className="knowledge-checklist-header">
-          <ClipboardCheck aria-hidden="true" size={18} strokeWidth={1.9} />
-          <div>
-            <span>Admin ellenorzes</span>
-            <strong>{statusLabelByValue[checklist.suggestedStatus]}</strong>
-          </div>
-        </div>
-
-        <div className="knowledge-checklist-summary">
-          <span>
-            {checklist.failedCount} hiba / {checklist.warningCount} figyelmeztetes
-          </span>
-          <p>{checklist.suggestedReason}</p>
-        </div>
-
-        <div className="knowledge-checklist-list">
-          {checklist.items.map((checkItem) => (
-            <div
-              className={`knowledge-checklist-item checklist-${checkItem.state}`}
-              key={checkItem.label}
-            >
-              <span>{checkItem.label}</span>
-              <p>{checkItem.detail}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <div className="review-actions" aria-label="Jovahagyasi muveletek">
         <button
           className="review-action-button review-action-primary"
@@ -300,6 +271,35 @@ export function KnowledgeReviewForm({
       <p className={`review-message${isError ? " error" : ""}`} aria-live="polite">
         {message}
       </p>
+
+      <section className="knowledge-checklist-panel" aria-label="Admin ellenorzes">
+        <div className="knowledge-checklist-header">
+          <ClipboardCheck aria-hidden="true" size={18} strokeWidth={1.9} />
+          <div>
+            <span>Admin ellenorzes</span>
+            <strong>{statusLabelByValue[checklist.suggestedStatus]}</strong>
+          </div>
+        </div>
+
+        <div className="knowledge-checklist-summary">
+          <span>
+            {checklist.failedCount} hiba / {checklist.warningCount} figyelmeztetes
+          </span>
+          <p>{checklist.suggestedReason}</p>
+        </div>
+
+        <div className="knowledge-checklist-list">
+          {checklist.items.map((checkItem) => (
+            <div
+              className={`knowledge-checklist-item checklist-${checkItem.state}`}
+              key={checkItem.label}
+            >
+              <span>{checkItem.label}</span>
+              <p>{checkItem.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
     </form>
   );
 }
