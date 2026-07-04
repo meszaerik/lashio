@@ -91,6 +91,27 @@ export const knowledgeTypeLabelByValue: Record<KnowledgeType, string> = {
   warning: "Figyelmeztetes",
 };
 
+export const stylingOptions = [
+  { value: "Doll", label: "Doll / Baba", aliases: ["Doll", "Baba"] },
+  { value: "Cat Eye", label: "Cat Eye / Cica", aliases: ["Cat Eye", "Cica"] },
+  {
+    value: "Squirrel",
+    label: "Squirrel / Mokus",
+    aliases: ["Squirrel", "Mokus", "Mókus"],
+  },
+  { value: "Natural", label: "Natural", aliases: ["Natural"] },
+  { value: "Wet", label: "Wet", aliases: ["Wet"] },
+  { value: "Lami", label: "Lami", aliases: ["Lami"] },
+  { value: "Anime", label: "Anime", aliases: ["Anime"] },
+  { value: "Fox", label: "Fox", aliases: ["Fox"] },
+  { value: "Eyeliner", label: "Eyeliner", aliases: ["Eyeliner"] },
+  {
+    value: "Sugaras / spiky",
+    label: "Sugaras / spiky",
+    aliases: ["Sugaras", "Spiky"],
+  },
+] as const;
+
 export const curlOptions = ["J", "B", "C", "CC", "D", "V", "M", "L", "L+"] as const;
 
 export function multilineToList(value: string): string[] {
@@ -104,25 +125,75 @@ export function listToMultiline(value: string[]): string {
   return value.join("\n");
 }
 
+export function normalizeStylingList(value: string[]): string[] {
+  const selected = new Set<string>();
+  const unmapped: string[] = [];
+
+  for (const rawValue of value) {
+    const trimmedValue = rawValue.trim();
+    const normalizedValue = normalizeForMatching(trimmedValue);
+    let matched = false;
+
+    for (const option of stylingOptions) {
+      if (
+        matchesAnyAlias(normalizedValue, [
+          option.value,
+          option.label,
+          ...option.aliases,
+        ])
+      ) {
+        selected.add(option.value);
+        matched = true;
+      }
+    }
+
+    if (trimmedValue && !matched && !unmapped.includes(trimmedValue)) {
+      unmapped.push(trimmedValue);
+    }
+  }
+
+  return [
+    ...stylingOptions
+      .map((option) => option.value)
+      .filter((option) => selected.has(option)),
+    ...unmapped,
+  ];
+}
+
 export function normalizeCurlList(value: string[]): string[] {
   const selected = new Set<string>();
 
   for (const rawValue of value) {
-    const normalizedValue = rawValue.trim().toUpperCase();
+    const normalizedValue = normalizeForMatching(rawValue);
 
     for (const option of curlOptions) {
-      const escapedOption = option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const optionPattern = new RegExp(
-        `(^|[^A-Z0-9+])${escapedOption}([^A-Z0-9+]|$)`,
-      );
-
-      if (optionPattern.test(normalizedValue)) {
+      if (matchesAnyAlias(normalizedValue, [option])) {
         selected.add(option);
       }
     }
   }
 
   return curlOptions.filter((option) => selected.has(option));
+}
+
+function normalizeForMatching(value: string): string {
+  return value
+    .trim()
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function matchesAnyAlias(normalizedValue: string, aliases: readonly string[]): boolean {
+  return aliases.some((alias) => {
+    const normalizedAlias = normalizeForMatching(alias);
+    const escapedAlias = normalizedAlias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const aliasPattern = new RegExp(
+      `(^|[^A-Z0-9+])${escapedAlias}([^A-Z0-9+]|$)`,
+    );
+
+    return aliasPattern.test(normalizedValue);
+  });
 }
 
 export { API_BASE_URL, buildApiUrl } from "./api";
