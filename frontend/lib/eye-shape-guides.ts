@@ -92,14 +92,17 @@ export const knowledgeTypeLabelByValue: Record<KnowledgeType, string> = {
 };
 
 export const stylingOptions = [
-  { value: "Doll", label: "Doll / Baba", aliases: ["Doll", "Baba"] },
+  {
+    value: "Doll",
+    label: "Doll / Baba",
+    aliases: ["Doll", "Baba", "Natural", "Natur", "Natúr"],
+  },
   { value: "Cat Eye", label: "Cat Eye / Cica", aliases: ["Cat Eye", "Cica"] },
   {
     value: "Squirrel",
     label: "Squirrel / Mokus",
     aliases: ["Squirrel", "Mokus", "Mókus"],
   },
-  { value: "Natural", label: "Natural", aliases: ["Natural"] },
   { value: "Wet", label: "Wet", aliases: ["Wet"] },
   { value: "Lami", label: "Lami", aliases: ["Lami"] },
   { value: "Anime", label: "Anime", aliases: ["Anime"] },
