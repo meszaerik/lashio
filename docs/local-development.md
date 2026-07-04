@@ -112,3 +112,28 @@ open http://127.0.0.1:3002/elemzes
 ```
 
 Ha a `8000` porton kapsz valaszt, az nem feltetlenul DreamLashes. A DreamLashes backend celportja jelenleg `8010`.
+
+## PDF tudaselem batch kinyeres
+
+A valodi oktatasi PDF-ek mar regisztralt, renderelt es szovegkinyert oldalait a futo backend AI endpointjan keresztul lehet batch-ben elemezni. A demo admin workflow forrast a script alapbol kihagyja.
+
+Szamold meg, hany valodi PDF-oldal var elemzesre:
+
+```bash
+cd /Users/mesza.erik/Desktop/Code/DreamLashes_ONE
+backend/.venv/bin/python backend/scripts/analyze_pdf_pages.py --dry-run
+```
+
+Kis probakor:
+
+```bash
+backend/.venv/bin/python backend/scripts/analyze_pdf_pages.py --limit 2
+```
+
+Teljes futas:
+
+```bash
+backend/.venv/bin/python backend/scripts/analyze_pdf_pages.py
+```
+
+A script folytathato: alapbol kihagyja azokat az oldalakat, amelyekhez mar van `pdf_page_analysis` AI altal generalt tudaselem.

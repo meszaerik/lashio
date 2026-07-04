@@ -165,6 +165,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Lashmap minta vagy abra felismeresenek jelolese
 - [x] Forras PDF es oldalszam kotelezo mentese
 - [x] AI kimenet mindig ellenorzesre var statuszba kerul
+- [x] Valodi oktatasi PDF-ek folytathato batch elemzo scriptje demo forras kihagyasaval
 
 **Ellenorzes**: egy styling oldalbol letrejon legalabb egy ellenorzesre varo tudaselem, forrasoldallal egyutt.
 
