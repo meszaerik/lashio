@@ -91,6 +91,8 @@ export const knowledgeTypeLabelByValue: Record<KnowledgeType, string> = {
   warning: "Figyelmeztetes",
 };
 
+export const curlOptions = ["J", "B", "C", "CC", "D", "M", "L", "L+"] as const;
+
 export function multilineToList(value: string): string[] {
   return value
     .split("\n")
@@ -100,6 +102,27 @@ export function multilineToList(value: string): string[] {
 
 export function listToMultiline(value: string[]): string {
   return value.join("\n");
+}
+
+export function normalizeCurlList(value: string[]): string[] {
+  const selected = new Set<string>();
+
+  for (const rawValue of value) {
+    const normalizedValue = rawValue.trim().toUpperCase();
+
+    for (const option of curlOptions) {
+      const escapedOption = option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const optionPattern = new RegExp(
+        `(^|[^A-Z0-9+])${escapedOption}([^A-Z0-9+]|$)`,
+      );
+
+      if (optionPattern.test(normalizedValue)) {
+        selected.add(option);
+      }
+    }
+  }
+
+  return curlOptions.filter((option) => selected.has(option));
 }
 
 export { API_BASE_URL, buildApiUrl } from "./api";

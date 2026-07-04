@@ -13,11 +13,13 @@ import {
   ApprovedKnowledgeItem,
   EyeShapeGuide,
   EyeShapeGuideStatus,
+  curlOptions,
   guideStatusLabelByValue,
   guideStatusOptions,
   knowledgeTypeLabelByValue,
   listToMultiline,
   multilineToList,
+  normalizeCurlList,
 } from "@/lib/eye-shape-guides";
 
 type EyeShapeGuideEditorProps = {
@@ -50,9 +52,11 @@ export function EyeShapeGuideEditor({
     listToMultiline(guide.avoid_stylings),
   );
   const [recommendedCurls, setRecommendedCurls] = useState(
-    listToMultiline(guide.recommended_curls),
+    normalizeCurlList(guide.recommended_curls),
   );
-  const [avoidCurls, setAvoidCurls] = useState(listToMultiline(guide.avoid_curls));
+  const [avoidCurls, setAvoidCurls] = useState(
+    normalizeCurlList(guide.avoid_curls),
+  );
   const [lengthLogic, setLengthLogic] = useState(guide.length_logic ?? "");
   const [mappingDirection, setMappingDirection] = useState(
     guide.mapping_direction ?? "",
@@ -77,8 +81,8 @@ export function EyeShapeGuideEditor({
     setStylingGoal(guide.styling_goal ?? "");
     setRecommendedStylings(listToMultiline(guide.recommended_stylings));
     setAvoidStylings(listToMultiline(guide.avoid_stylings));
-    setRecommendedCurls(listToMultiline(guide.recommended_curls));
-    setAvoidCurls(listToMultiline(guide.avoid_curls));
+    setRecommendedCurls(normalizeCurlList(guide.recommended_curls));
+    setAvoidCurls(normalizeCurlList(guide.avoid_curls));
     setLengthLogic(guide.length_logic ?? "");
     setMappingDirection(guide.mapping_direction ?? "");
     setPreferredEffect(guide.preferred_effect ?? "");
@@ -144,8 +148,8 @@ export function EyeShapeGuideEditor({
             styling_goal: nullableText(stylingGoal),
             recommended_stylings: multilineToList(recommendedStylings),
             avoid_stylings: multilineToList(avoidStylings),
-            recommended_curls: multilineToList(recommendedCurls),
-            avoid_curls: multilineToList(avoidCurls),
+            recommended_curls: recommendedCurls,
+            avoid_curls: avoidCurls,
             length_logic: nullableText(lengthLogic),
             mapping_direction: nullableText(mappingDirection),
             preferred_effect: nullableText(preferredEffect),
@@ -374,24 +378,18 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="guide-editor-two-column">
-          <div className="review-field">
-            <label htmlFor="guide-recommended-curls">Ajanlott ivek</label>
-            <textarea
-              className="short-textarea"
-              id="guide-recommended-curls"
-              onChange={(event) => setRecommendedCurls(event.target.value)}
-              value={recommendedCurls}
-            />
-          </div>
-          <div className="review-field">
-            <label htmlFor="guide-avoid-curls">Kerulendo ivek</label>
-            <textarea
-              className="short-textarea"
-              id="guide-avoid-curls"
-              onChange={(event) => setAvoidCurls(event.target.value)}
-              value={avoidCurls}
-            />
-          </div>
+          <CurlPicker
+            legend="Ajanlott ivek"
+            name="guide-recommended-curls"
+            onChange={setRecommendedCurls}
+            value={recommendedCurls}
+          />
+          <CurlPicker
+            legend="Kerulendo ivek"
+            name="guide-avoid-curls"
+            onChange={setAvoidCurls}
+            value={avoidCurls}
+          />
         </div>
 
         <div className="review-field">
@@ -554,6 +552,59 @@ export function EyeShapeGuideEditor({
         )}
       </aside>
     </>
+  );
+}
+
+type CurlPickerProps = {
+  legend: string;
+  name: string;
+  onChange: (value: string[]) => void;
+  value: string[];
+};
+
+function CurlPicker({ legend, name, onChange, value }: CurlPickerProps) {
+  const selectedValues = new Set(value);
+
+  function toggleCurl(option: string) {
+    if (selectedValues.has(option)) {
+      onChange(value.filter((selectedOption) => selectedOption !== option));
+      return;
+    }
+
+    onChange(
+      curlOptions.filter(
+        (curlOption) => selectedValues.has(curlOption) || curlOption === option,
+      ),
+    );
+  }
+
+  return (
+    <fieldset className="curl-picker">
+      <legend>{legend}</legend>
+      <div className="curl-picker-options">
+        {curlOptions.map((option) => {
+          const isSelected = selectedValues.has(option);
+          const optionId = `${name}-${option.toLowerCase().replace("+", "plus")}`;
+
+          return (
+            <label
+              className={`curl-option${isSelected ? " is-selected" : ""}`}
+              htmlFor={optionId}
+              key={option}
+            >
+              <input
+                checked={isSelected}
+                id={optionId}
+                onChange={() => toggleCurl(option)}
+                type="checkbox"
+                value={option}
+              />
+              <span>{option}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 

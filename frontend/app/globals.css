@@ -1278,6 +1278,70 @@ h2 {
   gap: 10px;
 }
 
+.curl-picker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.curl-picker legend {
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.curl-picker-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.curl-option {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 850;
+  line-height: 1;
+}
+
+.curl-option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.curl-option span {
+  pointer-events: none;
+}
+
+.curl-option.is-selected {
+  border-color: color-mix(in srgb, var(--brand) 54%, var(--border));
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.curl-option:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--brand) 15%, transparent);
+}
+
 .guide-source-panel {
   align-content: start;
 }
