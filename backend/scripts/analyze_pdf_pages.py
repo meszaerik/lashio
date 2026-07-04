@@ -239,6 +239,12 @@ def _has_ai_items_for_rendered_page(
     *,
     rendered_page_id: int,
 ) -> bool:
+    if _has_successful_ai_event_for_rendered_page(
+        connection,
+        rendered_page_id=rendered_page_id,
+    ):
+        return True
+
     rows = connection.execute(
         """
         SELECT metadata_json
@@ -250,6 +256,26 @@ def _has_ai_items_for_rendered_page(
     for row in rows:
         metadata = _metadata_from_json(str(row["metadata_json"] or "{}"))
         if metadata.get("ai_generated") is True and metadata.get("feature") == "pdf_page_analysis":
+            return True
+    return False
+
+
+def _has_successful_ai_event_for_rendered_page(
+    connection: sqlite3.Connection,
+    *,
+    rendered_page_id: int,
+) -> bool:
+    rows = connection.execute(
+        """
+        SELECT metadata_json
+        FROM ai_usage_events
+        WHERE feature = 'pdf_page_analysis'
+          AND status = 'succeeded'
+        """,
+    ).fetchall()
+    for row in rows:
+        metadata = _metadata_from_json(str(row["metadata_json"] or "{}"))
+        if metadata.get("rendered_page_id") == rendered_page_id:
             return True
     return False
 
