@@ -7,7 +7,7 @@ import {
   Save,
   XCircle,
 } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type KnowledgeStatus =
@@ -43,6 +43,7 @@ type ExtractedKnowledgeItem = {
 type KnowledgeReviewFormProps = {
   apiBaseUrl: string;
   item: ExtractedKnowledgeItem;
+  nextReviewHref: string | null;
 };
 
 type ChecklistState = "pass" | "warning" | "fail";
@@ -76,7 +77,11 @@ const typeLabelByValue: Record<KnowledgeType, string> = {
   warning: "Figyelmeztetes",
 };
 
-export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormProps) {
+export function KnowledgeReviewForm({
+  apiBaseUrl,
+  item,
+  nextReviewHref,
+}: KnowledgeReviewFormProps) {
   const router = useRouter();
   const [status, setStatus] = useState<KnowledgeStatus>(item.status);
   const [title, setTitle] = useState(item.title);
@@ -86,6 +91,17 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("Mentesre kesz.");
   const [isError, setIsError] = useState(false);
+
+  useEffect(() => {
+    setStatus(item.status);
+    setTitle(item.title);
+    setBody(item.body);
+    setSourceQuote(item.source_quote ?? "");
+    setReviewNotes(item.review_notes ?? "");
+    setMessage("Mentesre kesz.");
+    setIsError(false);
+  }, [item]);
+
   const checklist = buildChecklistSummary({
     item,
     status,
@@ -140,6 +156,13 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
       setBody(updated.body);
       setSourceQuote(updated.source_quote ?? "");
       setReviewNotes(updated.review_notes ?? "");
+      if (nextStatus) {
+        setMessage("Modositasok mentve, kovetkezo elem nyilik...");
+        router.push(nextReviewHref ?? "/admin/knowledge?status=pending_review");
+        router.refresh();
+        return;
+      }
+
       setMessage("Modositasok mentve.");
       router.refresh();
     } catch {
@@ -243,7 +266,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
           type="submit"
         >
           <Save aria-hidden="true" size={17} strokeWidth={1.9} />
-          Mentes
+          Csak mentes
         </button>
         <button
           className="review-action-button review-action-approve"
@@ -252,7 +275,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
           type="button"
         >
           <CheckCircle2 aria-hidden="true" size={17} strokeWidth={1.9} />
-          Jovahagyas
+          Jovahagyas es tovabb
         </button>
         <button
           className="review-action-button review-action-revision"
@@ -261,7 +284,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
           type="button"
         >
           <RotateCcw aria-hidden="true" size={17} strokeWidth={1.9} />
-          Javitando
+          Javitando es tovabb
         </button>
         <button
           className="review-action-button review-action-reject"
@@ -270,7 +293,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
           type="button"
         >
           <XCircle aria-hidden="true" size={17} strokeWidth={1.9} />
-          Elutasitas
+          Elutasitas es tovabb
         </button>
       </div>
 

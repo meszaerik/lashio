@@ -188,7 +188,15 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
           ) : null}
 
           <section className="knowledge-detail-grid" aria-label="Tudaselem reszletek">
-            <KnowledgeReviewForm apiBaseUrl={API_BASE_URL} item={item} />
+            <KnowledgeReviewForm
+              apiBaseUrl={API_BASE_URL}
+              item={item}
+              nextReviewHref={
+                nextReviewIssue
+                  ? `/admin/knowledge/${nextReviewIssue.item_id}`
+                  : "/admin/knowledge?status=pending_review"
+              }
+            />
 
             <aside className="source-preview-panel" aria-label="Forras PDF oldal">
               <div className="source-preview-topline">
