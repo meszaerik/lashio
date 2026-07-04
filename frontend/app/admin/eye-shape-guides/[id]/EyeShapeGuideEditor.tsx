@@ -51,13 +51,19 @@ export function EyeShapeGuideEditor({
     normalizeStylingList(guide.recommended_stylings),
   );
   const [avoidStylings, setAvoidStylings] = useState(
-    normalizeStylingList(guide.avoid_stylings),
+    removeSelectedValues(
+      normalizeStylingList(guide.avoid_stylings),
+      normalizeStylingList(guide.recommended_stylings),
+    ),
   );
   const [recommendedCurls, setRecommendedCurls] = useState(
     normalizeCurlList(guide.recommended_curls),
   );
   const [avoidCurls, setAvoidCurls] = useState(
-    normalizeCurlList(guide.avoid_curls),
+    removeSelectedValues(
+      normalizeCurlList(guide.avoid_curls),
+      normalizeCurlList(guide.recommended_curls),
+    ),
   );
   const [lengthLogic, setLengthLogic] = useState(guide.length_logic ?? "");
   const [mappingDirection, setMappingDirection] = useState(
@@ -81,10 +87,19 @@ export function EyeShapeGuideEditor({
     setStatus(guide.status);
     setRecognitionNotes(guide.recognition_notes ?? "");
     setStylingGoal(guide.styling_goal ?? "");
-    setRecommendedStylings(normalizeStylingList(guide.recommended_stylings));
-    setAvoidStylings(normalizeStylingList(guide.avoid_stylings));
-    setRecommendedCurls(normalizeCurlList(guide.recommended_curls));
-    setAvoidCurls(normalizeCurlList(guide.avoid_curls));
+    const nextRecommendedStylings = normalizeStylingList(guide.recommended_stylings);
+    const nextRecommendedCurls = normalizeCurlList(guide.recommended_curls);
+    setRecommendedStylings(nextRecommendedStylings);
+    setAvoidStylings(
+      removeSelectedValues(
+        normalizeStylingList(guide.avoid_stylings),
+        nextRecommendedStylings,
+      ),
+    );
+    setRecommendedCurls(nextRecommendedCurls);
+    setAvoidCurls(
+      removeSelectedValues(normalizeCurlList(guide.avoid_curls), nextRecommendedCurls),
+    );
     setLengthLogic(guide.length_logic ?? "");
     setMappingDirection(guide.mapping_direction ?? "");
     setPreferredEffect(guide.preferred_effect ?? "");
@@ -130,6 +145,12 @@ export function EyeShapeGuideEditor({
       return;
     }
 
+    const nextAvoidStylings = removeSelectedValues(
+      avoidStylings,
+      recommendedStylings,
+    );
+    const nextAvoidCurls = removeSelectedValues(avoidCurls, recommendedCurls);
+
     setIsSaving(true);
     setIsError(false);
     setMessage("Mentes folyamatban...");
@@ -149,9 +170,9 @@ export function EyeShapeGuideEditor({
             recognition_notes: nullableText(recognitionNotes),
             styling_goal: nullableText(stylingGoal),
             recommended_stylings: recommendedStylings,
-            avoid_stylings: avoidStylings,
+            avoid_stylings: nextAvoidStylings,
             recommended_curls: recommendedCurls,
-            avoid_curls: avoidCurls,
+            avoid_curls: nextAvoidCurls,
             length_logic: nullableText(lengthLogic),
             mapping_direction: nullableText(mappingDirection),
             preferred_effect: nullableText(preferredEffect),
@@ -252,6 +273,34 @@ export function EyeShapeGuideEditor({
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function updateRecommendedStylings(value: string[]) {
+    const nextValue = normalizeStylingList(value);
+    setRecommendedStylings(nextValue);
+    setAvoidStylings((currentValue) => removeSelectedValues(currentValue, nextValue));
+  }
+
+  function updateAvoidStylings(value: string[]) {
+    const nextValue = normalizeStylingList(value);
+    setAvoidStylings(nextValue);
+    setRecommendedStylings((currentValue) =>
+      removeSelectedValues(currentValue, nextValue),
+    );
+  }
+
+  function updateRecommendedCurls(value: string[]) {
+    const nextValue = normalizeCurlList(value);
+    setRecommendedCurls(nextValue);
+    setAvoidCurls((currentValue) => removeSelectedValues(currentValue, nextValue));
+  }
+
+  function updateAvoidCurls(value: string[]) {
+    const nextValue = normalizeCurlList(value);
+    setAvoidCurls(nextValue);
+    setRecommendedCurls((currentValue) =>
+      removeSelectedValues(currentValue, nextValue),
+    );
   }
 
   async function deleteGuide() {
@@ -362,14 +411,16 @@ export function EyeShapeGuideEditor({
           <MultiChoicePicker
             legend="Ajanlott stylingok"
             name="guide-recommended-stylings"
-            onChange={setRecommendedStylings}
+            disabledValues={avoidStylings}
+            onChange={updateRecommendedStylings}
             options={stylingOptions}
             value={recommendedStylings}
           />
           <MultiChoicePicker
             legend="Kerulendo stylingok"
             name="guide-avoid-stylings"
-            onChange={setAvoidStylings}
+            disabledValues={recommendedStylings}
+            onChange={updateAvoidStylings}
             options={stylingOptions}
             value={avoidStylings}
           />
@@ -379,14 +430,16 @@ export function EyeShapeGuideEditor({
           <MultiChoicePicker
             legend="Ajanlott ivek"
             name="guide-recommended-curls"
-            onChange={setRecommendedCurls}
+            disabledValues={avoidCurls}
+            onChange={updateRecommendedCurls}
             options={curlOptions.map((option) => ({ value: option, label: option }))}
             value={recommendedCurls}
           />
           <MultiChoicePicker
             legend="Kerulendo ivek"
             name="guide-avoid-curls"
-            onChange={setAvoidCurls}
+            disabledValues={recommendedCurls}
+            onChange={updateAvoidCurls}
             options={curlOptions.map((option) => ({ value: option, label: option }))}
             value={avoidCurls}
           />
@@ -561,6 +614,7 @@ type PickerOption = {
 };
 
 type MultiChoicePickerProps = {
+  disabledValues?: readonly string[];
   legend: string;
   name: string;
   onChange: (value: string[]) => void;
@@ -569,6 +623,7 @@ type MultiChoicePickerProps = {
 };
 
 function MultiChoicePicker({
+  disabledValues = [],
   legend,
   name,
   onChange,
@@ -576,6 +631,7 @@ function MultiChoicePicker({
   value,
 }: MultiChoicePickerProps) {
   const optionValues = new Set(options.map((option) => option.value));
+  const disabledValueSet = new Set(disabledValues);
   const extraOptions = value
     .filter((selectedOption) => !optionValues.has(selectedOption))
     .map((selectedOption) => ({
@@ -607,6 +663,7 @@ function MultiChoicePicker({
       <div className="choice-picker-options">
         {allOptions.map((option) => {
           const isSelected = selectedValues.has(option.value);
+          const isDisabled = disabledValueSet.has(option.value) && !isSelected;
           const isExtraOption = !optionValues.has(option.value);
           const optionId = `${name}-${optionIdSegment(option.value)}`;
 
@@ -614,12 +671,18 @@ function MultiChoicePicker({
             <label
               className={`choice-option${isSelected ? " is-selected" : ""}${
                 isExtraOption ? " is-extra" : ""
-              }`}
+              }${isDisabled ? " is-disabled" : ""}`}
               htmlFor={optionId}
               key={option.value}
+              title={
+                isDisabled
+                  ? "Mar a masik listaban ki van valasztva."
+                  : undefined
+              }
             >
               <input
                 checked={isSelected}
+                disabled={isDisabled}
                 id={optionId}
                 onChange={() => toggleOption(option.value)}
                 type="checkbox"
@@ -632,6 +695,11 @@ function MultiChoicePicker({
       </div>
     </fieldset>
   );
+}
+
+function removeSelectedValues(value: string[], selectedValues: readonly string[]): string[] {
+  const selectedValueSet = new Set(selectedValues);
+  return value.filter((item) => !selectedValueSet.has(item));
 }
 
 function optionIdSegment(value: string): string {

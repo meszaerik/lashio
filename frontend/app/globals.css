@@ -1346,6 +1346,15 @@ h2 {
   border-style: dashed;
 }
 
+.choice-option.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.choice-option.is-disabled input {
+  cursor: not-allowed;
+}
+
 .choice-option:focus-within {
   outline: 3px solid color-mix(in srgb, var(--brand) 15%, transparent);
 }
