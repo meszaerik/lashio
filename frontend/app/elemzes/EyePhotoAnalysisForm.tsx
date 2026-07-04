@@ -1,10 +1,18 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Save } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  Save,
+  Sparkles,
+} from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
+type StylingRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
 
 type EyePhotoFeatureSet = {
   ai_suggested_eye_shape: string;
@@ -60,11 +68,73 @@ type ReviewResponse = {
   styling_readiness: StylingReadiness;
 };
 
+type EyeShapeGuideSourcePage = {
+  source_document_id: number;
+  source_document_name: string;
+  source_page: number;
+};
+
+type EyeShapeGuideLinkedKnowledgeItem = {
+  id: number;
+  item_type: string;
+  title: string;
+  body: string;
+  source_quote?: string | null;
+  source_document_name?: string | null;
+  source_page: number;
+};
+
+type StylingRecommendationOption = {
+  rank: number;
+  styling: string;
+  rationale: string;
+  guest_explanation: string;
+  recommended_curls: string[];
+  length_logic?: string | null;
+  mapping_direction?: string | null;
+  preferred_effect?: string | null;
+  warnings: string[];
+};
+
+type StylingRecommendationResponse = {
+  analysis_id: number;
+  workspace_id: number;
+  client_id: number;
+  status: StylingRecommendationStatus;
+  decision_basis: string;
+  eye_shape_input?: string | null;
+  effective_eye_shape?: string | null;
+  guide_id?: number | null;
+  guide_slug?: string | null;
+  guide_name_hu?: string | null;
+  styling_goal?: string | null;
+  recommended_stylings: string[];
+  avoid_stylings: string[];
+  recommended_curls: string[];
+  avoid_curls: string[];
+  length_logic?: string | null;
+  mapping_direction?: string | null;
+  preferred_effect?: string | null;
+  warnings: string[];
+  source_pages: EyeShapeGuideSourcePage[];
+  linked_knowledge_items: EyeShapeGuideLinkedKnowledgeItem[];
+  recommendations: StylingRecommendationOption[];
+  requires_caution: boolean;
+  fallback_reason?: string | null;
+};
+
 const reviewStatusLabels: Record<ReviewStatus, string> = {
   pending_review: "Ellenorzesre var",
   approved: "Jovahagyva",
   corrected: "Javitva",
   rejected: "Elutasitva",
+};
+
+const recommendationStatusLabels: Record<StylingRecommendationStatus, string> = {
+  ready: "Ajanlas kesz",
+  caution: "Ovatos ajanlas",
+  fallback: "Ovatos fallback",
+  blocked: "Blokkolva",
 };
 
 const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
@@ -84,9 +154,12 @@ export function EyePhotoAnalysisForm() {
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>("approved");
   const [correctedEyeShape, setCorrectedEyeShape] = useState("");
   const [reviewerNotes, setReviewerNotes] = useState("");
+  const [recommendation, setRecommendation] =
+    useState<StylingRecommendationResponse | null>(null);
   const [message, setMessage] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
+  const [isRecommending, setIsRecommending] = useState(false);
 
   const canSubmitAnalysis = useMemo(
     () =>
@@ -118,6 +191,7 @@ export function EyePhotoAnalysisForm() {
     setMessage("Fotoelemzes folyamatban...");
     setAnalysis(null);
     setReadiness(null);
+    setRecommendation(null);
 
     const formData = new FormData();
     formData.set("workspace_id", workspaceId.trim());
@@ -204,10 +278,52 @@ export function EyePhotoAnalysisForm() {
           : current,
       );
       setReadiness(result.styling_readiness);
+      setRecommendation(null);
       setMessage("Review mentve.");
       notifyValidationReportChanged();
     } finally {
       setIsReviewing(false);
+    }
+  }
+
+  async function createStylingRecommendation() {
+    if (!analysis) {
+      setMessage("Eloszor futtass fotoelemzest.");
+      return;
+    }
+
+    setIsRecommending(true);
+    setMessage("Styling ajanlas keszitese...");
+
+    try {
+      const response = await fetch(
+        buildClientApiUrl(
+          `/ai/eye-photos/analyses/${analysis.analysis_id}/styling-recommendations`,
+        ),
+        {
+          body: JSON.stringify({
+            workspace_id: analysis.workspace_id,
+          }),
+          headers: {
+            "content-type": "application/json",
+          },
+          method: "POST",
+        },
+      );
+      if (!response.ok) {
+        setMessage(await readApiError(response));
+        return;
+      }
+
+      const result = (await response.json()) as StylingRecommendationResponse;
+      setRecommendation(result);
+      setMessage(
+        result.status === "ready" || result.status === "caution"
+          ? "Styling ajanlas elkeszult."
+          : result.fallback_reason ?? "Ajanlas csak ovatos fallbackkent erheto el.",
+      );
+    } finally {
+      setIsRecommending(false);
     }
   }
 
@@ -354,7 +470,7 @@ export function EyePhotoAnalysisForm() {
         ) : (
           <div className="source-preview-empty">
             <AlertTriangle aria-hidden="true" size={28} strokeWidth={2} />
-            <p>Meg nincs fotoelemzes. Tolts fel ket kepet a bal oldali panelen.</p>
+            <p>Meg nincs fotoelemzes. Tolts fel harom kepet a bal oldali panelen.</p>
           </div>
         )}
       </section>
@@ -437,9 +553,173 @@ export function EyePhotoAnalysisForm() {
         </form>
       ) : null}
 
+      {analysis ? (
+        <section className="review-editor analysis-recommendation-panel">
+          <div className="review-editor-topline">
+            <span className="knowledge-status">Styling ajanlo</span>
+            {recommendation ? (
+              <span
+                className={`knowledge-status ${recommendationStatusClass(
+                  recommendation.status,
+                )}`}
+              >
+                {recommendationStatusLabels[recommendation.status]}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="analysis-readiness">
+            <Sparkles aria-hidden="true" size={18} strokeWidth={2} />
+            <div>
+              <strong>
+                {readiness?.can_start_styling
+                  ? `Guide-alapu ajanlas indithato: ${readiness.effective_eye_shape}`
+                  : "A styling ajanlo meg var a hasznalhato dontesi szemformara"}
+              </strong>
+              <span>
+                {readiness?.block_reason ??
+                  `Dontesi alap: ${readiness?.decision_basis ?? "nincs adat"}`}
+              </span>
+            </div>
+          </div>
+
+          <div className="review-actions">
+            <button
+              className="review-action-button review-action-primary"
+              disabled={!readiness?.can_start_styling || isRecommending}
+              onClick={createStylingRecommendation}
+              type="button"
+            >
+              {isRecommending ? (
+                <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
+              ) : (
+                <Sparkles aria-hidden="true" size={17} strokeWidth={2} />
+              )}
+              Styling ajanlas keszitese
+            </button>
+          </div>
+
+          {recommendation ? <StylingRecommendationPanel recommendation={recommendation} /> : null}
+        </section>
+      ) : null}
+
       <p className={message.includes("hiba") ? "review-message error" : "review-message"}>
         {message}
       </p>
+    </div>
+  );
+}
+
+function StylingRecommendationPanel({
+  recommendation,
+}: {
+  recommendation: StylingRecommendationResponse;
+}) {
+  const sourcePageText = sourcePageSummary(recommendation.source_pages);
+
+  return (
+    <div className="styling-recommendation-result">
+      <div className="styling-recommendation-summary">
+        <div>
+          <span>Dontesi guide</span>
+          <strong>{recommendation.guide_name_hu ?? "Nincs approved guide"}</strong>
+        </div>
+        <div>
+          <span>Forras</span>
+          <strong>{sourcePageText || "Nincs kapcsolt forras"}</strong>
+        </div>
+        <div>
+          <span>Bizonyitek</span>
+          <strong>{recommendation.linked_knowledge_items.length} tudaselem</strong>
+        </div>
+      </div>
+
+      {recommendation.styling_goal ? (
+        <div className="analysis-result-header">
+          <strong>Styling cel</strong>
+          <span>{recommendation.styling_goal}</span>
+        </div>
+      ) : null}
+
+      {recommendation.recommendations.length > 0 ? (
+        <div className="styling-recommendation-list">
+          {recommendation.recommendations.map((item) => (
+            <article className="styling-recommendation-item" key={`${item.rank}-${item.styling}`}>
+              <div className="styling-recommendation-item-header">
+                <span className="knowledge-status">#{item.rank}</span>
+                <h3>{item.styling}</h3>
+              </div>
+              <p>{item.rationale}</p>
+              <p>{item.guest_explanation}</p>
+              <InlineList label="Ajanlott ivek" values={item.recommended_curls} />
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="analysis-message-list">
+          <strong>Nincs eles styling lista</strong>
+          <ul>
+            <li>{recommendation.fallback_reason ?? "Az ajanlo ovatos fallback valaszt adott."}</li>
+          </ul>
+        </div>
+      )}
+
+      <div className="styling-recommendation-grid">
+        <InlineList label="Ajanlott stylingok" values={recommendation.recommended_stylings} />
+        <InlineList label="Kerulendo stylingok" values={recommendation.avoid_stylings} />
+        <InlineList label="Ajanlott ivek" values={recommendation.recommended_curls} />
+        <InlineList label="Kerulendo ivek" values={recommendation.avoid_curls} />
+      </div>
+
+      {recommendation.length_logic ||
+      recommendation.mapping_direction ||
+      recommendation.preferred_effect ? (
+        <dl className="styling-recommendation-notes">
+          {recommendation.length_logic ? (
+            <div>
+              <dt>Hosszlogika</dt>
+              <dd>{recommendation.length_logic}</dd>
+            </div>
+          ) : null}
+          {recommendation.mapping_direction ? (
+            <div>
+              <dt>Mapping irany</dt>
+              <dd>{recommendation.mapping_direction}</dd>
+            </div>
+          ) : null}
+          {recommendation.preferred_effect ? (
+            <div>
+              <dt>Preferalt hatas</dt>
+              <dd>{recommendation.preferred_effect}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
+
+      <MessageList title="Figyelmeztetesek" items={recommendation.warnings} />
+
+      {recommendation.linked_knowledge_items.length > 0 ? (
+        <div className="styling-source-list">
+          <strong>Kapcsolt approved tudaselemek</strong>
+          {recommendation.linked_knowledge_items.slice(0, 6).map((item) => (
+            <div className="styling-source-row" key={item.id}>
+              <span>
+                {item.source_document_name ?? "Forras"} / {item.source_page}. oldal
+              </span>
+              <p>{item.title}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function InlineList({ label, values }: { label: string; values: string[] }) {
+  return (
+    <div className="styling-inline-list">
+      <span>{label}</span>
+      <strong>{values.length > 0 ? values.join(", ") : "nincs adat"}</strong>
     </div>
   );
 }
@@ -482,4 +762,25 @@ async function readApiError(response: Response): Promise<string> {
 
   const text = await response.text();
   return text || "A muvelet nem sikerult.";
+}
+
+function recommendationStatusClass(status: StylingRecommendationStatus): string {
+  if (status === "ready") {
+    return "status-approved";
+  }
+  if (status === "blocked") {
+    return "status-rejected";
+  }
+  return "status-needs_revision";
+}
+
+function sourcePageSummary(sourcePages: EyeShapeGuideSourcePage[]): string {
+  if (sourcePages.length === 0) {
+    return "";
+  }
+  const firstPages = sourcePages
+    .slice(0, 3)
+    .map((source) => `${source.source_document_name} ${source.source_page}. oldal`);
+  const suffix = sourcePages.length > 3 ? ` +${sourcePages.length - 3}` : "";
+  return `${firstPages.join(", ")}${suffix}`;
 }

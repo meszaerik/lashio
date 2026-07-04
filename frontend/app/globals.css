@@ -2371,6 +2371,10 @@ h2 {
   grid-column: 1 / -1;
 }
 
+.analysis-recommendation-panel {
+  grid-column: 1 / -1;
+}
+
 .analysis-readiness {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -2403,6 +2407,157 @@ h2 {
   margin-top: 3px;
   color: var(--text-muted);
   font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.styling-recommendation-result {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.styling-recommendation-summary,
+.styling-recommendation-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.styling-recommendation-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.styling-recommendation-summary > div,
+.styling-inline-list {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.styling-recommendation-summary span,
+.styling-inline-list span,
+.styling-recommendation-notes dt,
+.styling-source-list > strong {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 850;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.styling-recommendation-summary strong,
+.styling-inline-list strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.3;
+}
+
+.styling-recommendation-list {
+  display: grid;
+  gap: 10px;
+}
+
+.styling-recommendation-item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.styling-recommendation-item-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.styling-recommendation-item h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 1.02rem;
+  line-height: 1.2;
+}
+
+.styling-recommendation-item p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.42;
+}
+
+.styling-recommendation-notes {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+
+.styling-recommendation-notes div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.styling-recommendation-notes dt,
+.styling-recommendation-notes dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.styling-recommendation-notes dd {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.42;
+}
+
+.styling-source-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.styling-source-row {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.styling-source-row span {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 780;
+  line-height: 1.25;
+}
+
+.styling-source-row p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.86rem;
   line-height: 1.35;
 }
 
@@ -2662,6 +2817,11 @@ h2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .styling-recommendation-summary,
+  .styling-recommendation-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .validation-row-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2680,6 +2840,11 @@ h2 {
 
   .lashmap-zone-card dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .styling-recommendation-summary,
+  .styling-recommendation-grid {
+    grid-template-columns: 1fr;
   }
 }
 
