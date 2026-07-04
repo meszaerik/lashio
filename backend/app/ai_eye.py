@@ -6,6 +6,7 @@ import mimetypes
 from pathlib import Path
 import sqlite3
 from typing import Any
+import unicodedata
 from uuid import uuid4
 
 from app.ai import AIClient
@@ -85,10 +86,17 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "szemoldok-orrnyereg sikja mogott ul. Kidulledo/protruding jel: a szemgolyo "
     "lathatoan elorebb projektal az orbitalis peremhez kepest, kerekebb/kiemelkedo "
     "hatassal. Semleges jel: a szem nem ul egyertelmuen sem hatra, sem elore. "
+    "Styling kalibracio: ha az oldal/profil kepen a szemoldokcsont vagy orbitalis "
+    "perem elore all a szemhez kepest, a felso szemhej a szemoldokperem alatt "
+    "arnyekos/takart, vagy a szem a szemoldok-orrnyereg sikja mogott hat, akkor "
+    "legalabb enyhen/melyebben ulo iranyt adj, ne semleges/nem feltuno valaszt. "
+    "Semleges csak akkor legyen, ha nincs ilyen perem-, arnyek- vagy hatraulesi jel. "
     "A profile_depth_notes mezoben nevezd meg roviden, mely lathato profiljeleket "
     "hasznaltad. Csak akkor legyen nem megallapithato, ha nincs oldal/profil foto, "
     "nem oldal/profil szogu, a szem nem latszik elegge, vagy a takaras/eletlenseg ezt "
     "tenyleg indokolja. Ne jelold magabiztosan melyen ulonek csak frontalis kep alapjan. "
+    "Ne hasznalj klinikai vagy szemeszetinek hangozo kifejezeseket; styling "
+    "szempontbol fogalmazz. "
     "Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
     "eleg szakmai elemzeshez, allitsd needs_new_photo=true ertekre, adj konkret "
     "retake_reasons listat, es az ismeretlen feature mezokbe ird: nem megallapithato. "
@@ -199,6 +207,10 @@ def analyze_eye_photos(
                 "image_detail": payload.image_detail,
             },
         ),
+    )
+    _calibrate_profile_depth_from_notes(
+        analysis,
+        has_side_profile=side_profile is not None,
     )
 
     analysis_id = _create_analysis_record(
@@ -426,7 +438,10 @@ def _build_eye_photo_user_content(
                         "forraskent az orbital_depth es profile_depth_notes mezokhoz. "
                         "Ha a szem es az orbitalis perem latszik, adj ovatos melyseg "
                         "kategorias dontest, ne hagyd nem megallapithato erteken pusztan "
-                        "azert, mert nem tokeletes a kep."
+                        "azert, mert nem tokeletes a kep. Ha a szemoldokcsont vagy "
+                        "orbitalis perem elore all es a szem a perem alatt/mogott hat, "
+                        "az styling szempontbol legalabb enyhen/melyebben ulo irany, "
+                        "nem semleges."
                     ),
                 },
                 {
@@ -440,6 +455,79 @@ def _build_eye_photo_user_content(
             ]
         )
     return content
+
+
+def _calibrate_profile_depth_from_notes(
+    analysis: AIEyePhotoAnalysisOutput,
+    *,
+    has_side_profile: bool,
+) -> None:
+    if not has_side_profile:
+        return
+
+    orbital_depth_key = _profile_depth_key(analysis.features.orbital_depth)
+    profile_notes_key = _profile_depth_key(analysis.features.profile_depth_notes)
+    if not _is_neutral_profile_depth(orbital_depth_key):
+        return
+    if not _profile_notes_show_forward_orbital_rim(profile_notes_key):
+        return
+
+    analysis.features.orbital_depth = (
+        "enyhen melyebben ulo / melyen ulo irany (profilfoto alapjan)"
+    )
+    analysis.features.profile_depth_notes = (
+        "Profilkalibracio: az oldalnezeti kep elore allo orbitalis vagy "
+        "szemoldokperem jelet mutat, ezert styling szempontbol enyhen melyebben "
+        "ulo iranyba sorolva; szakmai ellenorzes javasolt."
+    )
+    warning = (
+        "Profil melyseg kalibralva: elore allo orbitalis/szemoldokperem jel miatt "
+        "enyhen melyebben ulo irany."
+    )
+    if warning not in analysis.warnings and len(analysis.warnings) < 8:
+        analysis.warnings.append(warning)
+
+
+def _is_neutral_profile_depth(value_key: str) -> bool:
+    return "semleges" in value_key or "nem_feltuno" in value_key
+
+
+def _profile_notes_show_forward_orbital_rim(value_key: str) -> bool:
+    rim_terms = (
+        "orbitalis_perem",
+        "szemoldokcsont",
+        "szemoldokperem",
+        "szemoldok_perem",
+        "brow_bone",
+        "brow_ridge",
+    )
+    forward_terms = (
+        "elore",
+        "elorebb",
+        "arnyekos",
+        "arnyek_alatt",
+        "mogott",
+        "perem_alatt",
+        "reszben_takart",
+    )
+    return any(term in value_key for term in rim_terms) and any(
+        term in value_key for term in forward_terms
+    )
+
+
+def _profile_depth_key(value: str | None) -> str:
+    if not value:
+        return ""
+    ascii_value = (
+        unicodedata.normalize("NFKD", value)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .casefold()
+    )
+    normalized = "".join(
+        character if character.isalnum() else "_" for character in ascii_value
+    )
+    return "_".join(part for part in normalized.split("_") if part)
 
 
 def _image_data_url(content: bytes, content_type: str) -> str:

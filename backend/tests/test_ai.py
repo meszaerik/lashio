@@ -536,6 +536,101 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert usage_event["credits_charged"] == 2
 
 
+def test_eye_photo_analysis_calibrates_neutral_depth_from_profile_notes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A profilfoto ertelmezheto, a szem latszik.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.82,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="enyhen kapucnis, mandula hatasu",
+            eye_spacing="nagyjabol atlagos",
+            outer_corner_direction="enyhen egyeneshez kozeli",
+            eyelid_state="felso szemhej reszben takart",
+            orbital_depth="semleges/nem feltuno",
+            profile_depth_notes=(
+                "Oldalnezeten a szemgolyo es az orbitalis perem viszonya "
+                "kiegyensulyozott; a kontur mersekelten elore allo, de nem dominans."
+            ),
+            brow_position="kozepes",
+            natural_lash_density="kozepes",
+            natural_lash_direction="vegyes",
+            natural_lash_load_capacity="kozepes",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=["A szemforma es melyseg megitelese becsult."],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemkozeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.4-mini",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert (
+        result.features.orbital_depth
+        == "enyhen melyebben ulo / melyen ulo irany (profilfoto alapjan)"
+    )
+    assert result.features.profile_depth_notes is not None
+    assert "Profilkalibracio" in result.features.profile_depth_notes
+    assert any(
+        "Profil melyseg kalibralva" in warning for warning in result.warnings
+    )
+    stored_features = json.loads(analysis_row["eye_features_json"])
+    assert (
+        stored_features["features"]["orbital_depth"]
+        == "enyhen melyebben ulo / melyen ulo irany (profilfoto alapjan)"
+    )
+
+
 def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
