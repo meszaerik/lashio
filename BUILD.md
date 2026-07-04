@@ -196,10 +196,10 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 
 ### 4.4 Styling ajanlas jovahagyott tudasbol
 - [x] Szemforma utmutato admin reteg: EyeShapeGuide adatmodell, CRUD, approved tudaselem kapcsolas
-- [ ] Felismert szemjellemzok osszevetese jovahagyott szabalyokkal
-- [ ] Tobb styling ajanlas letrehozasa
-- [ ] Szakmai indoklas es vendegbarat magyarazat
-- [ ] Alacsony bizonyossag jelzese
+- [x] Felismert szemjellemzok osszevetese jovahagyott szabalyokkal
+- [x] Tobb styling ajanlas letrehozasa
+- [x] Szakmai indoklas es vendegbarat magyarazat
+- [x] Alacsony bizonyossag jelzese
 
 **Ellenorzes**: az app csak jovahagyott tudasbol ajanl stylingot, es latszik, melyik szabalyra tamaszkodott.
 

@@ -32,6 +32,11 @@ from app.models import (
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
     EyePhotoValidationReport,
+    StylingRecommendationRequest,
+    StylingRecommendationResponse,
+)
+from app.styling_recommendations import (
+    create_styling_recommendations_for_analysis,
 )
 
 
@@ -174,6 +179,28 @@ def get_eye_photo_styling_readiness(
                 connection,
                 analysis_id=analysis_id,
                 workspace_id=workspace_id,
+            )
+        except EyePhotoAnalysisNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        connection.close()
+
+
+@router.post(
+    "/eye-photos/analyses/{analysis_id}/styling-recommendations",
+    response_model=StylingRecommendationResponse,
+)
+def post_eye_photo_styling_recommendations(
+    analysis_id: int,
+    payload: StylingRecommendationRequest,
+) -> StylingRecommendationResponse:
+    connection = connect()
+    try:
+        try:
+            return create_styling_recommendations_for_analysis(
+                connection,
+                analysis_id=analysis_id,
+                payload=payload,
             )
         except EyePhotoAnalysisNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

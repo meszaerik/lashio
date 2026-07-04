@@ -26,6 +26,12 @@ from app.ai_pdf import analyze_pdf_page
 from app.ai_usage import create_ai_usage_event, current_billing_month
 from app.config import get_settings
 from app.database import connect, initialize_database
+from app.eye_shape_guides import (
+    add_eye_shape_guide_knowledge_link,
+    list_eye_shape_guides,
+    update_eye_shape_guide,
+)
+from app.knowledge import list_approved_knowledge_items
 from app.main import create_app
 from app.models import (
     AIEyePhotoAnalysisOutput,
@@ -43,12 +49,17 @@ from app.models import (
     AIUsageFeature,
     AIUsageStatus,
     AnalysisStatus,
+    EyeShapeGuideStatus,
+    EyeShapeGuideUpdate,
     EyePhotoReviewStatus,
     EyePhotoFeatureSet,
     KnowledgeItemStatus,
     KnowledgeItemType,
+    StylingRecommendationRequest,
+    StylingRecommendationStatus,
 )
 from app.routes import ai as ai_routes
+from app.styling_recommendations import create_styling_recommendations_for_analysis
 
 
 class FakeResponses:
@@ -73,6 +84,82 @@ class FakeResponses:
 class FakeOpenAIClient:
     def __init__(self, responses: FakeResponses | None = None) -> None:
         self.responses = responses or FakeResponses()
+
+
+def _insert_analysis_row(
+    connection,
+    *,
+    workspace_id: int,
+    client_id: int,
+    ai_suggested_eye_shape: str,
+    review_status: str,
+    confidence: float,
+    human_corrected_eye_shape: str | None = None,
+    warnings_json: str = "[]",
+    needs_new_photo: int = 0,
+) -> int:
+    connection.execute(
+        """
+        INSERT INTO analyses (
+            workspace_id,
+            client_id,
+            status,
+            confidence,
+            ai_suggested_eye_shape,
+            human_corrected_eye_shape,
+            review_status,
+            eye_features_json,
+            warnings_json,
+            needs_new_photo,
+            retake_reasons_json
+        )
+        VALUES (?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, '[]')
+        """,
+        (
+            workspace_id,
+            client_id,
+            confidence,
+            ai_suggested_eye_shape,
+            human_corrected_eye_shape,
+            review_status,
+            json.dumps(
+                {"features": {"ai_suggested_eye_shape": ai_suggested_eye_shape}},
+                ensure_ascii=False,
+            ),
+            warnings_json,
+            needs_new_photo,
+        ),
+    )
+    connection.commit()
+    return int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+
+
+def _approve_guide_for_styling_recommendation(connection, slug: str):
+    guide_summary = next(
+        guide for guide in list_eye_shape_guides(connection) if guide.slug == slug
+    )
+    update_eye_shape_guide(
+        connection,
+        guide_summary.id,
+        EyeShapeGuideUpdate(
+            styling_goal="A tekintet aranyos, kontrollalt harmonizalasa.",
+            recommended_stylings=["Squirrel", "Doll"],
+            avoid_stylings=["Cat Eye"],
+            recommended_curls=["C", "CC"],
+            avoid_curls=["D"],
+            length_logic="A leghosszabb pont ne fusson ki tul erosen a kulso sarokra.",
+            mapping_direction="A kozepso zona kapjon stabil hangsulyt.",
+            preferred_effect="nyitottabb, de nem tulsagosan szelesito hatas",
+            warnings=["Keruld a tul eros kulso huzast."],
+            status=EyeShapeGuideStatus.APPROVED,
+        ),
+    )
+    approved_item = list_approved_knowledge_items(connection)[0]
+    return add_eye_shape_guide_knowledge_link(
+        connection,
+        guide_summary.id,
+        approved_item.id,
+    )
 
 
 def test_ai_client_parses_structured_response() -> None:
@@ -653,6 +740,141 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
     assert corrected.ai_human_mismatch is True
 
 
+def test_styling_recommendation_uses_approved_eye_shape_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        guide = _approve_guide_for_styling_recommendation(connection, "wide_set")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="tavol ulo szem",
+            review_status="corrected",
+            confidence=0.52,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+        stored_recommendations = connection.execute(
+            "SELECT recommendations_json FROM analyses WHERE id = ?",
+            (analysis_id,),
+        ).fetchone()["recommendations_json"]
+    finally:
+        connection.close()
+
+    stored_payload = json.loads(stored_recommendations)
+    assert result.status == StylingRecommendationStatus.READY
+    assert result.decision_basis == "human_corrected"
+    assert result.effective_eye_shape == "tavol ulo szem"
+    assert result.guide_id == guide.id
+    assert result.recommended_stylings == ["Squirrel", "Doll"]
+    assert result.avoid_stylings == ["Cat Eye"]
+    assert result.recommended_curls == ["C", "CC"]
+    assert [recommendation.styling for recommendation in result.recommendations] == [
+        "Squirrel",
+        "Doll",
+    ]
+    assert result.recommendations[0].rank == 1
+    assert "EyeShapeGuide" in result.recommendations[0].rationale
+    assert result.source_pages[0].source_page == guide.source_pages[0].source_page
+    assert result.linked_knowledge_items[0].id == guide.linked_knowledge_items[0].id
+    assert stored_payload["status"] == "ready"
+    assert stored_payload["recommendations"][0]["styling"] == "Squirrel"
+
+
+def test_styling_recommendation_falls_back_without_approved_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="rejtett szemheju",
+            review_status="approved",
+            confidence=0.88,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.FALLBACK
+    assert result.requires_caution is True
+    assert result.recommendations == []
+    assert result.guide_id is None
+    assert result.fallback_reason is not None
+    assert "nincs approved EyeShapeGuide" in result.fallback_reason
+
+
+def test_styling_recommendation_blocks_low_confidence_pending_review(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "almond")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            review_status="pending_review",
+            confidence=0.62,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.BLOCKED
+    assert result.decision_basis == "pending_review"
+    assert result.requires_caution is True
+    assert result.recommendations == []
+    assert result.fallback_reason == "Analysis is waiting for professional review."
+
+
 def test_create_ai_client_requires_backend_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     get_settings.cache_clear()
@@ -947,6 +1169,57 @@ def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(
     assert response.json()["styling_readiness"]["can_start_styling"] is True
     assert response.json()["styling_readiness"]["decision_basis"] == "human_corrected"
     assert response.json()["styling_readiness"]["effective_eye_shape"] == "rejtett szemheju"
+
+
+def test_styling_recommendation_endpoint_returns_guide_based_response(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "wide_set")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="tavol ulo szem",
+            review_status="corrected",
+            confidence=0.7,
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.post(
+            f"/ai/eye-photos/analyses/{analysis_id}/styling-recommendations",
+            json={"workspace_id": workspace_id},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ready"
+    assert payload["decision_basis"] == "human_corrected"
+    assert payload["effective_eye_shape"] == "tavol ulo szem"
+    assert [item["styling"] for item in payload["recommendations"]] == [
+        "Squirrel",
+        "Doll",
+    ]
+    assert payload["source_pages"][0]["source_page"] >= 1
+    assert payload["linked_knowledge_items"][0]["item_type"] == "curl_recommendation"
 
 
 def test_eye_photo_validation_report_endpoint_returns_summary(

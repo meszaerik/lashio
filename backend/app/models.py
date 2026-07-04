@@ -84,6 +84,13 @@ class EyeShapeGuideStatus(StrEnum):
     NEEDS_REVISION = "needs_revision"
 
 
+class StylingRecommendationStatus(StrEnum):
+    READY = "ready"
+    CAUTION = "caution"
+    FALLBACK = "fallback"
+    BLOCKED = "blocked"
+
+
 class KnowledgeItemType(StrEnum):
     STYLING_RULE = "styling_rule"
     EYE_SHAPE_RULE = "eye_shape_rule"
@@ -400,6 +407,53 @@ class EyePhotoAnalysisReviewResponse(BaseModel):
     review_status: EyePhotoReviewStatus
     reviewer_notes: str | None = Field(default=None, max_length=800)
     styling_readiness: EyePhotoAnalysisStylingReadiness
+
+
+class StylingRecommendationRequest(BaseModel):
+    workspace_id: int = Field(ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    eye_shape_type: str | None = Field(default=None, max_length=160)
+
+
+class StylingRecommendationOption(BaseModel):
+    rank: int = Field(ge=1)
+    styling: str = Field(min_length=1, max_length=120)
+    rationale: str = Field(min_length=1, max_length=1200)
+    guest_explanation: str = Field(min_length=1, max_length=1200)
+    recommended_curls: list[str] = Field(default_factory=list)
+    length_logic: str | None = Field(default=None, max_length=2400)
+    mapping_direction: str | None = Field(default=None, max_length=2000)
+    preferred_effect: str | None = Field(default=None, max_length=1600)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class StylingRecommendationResponse(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    status: StylingRecommendationStatus
+    decision_basis: str = Field(min_length=1, max_length=80)
+    eye_shape_input: str | None = Field(default=None, max_length=160)
+    effective_eye_shape: str | None = Field(default=None, max_length=160)
+    guide_id: int | None = Field(default=None, ge=1)
+    guide_slug: str | None = Field(default=None, max_length=80)
+    guide_name_hu: str | None = Field(default=None, max_length=120)
+    styling_goal: str | None = Field(default=None, max_length=1600)
+    recommended_stylings: list[str] = Field(default_factory=list)
+    avoid_stylings: list[str] = Field(default_factory=list)
+    recommended_curls: list[str] = Field(default_factory=list)
+    avoid_curls: list[str] = Field(default_factory=list)
+    length_logic: str | None = Field(default=None, max_length=2400)
+    mapping_direction: str | None = Field(default=None, max_length=2000)
+    preferred_effect: str | None = Field(default=None, max_length=1600)
+    warnings: list[str] = Field(default_factory=list)
+    source_pages: list["EyeShapeGuideSourcePage"] = Field(default_factory=list)
+    linked_knowledge_items: list["EyeShapeGuideLinkedKnowledgeItem"] = Field(
+        default_factory=list
+    )
+    recommendations: list[StylingRecommendationOption] = Field(default_factory=list)
+    requires_caution: bool = False
+    fallback_reason: str | None = Field(default=None, max_length=500)
 
 
 class EyePhotoValidationSummary(BaseModel):
