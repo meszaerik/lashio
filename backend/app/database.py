@@ -199,6 +199,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         title TEXT NOT NULL,
         body TEXT NOT NULL,
         source_quote TEXT,
+        review_notes TEXT,
         metadata_json TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -432,6 +433,7 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
     _ensure_analysis_photo_columns(connection)
     _ensure_lashmap_asymmetry_columns(connection)
+    _ensure_extracted_knowledge_review_columns(connection)
     connection.commit()
 
 
@@ -478,6 +480,15 @@ def _ensure_lashmap_asymmetry_columns(connection: sqlite3.Connection) -> None:
         )
     if "left_zones_json" not in columns:
         connection.execute("ALTER TABLE lashmaps ADD COLUMN left_zones_json TEXT")
+
+
+def _ensure_extracted_knowledge_review_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(extracted_knowledge_items)").fetchall()
+    }
+    if "review_notes" not in columns:
+        connection.execute("ALTER TABLE extracted_knowledge_items ADD COLUMN review_notes TEXT")
 
 
 def initialize_database(

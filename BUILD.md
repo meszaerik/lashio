@@ -103,6 +103,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Admin review queue riport a hianyzo idezetek, rovid/gyenge approved elemek, duplikacio gyanuk es nyitott review statuszok listazasahoz
 - [x] Tudaselem reszletezo oldali admin checklist panel javasolt statusz irannyal
 - [x] Admin review queue kovetkezo teendo navigacioja listabol es reszletezo oldalrol
+- [x] Tudaselem review jegyzet mező az approved / needs_revision / rejected dontes indoklasahoz
 
 **Ellenorzes**: egy kinyert szabaly jovahagyhato, es utana csak jovahagyott statuszban hasznalhato a dontesi logikaban.
 

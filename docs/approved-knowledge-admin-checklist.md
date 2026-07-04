@@ -66,6 +66,8 @@ Az app kesobb csak `approved` statuszu tudaselembol dolgozhat. A `pending_review
 - `rejected`: a kivonat hibas, forras nelkuli, felreertett vagy nem hasznalhato szakmai donteshez.
 - `pending_review`: meg nem volt szakmai/admin dontes.
 
+A statusz mentesekor a `review_notes` mezobe roviden keruljon be, hogy miert maradt approved, mit kell javitani, vagy miert lett rejected.
+
 ## Reviewer notes sablonok
 
 Hasznalj rovid, osszehasonlithato jegyzeteket:

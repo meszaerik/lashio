@@ -44,6 +44,7 @@ type ExtractedKnowledgeItem = {
   title: string;
   body: string;
   source_quote: string | null;
+  review_notes: string | null;
   source_document_name: string | null;
   rendered_page_image_path: string | null;
   metadata: Record<string, unknown>;
@@ -484,7 +485,7 @@ export default async function KnowledgeAdminPage({
               defaultValue={approvedQuery ?? ""}
               id="approved-q"
               name="approved_q"
-              placeholder="Cim, szabaly vagy forras idezet"
+              placeholder="Cim, szabaly, forras idezet vagy review jegyzet"
               type="search"
             />
           </label>
@@ -544,6 +545,7 @@ export default async function KnowledgeAdminPage({
                 <strong>{item.title}</strong>
                 <p>{item.body}</p>
                 {item.source_quote ? <small>{item.source_quote}</small> : null}
+                {item.review_notes ? <small>Review: {item.review_notes}</small> : null}
                 <small>
                   {item.source_document_name ?? "Ismeretlen PDF"}, {item.source_page}. oldal
                 </small>
@@ -582,6 +584,11 @@ export default async function KnowledgeAdminPage({
                 <p>{item.body}</p>
                 {item.source_quote ? (
                   <blockquote>{item.source_quote}</blockquote>
+                ) : null}
+                {item.review_notes ? (
+                  <p className="knowledge-review-card-note">
+                    Review: {item.review_notes}
+                  </p>
                 ) : null}
                 <span className="knowledge-open-label">Reszletek</span>
               </div>

@@ -24,4 +24,6 @@ export OPENAI_EYE_PHOTO_ANALYSIS_MODEL="${OPENAI_EYE_PHOTO_ANALYSIS_MODEL:-gpt-5
 export BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 export BACKEND_PORT="${BACKEND_PORT:-8010}"
 
+.venv/bin/python scripts/init_db.py --skip-demo-data
+
 exec .venv/bin/python -m uvicorn app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" --reload

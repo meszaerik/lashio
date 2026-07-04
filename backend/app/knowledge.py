@@ -390,6 +390,7 @@ def create_extracted_knowledge_item(
     extracted_page_id: int | None = None,
     rendered_page_id: int | None = None,
     source_quote: str | None = None,
+    review_notes: str | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> ExtractedKnowledgeItem:
     page_link = _find_extracted_page_link(connection, source_document_id, source_page)
@@ -415,9 +416,10 @@ def create_extracted_knowledge_item(
             title,
             body,
             source_quote,
+            review_notes,
             metadata_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             source_document_id,
@@ -429,6 +431,7 @@ def create_extracted_knowledge_item(
             title,
             body,
             source_quote,
+            review_notes,
             json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True),
         ),
     )
@@ -507,11 +510,12 @@ def list_approved_knowledge_items(
                 extracted_knowledge_items.title LIKE ? COLLATE NOCASE
                 OR extracted_knowledge_items.body LIKE ? COLLATE NOCASE
                 OR COALESCE(extracted_knowledge_items.source_quote, '') LIKE ? COLLATE NOCASE
+                OR COALESCE(extracted_knowledge_items.review_notes, '') LIKE ? COLLATE NOCASE
             )
             """
         )
         search_pattern = f"%{search_query}%"
-        parameters.extend([search_pattern, search_pattern, search_pattern])
+        parameters.extend([search_pattern, search_pattern, search_pattern, search_pattern])
 
     limit_clause = ""
     if limit is not None:
@@ -745,6 +749,10 @@ def update_extracted_knowledge_item(
     if "source_quote" in changes:
         assignments.append("source_quote = ?")
         parameters.append(_optional_review_text(changes["source_quote"]))
+
+    if "review_notes" in changes:
+        assignments.append("review_notes = ?")
+        parameters.append(_optional_review_text(changes["review_notes"]))
 
     if not assignments:
         return item
@@ -1410,6 +1418,7 @@ def _extracted_knowledge_item_from_row(row: sqlite3.Row) -> ExtractedKnowledgeIt
         title=str(row["title"]),
         body=str(row["body"]),
         source_quote=row["source_quote"],
+        review_notes=row["review_notes"],
         source_document_name=row["source_document_name"],
         rendered_page_image_path=row["rendered_page_image_path"],
         metadata=_metadata_from_json(str(row["metadata_json"])),

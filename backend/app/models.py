@@ -550,6 +550,7 @@ class ExtractedKnowledgeItem(BaseModel):
     title: str
     body: str
     source_quote: str | None = None
+    review_notes: str | None = None
     source_document_name: str | None = None
     rendered_page_image_path: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -604,6 +605,7 @@ class ExtractedKnowledgeItemUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1)
     body: str | None = Field(default=None, min_length=1)
     source_quote: str | None = None
+    review_notes: str | None = None
 
 
 class SourceDocumentMetadata(BaseModel):

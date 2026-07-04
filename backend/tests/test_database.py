@@ -141,6 +141,52 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["extracted_knowledge_items"] == 5
 
 
+def test_initialize_database_adds_extracted_knowledge_review_notes_column(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+
+    connection = connect(database_url)
+    try:
+        connection.execute(
+            """
+            CREATE TABLE extracted_knowledge_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_document_id INTEGER NOT NULL,
+                extracted_page_id INTEGER,
+                rendered_page_id INTEGER,
+                source_page INTEGER NOT NULL,
+                item_type TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending_review',
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                source_quote TEXT,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    initialize_database(database_url)
+
+    connection = connect(database_url)
+    try:
+        columns = {
+            str(row["name"])
+            for row in connection.execute(
+                "PRAGMA table_info(extracted_knowledge_items)"
+            ).fetchall()
+        }
+    finally:
+        connection.close()
+
+    assert "review_notes" in columns
+
+
 def test_approved_knowledge_coverage_reports_missing_styling_inputs(tmp_path: Path) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
@@ -1188,6 +1234,7 @@ def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: P
             status=KnowledgeItemStatus.APPROVED,
             title="TitleKulcs cat eye szabaly",
             body="Styling tartalom.",
+            review_notes="ReviewKulcs forras alapjan elfogadva.",
         )
         create_extracted_knowledge_item(
             connection,
@@ -1244,6 +1291,7 @@ def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: P
         title_matches = list_approved_knowledge_items(connection, q="titlekulcs")
         body_matches = list_approved_knowledge_items(connection, q="BodyKulcs")
         quote_matches = list_approved_knowledge_items(connection, q="QuoteKulcs")
+        review_note_matches = list_approved_knowledge_items(connection, q="ReviewKulcs")
         source_matches = list_approved_knowledge_items(
             connection,
             source_document_id=document.id,
@@ -1270,6 +1318,7 @@ def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: P
     assert [item.title for item in title_matches] == ["TitleKulcs cat eye szabaly"]
     assert [item.title for item in body_matches] == ["Szemforma szabaly"]
     assert [item.title for item in quote_matches] == ["Terhelesi figyelmeztetes"]
+    assert [item.title for item in review_note_matches] == ["TitleKulcs cat eye szabaly"]
     assert len(source_matches) == 3
     assert missing_source_matches == []
     assert len(limited_items) == 2
@@ -1305,6 +1354,7 @@ def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> 
                 "title": "Cat eye jovahagyott szabaly",
                 "body": "A kulso harmad hosszabb lehet, ha nem huzza le a szemet.",
                 "source_quote": "Cat eye forras idezet.",
+                "review_notes": "Forrasoldal alapjan helyes, approved maradhat.",
             },
         )
         fetched = get_extracted_knowledge_item(connection, item.id)
@@ -1320,7 +1370,9 @@ def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> 
     assert updated.title == "Cat eye jovahagyott szabaly"
     assert updated.body == "A kulso harmad hosszabb lehet, ha nem huzza le a szemet."
     assert updated.source_quote == "Cat eye forras idezet."
+    assert updated.review_notes == "Forrasoldal alapjan helyes, approved maradhat."
     assert fetched.status == KnowledgeItemStatus.APPROVED
+    assert fetched.review_notes == "Forrasoldal alapjan helyes, approved maradhat."
     assert image_path is not None
     assert image_path.name == "page-0001.png"
 
@@ -1384,6 +1436,7 @@ def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch
             "title": "Jovahagyott figyelmeztetes",
             "body": "Figyelmezteto tartalom.",
             "source_quote": None,
+            "review_notes": None,
             "source_document_name": "Alap oktatas",
             "rendered_page_image_path": (
                 "data/rendered-pages/source-1-alap-oktatas/page-0002.png"
@@ -1640,6 +1693,7 @@ def test_extracted_knowledge_item_detail_patch_and_image_api(
                 "title": "Javitando szemforma szabaly",
                 "body": "Pontosabb indoklas kell.",
                 "source_quote": "",
+                "review_notes": "Az idezet nem eleg eros a cimhez.",
             },
         )
         image_response = client.get(f"/knowledge/rendered-pages/{item.rendered_page_id}/image")
@@ -1662,6 +1716,7 @@ def test_extracted_knowledge_item_detail_patch_and_image_api(
         "title": "Javitando szemforma szabaly",
         "body": "Pontosabb indoklas kell.",
         "source_quote": None,
+        "review_notes": "Az idezet nem eleg eros a cimhez.",
         "source_document_name": "Alap oktatas",
         "rendered_page_image_path": "data/rendered-pages/source-1-alap-oktatas/page-0001.png",
         "metadata": {},

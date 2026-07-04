@@ -40,6 +40,7 @@ type ExtractedKnowledgeItem = {
   title: string;
   body: string;
   source_quote: string | null;
+  review_notes: string | null;
   source_document_name: string | null;
   rendered_page_image_path: string | null;
   metadata: Record<string, unknown>;

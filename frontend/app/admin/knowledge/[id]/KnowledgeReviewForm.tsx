@@ -34,6 +34,7 @@ type ExtractedKnowledgeItem = {
   title: string;
   body: string;
   source_quote: string | null;
+  review_notes: string | null;
   source_document_name: string | null;
   rendered_page_image_path: string | null;
   metadata: Record<string, unknown>;
@@ -81,6 +82,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
   const [title, setTitle] = useState(item.title);
   const [body, setBody] = useState(item.body);
   const [sourceQuote, setSourceQuote] = useState(item.source_quote ?? "");
+  const [reviewNotes, setReviewNotes] = useState(item.review_notes ?? "");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("Mentesre kesz.");
   const [isError, setIsError] = useState(false);
@@ -96,6 +98,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
     const nextTitle = title.trim();
     const nextBody = body.trim();
     const nextSourceQuote = sourceQuote.trim();
+    const nextReviewNotes = reviewNotes.trim();
 
     if (!nextTitle || !nextBody) {
       setIsError(true);
@@ -120,6 +123,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
             title: nextTitle,
             body: nextBody,
             source_quote: nextSourceQuote || null,
+            review_notes: nextReviewNotes || null,
           }),
         },
       );
@@ -135,6 +139,7 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
       setTitle(updated.title);
       setBody(updated.body);
       setSourceQuote(updated.source_quote ?? "");
+      setReviewNotes(updated.review_notes ?? "");
       setMessage("Modositasok mentve.");
       router.refresh();
     } catch {
@@ -187,6 +192,18 @@ export function KnowledgeReviewForm({ apiBaseUrl, item }: KnowledgeReviewFormPro
           name="source_quote"
           onChange={(event) => setSourceQuote(event.target.value)}
           value={sourceQuote}
+        />
+      </div>
+
+      <div className="review-field">
+        <label htmlFor="knowledge-review-notes">Review jegyzet</label>
+        <textarea
+          className="short-textarea"
+          id="knowledge-review-notes"
+          name="review_notes"
+          onChange={(event) => setReviewNotes(event.target.value)}
+          placeholder="Peldaul: forrasoldal alapjan helyes, vagy pontositas kell."
+          value={reviewNotes}
         />
       </div>
 
