@@ -62,10 +62,6 @@ type KnowledgeReviewIssue = {
   related_item_ids: number[];
 };
 
-type ItemKnowledgeReviewIssue = KnowledgeReviewIssue & {
-  item_id: number;
-};
-
 type KnowledgeReviewReport = {
   issue_count: number;
   returned_issue_count: number;
@@ -89,6 +85,13 @@ const typeLabelByValue: Record<KnowledgeType, string> = {
   warning: "Figyelmeztetes",
 };
 
+const statusLabelByValue: Record<KnowledgeStatus, string> = {
+  pending_review: "Ellenorzesre var",
+  approved: "Jovahagyva",
+  needs_revision: "Javitando",
+  rejected: "Elutasitva",
+};
+
 export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPageProps) {
   const { id } = await params;
   const itemId = Number.parseInt(id, 10);
@@ -96,17 +99,26 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
     notFound();
   }
 
-  const [itemResult, reviewReportResult] = await Promise.all([
+  const [itemResult, reviewReportResult, openReviewItemsResult] = await Promise.all([
     fetchKnowledgeItem(itemId),
     fetchKnowledgeAdminReviewReport(),
+    fetchOpenReviewItems(),
   ]);
   const { item, error } = itemResult;
   const reviewReport = reviewReportResult.report;
-  const nextReviewIssue = reviewReport
-    ? findNextReviewIssue(reviewReport, itemId)
-    : null;
-  const currentReviewIssueCount =
+  const openReviewItems = openReviewItemsResult.items.filter(isRealSourceReviewItem);
+  const nextReviewItem = findNextOpenReviewItem(
+    openReviewItems,
+    itemId,
+  );
+  const reportedCurrentIssueCount =
     reviewReport?.issues.filter((issue) => issue.item_id === itemId).length ?? 0;
+  const currentReviewIssueCount =
+    reportedCurrentIssueCount > 0
+      ? reportedCurrentIssueCount
+      : item && isOpenReviewStatus(item.status)
+        ? 1
+        : 0;
   const sourceImageUrl = item?.rendered_page_id
     ? new URL(`/knowledge/rendered-pages/${item.rendered_page_id}/image`, API_BASE_URL).toString()
     : null;
@@ -151,16 +163,16 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
                       : "Nincs jelzett teendo ezen az elemen"}
                   </strong>
                   <p>
-                    {nextReviewIssue
-                      ? `Kovetkezo: ${nextReviewIssue.title}. ${reviewIssueMeta(nextReviewIssue)}`
-                      : "Nincs masik kattinthato teendo a jelenlegi riportban."}
+                    {nextReviewItem
+                      ? `Kovetkezo: ${nextReviewItem.title}. ${reviewItemMeta(nextReviewItem)}`
+                      : "Nincs masik nyitott review elem."}
                   </p>
                 </div>
               </div>
-              {nextReviewIssue ? (
+              {nextReviewItem ? (
                 <Link
                   className="review-action-button review-action-primary knowledge-next-task-link"
-                  href={`/admin/knowledge/${nextReviewIssue.item_id}`}
+                  href={`/admin/knowledge/${nextReviewItem.id}`}
                 >
                   <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
                   Kovetkezo teendo
@@ -192,8 +204,8 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
               apiBaseUrl={API_BASE_URL}
               item={item}
               nextReviewHref={
-                nextReviewIssue
-                  ? `/admin/knowledge/${nextReviewIssue.item_id}`
+                nextReviewItem
+                  ? `/admin/knowledge/${nextReviewItem.id}`
                   : "/admin/knowledge?status=pending_review"
               }
             />
@@ -289,38 +301,76 @@ async function fetchKnowledgeAdminReviewReport(): Promise<{
   }
 }
 
-function findNextReviewIssue(
-  report: KnowledgeReviewReport,
+async function fetchOpenReviewItems(): Promise<{
+  items: ExtractedKnowledgeItem[];
+  error: string | null;
+}> {
+  const [pendingResult, revisionResult] = await Promise.all([
+    fetchKnowledgeItemsByStatus("pending_review"),
+    fetchKnowledgeItemsByStatus("needs_revision"),
+  ]);
+  return {
+    items: [...pendingResult.items, ...revisionResult.items].sort(
+      (leftItem, rightItem) => leftItem.id - rightItem.id,
+    ),
+    error: pendingResult.error ?? revisionResult.error,
+  };
+}
+
+async function fetchKnowledgeItemsByStatus(
+  status: KnowledgeStatus,
+): Promise<{ items: ExtractedKnowledgeItem[]; error: string | null }> {
+  const url = new URL("/knowledge/extracted-items", API_BASE_URL);
+  url.searchParams.set("status", status);
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return {
+        items: [],
+        error: `API valasz: ${response.status}`,
+      };
+    }
+    const items = (await response.json()) as ExtractedKnowledgeItem[];
+    return { items, error: null };
+  } catch {
+    return {
+      items: [],
+      error: "A FastAPI backend jelenleg nem valaszol.",
+    };
+  }
+}
+
+function findNextOpenReviewItem(
+  items: ExtractedKnowledgeItem[],
   currentItemId: number,
-): ItemKnowledgeReviewIssue | null {
-  const itemIssues = report.issues.filter(hasItemId);
-  if (itemIssues.length === 0) {
+): ExtractedKnowledgeItem | null {
+  const nextCandidates = items.filter((item) => item.id !== currentItemId);
+  if (nextCandidates.length === 0) {
     return null;
   }
 
-  const currentIndex = itemIssues.findIndex((issue) => issue.item_id === currentItemId);
-  const searchStartIndex = currentIndex >= 0 ? currentIndex + 1 : 0;
-  const laterIssue = itemIssues
-    .slice(searchStartIndex)
-    .find((issue) => issue.item_id !== currentItemId);
-
-  return laterIssue ?? itemIssues.find((issue) => issue.item_id !== currentItemId) ?? null;
+  return (
+    nextCandidates.find((item) => item.id > currentItemId) ??
+    nextCandidates[0] ??
+    null
+  );
 }
 
-function hasItemId(issue: KnowledgeReviewIssue): issue is ItemKnowledgeReviewIssue {
-  return typeof issue.item_id === "number";
+function isOpenReviewStatus(status: KnowledgeStatus): boolean {
+  return status === "pending_review" || status === "needs_revision";
 }
 
-function reviewIssueMeta(issue: ItemKnowledgeReviewIssue): string {
+function isRealSourceReviewItem(item: ExtractedKnowledgeItem): boolean {
+  return Boolean(item.rendered_page_id || item.rendered_page_image_path);
+}
+
+function reviewItemMeta(item: ExtractedKnowledgeItem): string {
   const parts: string[] = [];
-  if (issue.item_title) {
-    parts.push(issue.item_title);
+  parts.push(statusLabelByValue[item.status]);
+  parts.push(typeLabelByValue[item.item_type]);
+  if (item.source_document_name) {
+    parts.push(`${item.source_document_name}, ${item.source_page}. oldal`);
   }
-  if (issue.item_type) {
-    parts.push(typeLabelByValue[issue.item_type]);
-  }
-  if (issue.source_document_name && issue.source_page) {
-    parts.push(`${issue.source_document_name}, ${issue.source_page}. oldal`);
-  }
-  return parts.join(" / ") || `#${issue.item_id}`;
+  return parts.join(" / ") || `#${item.id}`;
 }
