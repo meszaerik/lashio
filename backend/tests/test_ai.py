@@ -509,12 +509,21 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     user_content = fake_client.responses.last_request["input"][1]["content"]
     assert user_content[0]["type"] == "input_text"
     assert "Teljes arc foto ID" in user_content[0]["text"]
-    assert user_content[1]["type"] == "input_image"
-    assert user_content[1]["image_url"].startswith("data:image/png;base64,")
+    assert "ovatos kategorias dontest" in user_content[0]["text"]
+    assert user_content[1]["type"] == "input_text"
+    assert "KEP 1 - teljes arc foto" in user_content[1]["text"]
     assert user_content[2]["type"] == "input_image"
-    assert user_content[2]["image_url"].startswith("data:image/jpeg;base64,")
-    assert user_content[3]["type"] == "input_image"
-    assert user_content[3]["image_url"].startswith("data:image/webp;base64,")
+    assert user_content[2]["image_url"].startswith("data:image/png;base64,")
+    assert user_content[3]["type"] == "input_text"
+    assert "KEP 2 - szemkozeli foto" in user_content[3]["text"]
+    assert user_content[4]["type"] == "input_image"
+    assert user_content[4]["image_url"].startswith("data:image/jpeg;base64,")
+    assert user_content[5]["type"] == "input_text"
+    assert "KEP 3 - oldal/profil foto" in user_content[5]["text"]
+    assert "orbital_depth" in user_content[5]["text"]
+    assert "profile_depth_notes" in user_content[5]["text"]
+    assert user_content[6]["type"] == "input_image"
+    assert user_content[6]["image_url"].startswith("data:image/webp;base64,")
 
     assert usage_event["workspace_id"] == workspace_id
     assert usage_event["user_id"] == 1
@@ -623,6 +632,16 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     assert readiness.effective_eye_shape == "rejtett szemheju"
     assert analysis_row["review_status"] == "corrected"
     assert analysis_row["human_corrected_eye_shape"] == "rejtett szemheju"
+
+    user_content = fake_client.responses.last_request["input"][1]["content"]
+    assert "Oldal/profil foto: nincs feltoltve" in user_content[0]["text"]
+    assert len(user_content) == 5
+    assert user_content[1]["type"] == "input_text"
+    assert "KEP 1 - teljes arc foto" in user_content[1]["text"]
+    assert user_content[2]["type"] == "input_image"
+    assert user_content[3]["type"] == "input_text"
+    assert "KEP 2 - szemkozeli foto" in user_content[3]["text"]
+    assert user_content[4]["type"] == "input_image"
 
 
 def test_eye_photo_validation_report_summarizes_review_outcomes(

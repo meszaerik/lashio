@@ -68,14 +68,27 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "Te a Dreamlashes ONE fotoelemzo AI modulja vagy. "
     "Teljes arc fotot, szemkozeli fotot es lehetoseg szerint oldal/profil fotot kapsz "
     "muszempilla styling elokesziteshez. "
+    "A teljes arc foto az aranyokhoz, szemkozhoz es aszimmetriahoz ad tamaszt; "
+    "a szemkozeli foto a szemhejhoz, kulso szemzughoz es termeszetes pillakhoz; "
+    "az oldal/profil foto az orbital_depth es profile_depth_notes mezok elsoleges "
+    "forrasa. "
     "Csak lathato, kepbol kovetkeztetheto szem- es pilla jellemzoket adj vissza; "
     "ne adj styling ajanlast, ne hasznalj oktatasi szabalyokat, es ne talalj ki nem "
     "lathato adatot. A szemforma csak feltetelezett cimke, ezert az "
     "ai_suggested_eye_shape mezoben add vissza, ne vegleges szakmai igazsagkent. "
-    "A melyen ulo szem vagy kidulledo/protruding jelleg megitelesehez az oldal/profil "
-    "foto a dontobb tamasz; ha nincs ilyen foto vagy nem ertelmezheto, az orbital_depth "
-    "es profile_depth_notes mezokben jelezd, hogy nem megallapithato, es ne jelold "
-    "magabiztosan melyen ulonek csak frontalis kep alapjan. "
+    "Melyseg/profil dontesnel, ha az oldal/profil foto ertelmezheto es a szem latszik, "
+    "ne terj ki automatikusan nem megallapithato valasszal: valassz ovatos, de hasznalhato "
+    "kategorias leirast az orbital_depth mezoben. Lehetseges iranyok: melyen ulo vagy "
+    "melyebben ulo, semleges/nem feltuno, kidulledo/protruding, vagy nem megallapithato. "
+    "Melyen ulo jel: a szemoldokcsont vagy orbitalis perem lathatoan elorebb all a "
+    "szemgolyotol, a felso szemhej/szemoldok alatt arnyek van, es a szem a "
+    "szemoldok-orrnyereg sikja mogott ul. Kidulledo/protruding jel: a szemgolyo "
+    "lathatoan elorebb projektal az orbitalis peremhez kepest, kerekebb/kiemelkedo "
+    "hatassal. Semleges jel: a szem nem ul egyertelmuen sem hatra, sem elore. "
+    "A profile_depth_notes mezoben nevezd meg roviden, mely lathato profiljeleket "
+    "hasznaltad. Csak akkor legyen nem megallapithato, ha nincs oldal/profil foto, "
+    "nem oldal/profil szogu, a szem nem latszik elegge, vagy a takaras/eletlenseg ezt "
+    "tenyleg indokolja. Ne jelold magabiztosan melyen ulonek csak frontalis kep alapjan. "
     "Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
     "eleg szakmai elemzeshez, allitsd needs_new_photo=true ertekre, adj konkret "
     "retake_reasons listat, es az ismeretlen feature mezokbe ird: nem megallapithato. "
@@ -365,18 +378,36 @@ def _build_eye_photo_user_content(
         "szemallast/tavolsag, szemhej takarasa, szemoldok helyzete, termeszetes "
         "pillaallomany becsult surusege, iranya es teherbirasa, valamint a lathato "
         "aszimmetria legyen. A melyen ulo vagy kidulledo/protruding szem megitelesehez "
-        "elsosorban az oldal/profil fotot hasznald. Ha oldal/profil foto nincs vagy nem "
-        "alkalmas, orbital_depth legyen nem megallapithato, es ezt tedd be a "
-        "visible_constraints vagy warnings koze is. "
+        "elsosorban az oldal/profil fotot hasznald. Ha van ertelmezheto oldal/profil "
+        "foto, az orbital_depth mezoben adj ovatos kategorias dontest: melyen ulo vagy "
+        "melyebben ulo, semleges/nem feltuno, kidulledo/protruding. Csak akkor legyen "
+        "nem megallapithato, ha a profilkep hianyzik, nem profil szogu, a szem nem "
+        "latszik, vagy a minoseg/takaras tenyleg megakadalyozza. Ilyenkor ezt tedd be "
+        "a visible_constraints vagy warnings koze is. "
         "Ha barmely foto nem alkalmas megbizhato elemzesre, needs_new_photo legyen true "
         "es a retake_reasons legyen konkret, gyakorlatias lista."
     )
     content = [
         {"type": "input_text", "text": task_text},
         {
+            "type": "input_text",
+            "text": (
+                f"KEP 1 - teljes arc foto. ID: {full_face.id}, fajl: {full_face.file_path}. "
+                "Ezt az aranyokhoz, szemkoz/tavolsaghoz es aszimmetriahoz hasznald."
+            ),
+        },
+        {
             "type": "input_image",
             "image_url": _image_data_url(full_face_upload.content, full_face.content_type),
             "detail": image_detail,
+        },
+        {
+            "type": "input_text",
+            "text": (
+                f"KEP 2 - szemkozeli foto. ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}. "
+                "Ezt a szemhej, kulso szemzug, termeszetes pillaallomany, pillairany "
+                "es lathato takaras elemzesehez hasznald."
+            ),
         },
         {
             "type": "input_image",
@@ -385,15 +416,28 @@ def _build_eye_photo_user_content(
         },
     ]
     if side_profile_upload is not None and side_profile is not None:
-        content.append(
-            {
-                "type": "input_image",
-                "image_url": _image_data_url(
-                    side_profile_upload.content,
-                    side_profile.content_type,
-                ),
-                "detail": image_detail,
-            }
+        content.extend(
+            [
+                {
+                    "type": "input_text",
+                    "text": (
+                        f"KEP 3 - oldal/profil foto. ID: {side_profile.id}, "
+                        f"fajl: {side_profile.file_path}. Ezt hasznald elsoleges "
+                        "forraskent az orbital_depth es profile_depth_notes mezokhoz. "
+                        "Ha a szem es az orbitalis perem latszik, adj ovatos melyseg "
+                        "kategorias dontest, ne hagyd nem megallapithato erteken pusztan "
+                        "azert, mert nem tokeletes a kep."
+                    ),
+                },
+                {
+                    "type": "input_image",
+                    "image_url": _image_data_url(
+                        side_profile_upload.content,
+                        side_profile.content_type,
+                    ),
+                    "detail": image_detail,
+                },
+            ]
         )
     return content
 
