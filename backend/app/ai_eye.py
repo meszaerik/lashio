@@ -9,7 +9,7 @@ from typing import Any
 import unicodedata
 from uuid import uuid4
 
-from app.ai import AIClient
+from app.ai import AIClient, AIRequestError
 from app.config import get_settings
 from app.database import PROJECT_ROOT, connect
 from app.models import (
@@ -26,6 +26,7 @@ from app.models import (
     EyePhotoValidationItem,
     EyePhotoValidationReport,
     EyePhotoValidationSummary,
+    EyePhotoOuterCornerValidationOutput,
     PhotoType,
 )
 
@@ -112,7 +113,22 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "A valasz magyar legyen, rovid, strukturalt es szakember altal ellenorizheto."
 )
 
+EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT = (
+    "Te a Dreamlashes ONE fotoelemzes kulso szemzug ellenorzo modulja vagy. "
+    "Csak az outer_corner_direction mezot validalod, a tobbi feature-t nem minosited. "
+    "A szemkozeli foton a tenyleges lateralis/kulso szemzugot hasonlitsd a belso "
+    "szemzughoz a szemnyilas tengelyen. Ne a szemoldok farkat, ne a felso szemhej "
+    "redot, ne a pillairanyt es ne a fej/kamera dolesszoget minositsd kulso "
+    "szemzug-iranynak. Felfele tartot csak akkor adj, ha a kulso szemzug "
+    "egyertelmuen magasabban van a belso szemzugnal. Ha a kulso szemzug lejjebb van, "
+    "vagy a szemnyilas kifele haladva lefele zaro/lejto hatasu, validalt iranynak "
+    "lefele tarto/lefele ivelo iranyt adj. Bizonytalan esetben egyeneshez kozeli "
+    "vagy ovatosan lefele tarto legyen, ne felfele. "
+    "A valasz magyar legyen, rovid es csak a strukturalt mezoket toltse ki."
+)
+
 HIGH_CONFIDENCE_STYLING_THRESHOLD = 0.95
+OUTER_CORNER_VALIDATION_OVERRIDE_THRESHOLD = 0.72
 
 
 def create_eye_photo_analysis_ai_client() -> AIClient:
@@ -220,6 +236,16 @@ def analyze_eye_photos(
     _calibrate_profile_depth_from_notes(
         analysis,
         has_side_profile=side_profile is not None,
+    )
+    _validate_outer_corner_direction(
+        client,
+        analysis,
+        payload,
+        full_face,
+        eye_closeup,
+        full_face_photo,
+        eye_closeup_photo,
+        image_detail=payload.image_detail,
     )
 
     analysis_id = _create_analysis_record(
@@ -472,6 +498,140 @@ def _build_eye_photo_user_content(
     return content
 
 
+def _validate_outer_corner_direction(
+    client: AIClient,
+    analysis: AIEyePhotoAnalysisOutput,
+    payload: AIEyePhotoAnalysisRequest,
+    full_face: StoredEyePhoto,
+    eye_closeup: StoredEyePhoto,
+    full_face_upload: EyePhotoUpload,
+    eye_closeup_upload: EyePhotoUpload,
+    *,
+    image_detail: str,
+) -> None:
+    try:
+        validation = client.parse_structured_response(
+            response_model=EyePhotoOuterCornerValidationOutput,
+            system_prompt=EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT,
+            user_prompt=_build_outer_corner_validation_content(
+                analysis,
+                full_face,
+                eye_closeup,
+                full_face_upload,
+                eye_closeup_upload,
+                image_detail=image_detail,
+            ),
+            usage_context=AIUsageContext(
+                workspace_id=payload.workspace_id,
+                user_id=payload.user_id,
+                feature=AIUsageFeature.EYE_PHOTO_ANALYSIS,
+                metadata={
+                    "client_id": payload.client_id,
+                    "validator": "outer_corner_direction",
+                    "full_face_photo_id": full_face.id,
+                    "eye_closeup_photo_id": eye_closeup.id,
+                    "image_detail": image_detail,
+                },
+            ),
+        )
+    except AIRequestError:
+        _append_warning(
+            analysis.warnings,
+            "A kulso szemzug kulon validalasa nem futott le; az alap elemzes maradt ervenyben.",
+        )
+        return
+
+    _apply_outer_corner_validation(analysis, validation)
+
+
+def _build_outer_corner_validation_content(
+    analysis: AIEyePhotoAnalysisOutput,
+    full_face: StoredEyePhoto,
+    eye_closeup: StoredEyePhoto,
+    full_face_upload: EyePhotoUpload,
+    eye_closeup_upload: EyePhotoUpload,
+    *,
+    image_detail: str,
+) -> list[dict[str, Any]]:
+    task_text = (
+        "Feladat: ellenorizd kifejezetten a kulso szemzug iranyat.\n"
+        f"Fo elemzes jelenlegi outer_corner_direction: {analysis.features.outer_corner_direction}\n"
+        "Ha a jelenlegi irany ellentmond a belso-kulso szemzug valodi viszonyanak, "
+        "should_override_current legyen true. A validated_outer_corner_direction mezoben "
+        "rovid magyar szakmai cimket adj vissza, peldaul: enyhen lefele tarto, "
+        "egyeneshez kozeli, vagy felfele tarto."
+    )
+    return [
+        {"type": "input_text", "text": task_text},
+        {
+            "type": "input_text",
+            "text": (
+                f"KEP 1 - teljes arc kontroll. ID: {full_face.id}, fajl: {full_face.file_path}. "
+                "Csak a fej/kamera doles es szimmetria ovatos kontrolljahoz hasznald."
+            ),
+        },
+        {
+            "type": "input_image",
+            "image_url": _image_data_url(full_face_upload.content, full_face.content_type),
+            "detail": image_detail,
+        },
+        {
+            "type": "input_text",
+            "text": (
+                f"KEP 2 - szemkozeli fo validacios kep. ID: {eye_closeup.id}, "
+                f"fajl: {eye_closeup.file_path}. Ezen merd a lateralis/kulso szemzugot "
+                "a belso szemzughoz kepest."
+            ),
+        },
+        {
+            "type": "input_image",
+            "image_url": _image_data_url(eye_closeup_upload.content, eye_closeup.content_type),
+            "detail": image_detail,
+        },
+    ]
+
+
+def _apply_outer_corner_validation(
+    analysis: AIEyePhotoAnalysisOutput,
+    validation: EyePhotoOuterCornerValidationOutput,
+) -> None:
+    if validation.confidence < OUTER_CORNER_VALIDATION_OVERRIDE_THRESHOLD:
+        return
+    if not validation.should_override_current:
+        return
+
+    current_category = _outer_corner_direction_category(
+        analysis.features.outer_corner_direction
+    )
+    validated_category = _outer_corner_direction_category(
+        validation.validated_outer_corner_direction
+    )
+    if validated_category == "uncertain":
+        return
+    if current_category == validated_category:
+        return
+
+    analysis.features.outer_corner_direction = validation.validated_outer_corner_direction
+    _append_warning(
+        analysis.warnings,
+        (
+            "Kulso szemzug validalva: a szemkozeli ellenorzes felulirta az alap "
+            f"elemzest ({validation.rationale})."
+        ),
+    )
+
+
+def _outer_corner_direction_category(value: str | None) -> str:
+    value_key = _profile_depth_key(value)
+    if any(term in value_key for term in ("lefele", "lejto", "downturned")):
+        return "down"
+    if any(term in value_key for term in ("felfele", "emelkedo", "upturned")):
+        return "up"
+    if any(term in value_key for term in ("egyenes", "vizszintes", "azonos")):
+        return "neutral"
+    return "uncertain"
+
+
 def _calibrate_profile_depth_from_notes(
     analysis: AIEyePhotoAnalysisOutput,
     *,
@@ -501,6 +661,11 @@ def _calibrate_profile_depth_from_notes(
     )
     if warning not in analysis.warnings and len(analysis.warnings) < 8:
         analysis.warnings.append(warning)
+
+
+def _append_warning(warnings: list[str], warning: str) -> None:
+    if warning not in warnings and len(warnings) < 8:
+        warnings.append(warning)
 
 
 def _is_neutral_profile_depth(value_key: str) -> bool:

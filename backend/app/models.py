@@ -332,6 +332,13 @@ class AIEyePhotoAnalysisOutput(BaseModel):
     warnings: list[str] = Field(default_factory=list, max_length=8)
 
 
+class EyePhotoOuterCornerValidationOutput(BaseModel):
+    validated_outer_corner_direction: str = Field(min_length=1, max_length=160)
+    confidence: float = Field(ge=0, le=1)
+    should_override_current: bool
+    rationale: str = Field(min_length=1, max_length=300)
+
+
 class AIEyePhotoAnalysisResponse(BaseModel):
     analysis_id: int = Field(ge=1)
     workspace_id: int = Field(ge=1)

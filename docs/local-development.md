@@ -33,7 +33,7 @@ A script:
 - ellenorzi, hogy a vagolapon `sk-` vagy `sk-proj-` kezdetu kulcs van-e;
 - nem irja ki a kulcsot;
 - indulaskor lefuttatja az adatbazis sema frissiteset demo adat feluliras nelkul;
-- `OPENAI_EYE_PHOTO_ANALYSIS_MODEL=gpt-5.4-mini` modellel indul;
+- `OPENAI_EYE_PHOTO_ANALYSIS_MODEL=gpt-5.5` modellel indul;
 - alapbol `127.0.0.1:8010` porton inditja a FastAPI backendet.
 
 Sikeres indulasnal ilyesmit kell latni:

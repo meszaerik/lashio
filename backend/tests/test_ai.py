@@ -53,6 +53,7 @@ from app.models import (
     EyeShapeGuideUpdate,
     EyePhotoReviewStatus,
     EyePhotoFeatureSet,
+    EyePhotoOuterCornerValidationOutput,
     KnowledgeItemStatus,
     KnowledgeItemType,
     StylingRecommendationRequest,
@@ -65,20 +66,43 @@ from app.styling_recommendations import create_styling_recommendations_for_analy
 class FakeResponses:
     def __init__(
         self,
-        parsed_response: Any | None = None,
+        parsed_response: Any | list[Any] | None = None,
         usage=None,
     ) -> None:
-        self.parsed_response = parsed_response or AISmokeTestResult(
-            answer="Az AI integracio mukodik.",
-            checklist=["strukturalt valasz", "backend-only kulcs"],
-            confidence=0.92,
-        )
+        if isinstance(parsed_response, list):
+            self.parsed_responses = parsed_response
+        elif parsed_response is None:
+            self.parsed_responses = []
+        else:
+            self.parsed_responses = [parsed_response]
         self.usage = usage
         self.last_request = None
+        self.requests = []
 
     def parse(self, **kwargs):
         self.last_request = kwargs
-        return SimpleNamespace(output_parsed=self.parsed_response, usage=self.usage)
+        self.requests.append(kwargs)
+        if self.parsed_responses:
+            parsed_response = self.parsed_responses.pop(0)
+        else:
+            parsed_response = self._default_response_for(kwargs["text_format"])
+        return SimpleNamespace(output_parsed=parsed_response, usage=self.usage)
+
+    def _default_response_for(self, response_model):
+        if response_model is AISmokeTestResult:
+            return AISmokeTestResult(
+                answer="Az AI integracio mukodik.",
+                checklist=["strukturalt valasz", "backend-only kulcs"],
+                confidence=0.92,
+            )
+        if response_model is EyePhotoOuterCornerValidationOutput:
+            return EyePhotoOuterCornerValidationOutput(
+                validated_outer_corner_direction="egyezik az alap elemzessel",
+                confidence=0.4,
+                should_override_current=False,
+                rationale="A fake validator alapertelmezett valasza.",
+            )
+        raise AssertionError(f"No fake response configured for {response_model!r}")
 
 
 class FakeOpenAIClient:
@@ -506,7 +530,8 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert readiness.decision_basis == "needs_new_photo"
     assert readiness.block_reason == "Photo analysis requested a new photo."
 
-    user_content = fake_client.responses.last_request["input"][1]["content"]
+    assert len(fake_client.responses.requests) == 2
+    user_content = fake_client.responses.requests[0]["input"][1]["content"]
     assert user_content[0]["type"] == "input_text"
     assert "Teljes arc foto ID" in user_content[0]["text"]
     assert "ovatos kategorias dontest" in user_content[0]["text"]
@@ -526,6 +551,11 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert "profile_depth_notes" in user_content[5]["text"]
     assert user_content[6]["type"] == "input_image"
     assert user_content[6]["image_url"].startswith("data:image/webp;base64,")
+    validator_content = fake_client.responses.requests[1]["input"][1]["content"]
+    assert validator_content[0]["type"] == "input_text"
+    assert "kulso szemzug iranyat" in validator_content[0]["text"]
+    assert validator_content[3]["type"] == "input_text"
+    assert "szemkozeli fo validacios kep" in validator_content[3]["text"]
 
     assert usage_event["workspace_id"] == workspace_id
     assert usage_event["user_id"] == 1
@@ -633,6 +663,113 @@ def test_eye_photo_analysis_calibrates_neutral_depth_from_profile_notes(
     )
 
 
+def test_eye_photo_analysis_validates_outer_corner_direction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A fotok elemzesre alkalmasak.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.82,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandulavagasu",
+            eye_spacing="nagyjabol atlagos",
+            outer_corner_direction="enyhen felfele tarto",
+            eyelid_state="enyhen takart felso szemhej",
+            orbital_depth="melyebben ulo",
+            profile_depth_notes="A profilfoto ertelmezheto.",
+            brow_position="kozepes",
+            natural_lash_density="kozepes",
+            natural_lash_direction="vegyes",
+            natural_lash_load_capacity="kozepes",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    outer_corner_validation = EyePhotoOuterCornerValidationOutput(
+        validated_outer_corner_direction="enyhen lefele tarto",
+        confidence=0.88,
+        should_override_current=True,
+        rationale=(
+            "A kulso szemzug a belso szemzughoz kepest lejjebb latszik, "
+            "a szemoldok ivet nem szamitottam szemzugnak."
+        ),
+    )
+    fake_client = FakeOpenAIClient(
+        FakeResponses(parsed_response=[analysis_output, outer_corner_validation])
+    )
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemkozeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+        usage_events = connection.execute(
+            "SELECT * FROM ai_usage_events ORDER BY id"
+        ).fetchall()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.features.outer_corner_direction == "enyhen lefele tarto"
+    assert any("Kulso szemzug validalva" in warning for warning in result.warnings)
+    stored_features = json.loads(analysis_row["eye_features_json"])
+    assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele tarto"
+    assert len(fake_client.responses.requests) == 2
+    assert (
+        fake_client.responses.requests[1]["text_format"]
+        is EyePhotoOuterCornerValidationOutput
+    )
+    assert len(usage_events) == 2
+    assert usage_events[0]["model"] == "gpt-5.5"
+    assert usage_events[1]["model"] == "gpt-5.5"
+    assert json.loads(usage_events[1]["metadata_json"])["validator"] == (
+        "outer_corner_direction"
+    )
+
+
 def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -730,7 +867,7 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     assert analysis_row["review_status"] == "corrected"
     assert analysis_row["human_corrected_eye_shape"] == "rejtett szemheju"
 
-    user_content = fake_client.responses.last_request["input"][1]["content"]
+    user_content = fake_client.responses.requests[0]["input"][1]["content"]
     assert "Oldal/profil foto: nincs feltoltve" in user_content[0]["text"]
     assert len(user_content) == 5
     assert user_content[1]["type"] == "input_text"
