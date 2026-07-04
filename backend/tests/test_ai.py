@@ -510,12 +510,14 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert user_content[0]["type"] == "input_text"
     assert "Teljes arc foto ID" in user_content[0]["text"]
     assert "ovatos kategorias dontest" in user_content[0]["text"]
+    assert "belso es kulso szemzug" in user_content[0]["text"]
     assert user_content[1]["type"] == "input_text"
     assert "KEP 1 - teljes arc foto" in user_content[1]["text"]
     assert user_content[2]["type"] == "input_image"
     assert user_content[2]["image_url"].startswith("data:image/png;base64,")
     assert user_content[3]["type"] == "input_text"
     assert "KEP 2 - szemkozeli foto" in user_content[3]["text"]
+    assert "lateralis szemzug" in user_content[3]["text"]
     assert user_content[4]["type"] == "input_image"
     assert user_content[4]["image_url"].startswith("data:image/jpeg;base64,")
     assert user_content[5]["type"] == "input_text"
