@@ -110,7 +110,40 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
     "eleg szakmai elemzeshez, allitsd needs_new_photo=true ertekre, adj konkret "
     "retake_reasons listat, es az ismeretlen feature mezokbe ird: nem megallapithato. "
-    "A valasz magyar legyen, rovid, strukturalt es szakember altal ellenorizheto."
+    "A valasz magyar legyen, rovid, strukturalt es szakember altal ellenorizheto."    "A kulso szemzug iranyanal styling-szempontbol ne csak a belso es kulso "
+    "szemzug pontmagassagat hasonlitsd. Lefele tarto vagy szomoru hatasu "
+    "szemnek szamit az is, ha a kulso harmad lefele zar, a lateralis felso "
+    "szemhej sullyed/fed, vagy a szemres kifele haladva szomoru, lefele huzott "
+    "benyomast ad. Ilyenkor az outer_corner_direction legyen ovatosan lefele "
+    "zaro/lefele tarto akkor is, ha a vakus vagy kozeli foto miatt a kulso "
+    "szemzugpont kisse magasabbnak latszik. "
+    "Az outer_corner_direction mezot styling-szempontbol ertelmezd: ez ne csak "
+    "a kulso szemzugpont anatomiai magassaga legyen, hanem a kulso harmad / "
+    "lateralis szemres osszhatasa. Lefele tarto vagy szomoru hatasu kategoriat "
+    "adj, ha a kulso harmad lefele zar, a lateralis felso szemhej raul vagy "
+    "sullyed, a szemres kifele haladva lefele huzott, faradtabb/szomoru "
+    "benyomast ad. Ez akkor is downturned styling-jel lehet, ha a konkret "
+    "kulso szemzugpont vakus vagy kozeli foton kisse magasabbnak latszik. "
+    "Felfele tarto kategoriat csak akkor adj, ha a kulso harmad tenylegesen "
+    "nyitott/lifting hatasu es nincs szomoru vagy lateralisan fedett lezaras. "
+    "Az outer_corner_direction mezot styling-szempontbol ertelmezd: ez ne csak "
+    "a kulso szemzugpont anatomiai magassaga legyen, hanem a kulso harmad / "
+    "lateralis szemres osszhatasa. Lefele tarto vagy szomoru hatasu kategoriat "
+    "adj, ha a kulso harmad lefele zar, a lateralis felso szemhej raul vagy "
+    "sullyed, a szemres kifele haladva lefele huzott, faradtabb/szomoru "
+    "benyomast ad. Ez akkor is downturned styling-jel lehet, ha a konkret "
+    "kulso szemzugpont vakus vagy kozeli foton kisse magasabbnak latszik. "
+    "Felfele tarto kategoriat csak akkor adj, ha a kulso harmad tenylegesen "
+    "nyitott/lifting hatasu es nincs szomoru vagy lateralisan fedett lezaras. "
+    "A szomoru / lefele ivelo szem alapfelismeresenel a TELJES ARCOS foto legyen "
+    "az elso szamu forras, mert ott latszik legjobban a belso es kulso szemzug "
+    "viszonya az arc termeszetes vizszintes tengelyehez kepest. Kepzelj el egy "
+    "vonalat a belso szemzugtol kifele a kulso szemzug iranyaba: ha a kulso "
+    "szemzug vagy a kulso harmad ez ala esik, vagy a szem kifele haladva lefele "
+    "zaro/szomoru hatasu, outer_corner_direction = lefele ivelo/szomoru legyen. "
+    "A szemkozeli foto ilyenkor csak reszletellenorzesre valo, mert a vaku, kozeli "
+    "perspektiva es fejforditas konnyen felfele torzithatja a szemzugpontot. "
+
 )
 
 EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT = (
@@ -123,8 +156,23 @@ EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT = (
     "egyertelmuen magasabban van a belso szemzugnal. Ha a kulso szemzug lejjebb van, "
     "vagy a szemnyilas kifele haladva lefele zaro/lejto hatasu, validalt iranynak "
     "lefele tarto/lefele ivelo iranyt adj. Bizonytalan esetben egyeneshez kozeli "
-    "vagy ovatosan lefele tarto legyen, ne felfele. "
-    "A valasz magyar legyen, rovid es csak a strukturalt mezoket toltse ki."
+    "vagy ovatosan lefele tarto legyen, ne felfele. Ha az alap elemzes lefele "
+    "tarto iranyt adott, felfele override-ot csak teljesen egyertelmu belso-kulso "
+    "szemzug magassagi bizonyitek mellett adj. A kisse/enyhen magasabban latszik "
+    "vagy perspektiva miatt bizonytalan indok nem eleg felfele override-ra; ilyenkor "
+    "should_override_current legyen false. "
+    "A valasz magyar legyen, rovid es csak a strukturalt mezoket toltse ki."    "Az outer_corner_direction validalasnal a kulso harmad / lateralis szemres "
+    "styling-hatasat ellenorizd, ne csak a kulso szemzugpontot. Downturned/szomoru "
+    "jel, ha a kulso harmad lefele zar, a lateralis felso szemhej raul/sullyed, "
+    "vagy a szemres kifele haladva lefele huzott benyomast ad. Ilyenkor ne "
+    "irj felfele tarto validaciot pusztan azert, mert a kulso szemzugpont "
+    "kozelrol vagy vaku miatt kisse magasabban latszik. "
+    "Ha a teljes arcos foton a kulso szemzug a belso szemzugbol huzott kepzeletbeli "
+    "vizszintes/kifele vezeto vonal ala esik, vagy a kulso harmad egyertelmuen "
+    "lefele zaro, szomoru hatasu, akkor ezt downturned jelnek kezeld. Ilyenkor "
+    "a szemkozeli foton latszo enyhe pontmagassag nem irhatja felul felfele tartora, "
+    "csak akkor, ha a teljes arcos kepen is tisztan lifting/felfele nyito a kulso harmad. "
+
 )
 
 HIGH_CONFIDENCE_STYLING_THRESHOLD = 0.95
@@ -610,6 +658,22 @@ def _apply_outer_corner_validation(
         return
     if current_category == validated_category:
         return
+    if current_category == "down" and validated_category == "up":
+        _append_warning(
+            analysis.warnings,
+            "Kulso szemzug validalas elutasitva: az alap lefele tarto iranyt "
+            "a kontroll nem irhatja felul ovatos felfele becslessel.",
+        )
+        return
+    if validated_category == "up" and _outer_corner_upturn_rationale_is_weak(
+        validation.rationale
+    ):
+        _append_warning(
+            analysis.warnings,
+            "Kulso szemzug validalas elutasitva: a felfele iranyu kontroll "
+            "nem volt eleg egyertelmu.",
+        )
+        return
 
     analysis.features.outer_corner_direction = validation.validated_outer_corner_direction
     _append_warning(
@@ -623,13 +687,68 @@ def _apply_outer_corner_validation(
 
 def _outer_corner_direction_category(value: str | None) -> str:
     value_key = _profile_depth_key(value)
-    if any(term in value_key for term in ("lefele", "lejto", "downturned")):
+    if _outer_corner_downturned_appearance(value_key):
+        return "down"
+    if any(
+        term in value_key
+        for term in (
+            "lefele",
+            "lejto",
+            "downturned",
+            "szomoru",
+            "sullyed",
+            "sullyedo",
+            "lefele_zaro",
+            "lefele_huzott",
+            "lateralis_fedett",
+            "kulso_harmad",
+        )
+    ):
         return "down"
     if any(term in value_key for term in ("felfele", "emelkedo", "upturned")):
         return "up"
     if any(term in value_key for term in ("egyenes", "vizszintes", "azonos")):
         return "neutral"
     return "uncertain"
+
+
+def _outer_corner_downturned_appearance(value_key: str) -> bool:
+    sad_eye_terms = (
+        "szomoru",
+        "szomorus",
+        "lefele_zaro",
+        "lefele_huzott",
+        "kifele_lefele",
+        "kulso_harmad_lefele",
+        "lateralis_fedett",
+        "lateralis_sullyed",
+        "sullyedo",
+        "raul",
+        "fedett_lateralis",
+    )
+    return any(term in value_key for term in sad_eye_terms)
+
+
+def _outer_corner_upturn_rationale_is_weak(value: str | None) -> bool:
+    value_key = _profile_depth_key(value)
+    weak_terms = (
+        "kisse",
+        "enyhen",
+        "latszik",
+        "benyomas",
+        "perspektiva",
+        "torzitott",
+        "vaku",
+        "nem_igazolhato",
+        "szomoru",
+        "lefele_zaro",
+        "lefele_huzott",
+        "lateralis",
+        "kulso_harmad",
+    )
+    if "egyertelmuen" in value_key or "egyertelmu" in value_key:
+        return False
+    return any(term in value_key for term in weak_terms)
 
 
 def _calibrate_profile_depth_from_notes(

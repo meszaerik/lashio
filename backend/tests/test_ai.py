@@ -770,6 +770,93 @@ def test_eye_photo_analysis_validates_outer_corner_direction(
     )
 
 
+def test_eye_photo_analysis_blocks_sad_eye_upturn_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A fotok elemzesre alkalmasak.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.78,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandulas-kerekitett",
+            eye_spacing="atlagos",
+            outer_corner_direction="lefele zaro / szomoru hatasu",
+            eyelid_state="enyhen fedett lateralis szemhej",
+            orbital_depth="enyhen melyen ulo",
+            profile_depth_notes="A profilfoto ertelmezheto.",
+            brow_position="kozepes",
+            natural_lash_density="kozepes",
+            natural_lash_direction="vegyes",
+            natural_lash_load_capacity="kozepes",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    outer_corner_validation = EyePhotoOuterCornerValidationOutput(
+        validated_outer_corner_direction="enyhen felfele tarto",
+        confidence=0.88,
+        should_override_current=True,
+        rationale=(
+            "A kulso szemzugpont kisse magasabban latszik, de a kulso harmad "
+            "szomoru/lefele zaro benyomasa a kozeli vaku miatt bizonytalan."
+        ),
+    )
+    fake_client = FakeOpenAIClient(
+        FakeResponses(parsed_response=[analysis_output, outer_corner_validation])
+    )
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemkozeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.features.outer_corner_direction == "lefele zaro / szomoru hatasu"
+    assert any("validalas elutasitva" in warning for warning in result.warnings)
+
+
 def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
