@@ -8,12 +8,23 @@ import {
   Save,
   Sparkles,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
 type StylingRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
 type LashmapDraftStatus = "ready" | "caution" | "fallback" | "blocked";
+type StylingType =
+  | "doll"
+  | "cat_eye"
+  | "squirrel"
+  | "wet"
+  | "lami"
+  | "anime"
+  | "fox"
+  | "eyeliner";
+type LashmapSource = "ai" | "template" | "manual";
 
 type EyePhotoFeatureSet = {
   ai_suggested_eye_shape: string;
@@ -146,9 +157,9 @@ type LashmapDraftResponse = {
   guide_slug?: string | null;
   guide_name_hu?: string | null;
   selected_styling?: string | null;
-  styling_type?: string | null;
+  styling_type?: StylingType | null;
   name: string;
-  source: "ai" | "template" | "manual";
+  source: LashmapSource;
   notes?: string | null;
   zones: LashmapDraftZone[];
   warnings: string[];
@@ -156,6 +167,10 @@ type LashmapDraftResponse = {
   linked_knowledge_items: EyeShapeGuideLinkedKnowledgeItem[];
   requires_caution: boolean;
   fallback_reason?: string | null;
+};
+
+type CreatedLashmapResponse = {
+  id: number;
 };
 
 const reviewStatusLabels: Record<ReviewStatus, string> = {
@@ -187,6 +202,7 @@ function notifyValidationReportChanged() {
 }
 
 export function EyePhotoAnalysisForm() {
+  const router = useRouter();
   const [workspaceId, setWorkspaceId] = useState("1");
   const [clientId, setClientId] = useState("1");
   const [fullFacePhoto, setFullFacePhoto] = useState<File | null>(null);
@@ -325,7 +341,7 @@ export function EyePhotoAnalysisForm() {
       );
       setReadiness(result.styling_readiness);
       setRecommendation(null);
-    setLashmapDraft(null);
+      setLashmapDraft(null);
       setMessage("Review mentve.");
       notifyValidationReportChanged();
     } finally {
@@ -388,7 +404,7 @@ export function EyePhotoAnalysisForm() {
     }
 
     setIsGeneratingLashmap(true);
-    setMessage("Lashmap draft generalasa...");
+    setMessage("Lashmap generalasa es szerkeszto megnyitasa...");
 
     try {
       const response = await fetch(
@@ -413,11 +429,53 @@ export function EyePhotoAnalysisForm() {
 
       const result = (await response.json()) as LashmapDraftResponse;
       setLashmapDraft(result);
-      setMessage(
-        result.status === "ready" || result.status === "caution"
-          ? "Lashmap draft elkeszult."
-          : result.fallback_reason ?? "Lashmap draft csak ovatos fallbackkent erheto el.",
-      );
+      if (result.status !== "ready" && result.status !== "caution") {
+        setMessage(
+          result.fallback_reason ?? "Lashmap draft csak ovatos fallbackkent erheto el.",
+        );
+        return;
+      }
+      if (!result.styling_type) {
+        setMessage(
+          "A draft elkeszult, de a styling tipusa meg nem mentheto lashmap enum.",
+        );
+        return;
+      }
+      if (result.zones.length === 0) {
+        setMessage("A draft nem tartalmaz mentheto zonakat.");
+        return;
+      }
+
+      const createResponse = await fetch("/api/lashmaps", {
+        body: JSON.stringify({
+          workspace_id: result.workspace_id,
+          client_id: result.client_id,
+          name: result.name,
+          styling_type: result.styling_type,
+          source: result.source,
+          notes: result.notes ?? null,
+          zones: result.zones,
+          is_asymmetric: false,
+          left_zones: null,
+        }),
+        headers: {
+          "content-type": "application/json",
+        },
+        method: "POST",
+      });
+      if (!createResponse.ok) {
+        setMessage(await readApiError(createResponse));
+        return;
+      }
+
+      const created = (await createResponse.json()) as CreatedLashmapResponse;
+      if (!Number.isInteger(created.id) || created.id < 1) {
+        setMessage("A lashmap mentese sikerultelen: hianyzo azonosito.");
+        return;
+      }
+
+      setMessage("Lashmap mentve, szerkeszto megnyitasa...");
+      router.push(`/lashmaps/${created.id}`);
     } finally {
       setIsGeneratingLashmap(false);
     }
