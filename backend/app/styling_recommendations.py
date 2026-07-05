@@ -66,6 +66,110 @@ EYE_SHAPE_ALIASES: dict[str, str] = {
     "alacsony_szemoldok": "low_brow",
 }
 
+EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "asymmetric",
+        (
+            "aszimmetrikus",
+            "aszimmetria",
+            "asymmetric",
+        ),
+    ),
+    (
+        "wide_set",
+        (
+            "tavol_ulo",
+            "tavolabb_ulo",
+            "wide_set",
+        ),
+    ),
+    (
+        "close_set",
+        (
+            "kozel_ulo",
+            "kozelebb_ulo",
+            "close_set",
+        ),
+    ),
+    (
+        "deep_set",
+        (
+            "melyen_ulo",
+            "melyebben_ulo",
+            "melyebb",
+            "deep_set",
+        ),
+    ),
+    (
+        "protruding",
+        (
+            "kidulledo",
+            "protruding",
+        ),
+    ),
+    (
+        "downturned",
+        (
+            "lefele_ivelo",
+            "lefele",
+            "szomoru",
+            "downturned",
+        ),
+    ),
+    (
+        "upturned",
+        (
+            "felfele_ivelo",
+            "felfele",
+            "upturned",
+        ),
+    ),
+    (
+        "sagging_lid",
+        (
+            "megereszkedett",
+            "ralogo",
+            "logo_szemhej",
+            "sagging_lid",
+        ),
+    ),
+    (
+        "hooded",
+        (
+            "rejtett_szemheju",
+            "rejtett_szemhej",
+            "fedett",
+            "takart",
+            "hooded",
+        ),
+    ),
+    (
+        "small_narrow",
+        (
+            "kicsi",
+            "keskeny",
+            "small_narrow",
+        ),
+    ),
+    (
+        "almond",
+        (
+            "mandula",
+            "mandulas",
+            "mandulavagas",
+            "almond",
+        ),
+    ),
+    (
+        "round",
+        (
+            "kerek",
+            "kerekebb",
+            "round",
+        ),
+    ),
+)
+
 
 def create_styling_recommendations_for_analysis(
     connection: sqlite3.Connection,
@@ -183,16 +287,17 @@ def _find_approved_eye_shape_guide(
     connection: sqlite3.Connection,
     eye_shape_input: str,
 ) -> EyeShapeGuide | None:
-    input_key = _canonical_eye_shape_key(eye_shape_input)
+    input_keys = _candidate_eye_shape_keys(eye_shape_input)
     summaries = list_eye_shape_guides(connection, status=EyeShapeGuideStatus.APPROVED)
-    for summary in summaries:
-        guide_keys = {
-            _canonical_eye_shape_key(summary.eye_shape_type),
-            _canonical_eye_shape_key(summary.slug),
-            _canonical_eye_shape_key(summary.name_hu),
-        }
-        if input_key in guide_keys:
-            return get_eye_shape_guide(connection, summary.id)
+    for input_key in input_keys:
+        for summary in summaries:
+            guide_keys = {
+                _canonical_eye_shape_key(summary.eye_shape_type),
+                _canonical_eye_shape_key(summary.slug),
+                _canonical_eye_shape_key(summary.name_hu),
+            }
+            if input_key in guide_keys:
+                return get_eye_shape_guide(connection, summary.id)
     return None
 
 
@@ -326,6 +431,22 @@ def _store_recommendations(
 def _canonical_eye_shape_key(value: str) -> str:
     normalized = _normalize_text(value)
     return EYE_SHAPE_ALIASES.get(normalized, normalized)
+
+
+def _candidate_eye_shape_keys(value: str) -> list[str]:
+    normalized = _normalize_text(value)
+    candidates: list[str] = []
+    _append_unique(candidates, EYE_SHAPE_ALIASES.get(normalized))
+    for canonical_key, patterns in EYE_SHAPE_KEYWORD_GROUPS:
+        if any(pattern in normalized for pattern in patterns):
+            _append_unique(candidates, canonical_key)
+    _append_unique(candidates, normalized)
+    return candidates
+
+
+def _append_unique(values: list[str], value: str | None) -> None:
+    if value is not None and value not in values:
+        values.append(value)
 
 
 def _normalize_text(value: str) -> str:

@@ -1141,6 +1141,46 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
     assert stored_payload["recommendations"][0]["styling"] == "Squirrel"
 
 
+def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        guide = _approve_guide_for_styling_recommendation(connection, "almond")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape=(
+                "feltetelezhetoen mandulas-kerekhez kozelito, nyitottabb szemres"
+            ),
+            review_status="approved",
+            confidence=0.78,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.READY
+    assert result.guide_id == guide.id
+    assert result.guide_slug == "almond"
+    assert result.recommendations[0].styling == "Squirrel"
+
+
 def test_styling_recommendation_falls_back_without_approved_guide(
     tmp_path: Path,
 ) -> None:
