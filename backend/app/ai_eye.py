@@ -75,6 +75,14 @@ class EyeShapeGuideOption:
     name_hu: str
 
 
+@dataclass(frozen=True)
+class EyePhotoAnalysisLabelRefreshResult:
+    scanned_count: int
+    updated_count: int
+    skipped_count: int
+    updated_analysis_ids: tuple[int, ...]
+
+
 DEFAULT_EYE_SHAPE_GUIDE_OPTIONS: tuple[EyeShapeGuideOption, ...] = (
     EyeShapeGuideOption("wide_set", "wide_set", "tavol ulo szem"),
     EyeShapeGuideOption("close_set", "close_set", "kozel ulo szem"),
@@ -157,7 +165,7 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("hooded", ("rejtett_szemheju", "rejtett_szemhej", "fedett", "takart", "hooded")),
     ("small_narrow", ("kicsi", "keskeny", "small_narrow")),
     ("almond", ("mandula", "mandulas", "mandulavagas", "almond")),
-    ("round", ("kerek_szem", "kerekebb_szem", "round")),
+    ("round", ("kerek", "kerekebb", "kerekes", "kerek_szem", "round")),
 )
 
 EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
@@ -1342,6 +1350,75 @@ def get_eye_photo_validation_report(
     )
 
 
+def refresh_eye_photo_analysis_labels(
+    connection: sqlite3.Connection,
+    *,
+    workspace_id: int | None = None,
+    dry_run: bool = False,
+) -> EyePhotoAnalysisLabelRefreshResult:
+    params: tuple[int, ...] = ()
+    where_clause = ""
+    if workspace_id is not None:
+        where_clause = "WHERE workspace_id = ?"
+        params = (workspace_id,)
+
+    rows = connection.execute(
+        f"""
+        SELECT *
+        FROM analyses
+        {where_clause}
+        ORDER BY id
+        """,
+        params,
+    ).fetchall()
+
+    updated_analysis_ids: list[int] = []
+    skipped_count = 0
+    for row in rows:
+        refreshed_label = _suggested_eye_shape_from_row(row)
+        if refreshed_label is None:
+            skipped_count += 1
+            continue
+
+        refreshed_eye_features_json = _refreshed_eye_features_json(
+            row["eye_features_json"],
+            refreshed_label,
+        )
+        current_label = _optional_text(row["ai_suggested_eye_shape"])
+        current_eye_features_json = _normalized_json_string(row["eye_features_json"])
+        if (
+            current_label == refreshed_label
+            and current_eye_features_json == refreshed_eye_features_json
+        ):
+            continue
+
+        updated_analysis_ids.append(int(row["id"]))
+        if dry_run:
+            continue
+
+        connection.execute(
+            """
+            UPDATE analyses
+            SET
+                ai_suggested_eye_shape = ?,
+                eye_features_json = ?,
+                updated_at = datetime('now')
+            WHERE id = ?
+            """,
+            (refreshed_label, refreshed_eye_features_json, int(row["id"])),
+        )
+
+    if not dry_run and updated_analysis_ids:
+        connection.commit()
+
+    return EyePhotoAnalysisLabelRefreshResult(
+        scanned_count=len(rows),
+        updated_count=len(updated_analysis_ids),
+        skipped_count=skipped_count,
+        updated_analysis_ids=tuple(updated_analysis_ids),
+    )
+
+
 def _get_analysis_row(
     connection: sqlite3.Connection,
     *,
@@ -1572,6 +1649,25 @@ def _suggested_eye_shape_from_row(row: sqlite3.Row) -> str | None:
         needs_new_photo=bool(row["needs_new_photo"]),
     )
     return _fixed_eye_shape_label(calibrated_eye_shape) or calibrated_eye_shape
+
+
+def _refreshed_eye_features_json(
+    raw_value: Any,
+    refreshed_label: str,
+) -> str:
+    eye_features = _json_mapping(raw_value)
+    eye_features["ai_suggested_eye_shape"] = refreshed_label
+
+    raw_features = eye_features.get("features")
+    features = dict(raw_features) if isinstance(raw_features, dict) else {}
+    features["ai_suggested_eye_shape"] = refreshed_label
+    eye_features["features"] = features
+
+    return json.dumps(eye_features, ensure_ascii=False, sort_keys=True)
+
+
+def _normalized_json_string(raw_value: Any) -> str:
+    return json.dumps(_json_mapping(raw_value), ensure_ascii=False, sort_keys=True)
 
 
 def _json_mapping(raw_value: Any) -> dict[str, Any]:
