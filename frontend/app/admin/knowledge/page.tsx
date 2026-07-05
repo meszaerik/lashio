@@ -209,6 +209,7 @@ export default async function KnowledgeAdminPage({
   const adminReviewReport = adminReviewResult.report;
   const firstReviewTaskIssue =
     adminReviewReport?.issues.find((issue) => issue.item_id) ?? null;
+  const hasActiveReviewFilters = Boolean(activeStatus || activeType || activeCategory);
 
   function filterHref(next: {
     status?: KnowledgeStatus | null;
@@ -257,6 +258,74 @@ export default async function KnowledgeAdminPage({
     }
     const query = urlParams.toString();
     return query ? `/admin/knowledge?${query}` : "/admin/knowledge";
+  }
+
+  function renderKnowledgeList() {
+    if (error) {
+      return (
+        <section className="admin-empty-state" aria-live="polite">
+          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Backend kapcsolat nem elerheto</h2>
+          <p>{error}</p>
+        </section>
+      );
+    }
+
+    if (items.length === 0) {
+      return (
+        <section className="admin-empty-state" aria-live="polite">
+          <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
+          <h2>Nincs megjelenitheto tudaselem</h2>
+          <p>Az AI kinyeres utan itt jelennek meg az ellenorzesre varo elemek.</p>
+        </section>
+      );
+    }
+
+    return (
+      <section className="knowledge-list" aria-label="Kinyert tudaselemek">
+        {items.map((item) => {
+          const categoryLabel = knowledgeCategoryLabel(item);
+          return (
+            <Link
+              className="knowledge-card knowledge-card-link"
+              href={`/admin/knowledge/${item.id}`}
+              key={item.id}
+            >
+              <div className="knowledge-card-main">
+                <div className="knowledge-card-topline">
+                  <span className={`knowledge-status status-${item.status}`}>
+                    {statusLabelByValue[item.status]}
+                  </span>
+                  <span className="knowledge-type">
+                    {typeLabelByValue[item.item_type]}
+                  </span>
+                  {categoryLabel ? (
+                    <span className="knowledge-category">{categoryLabel}</span>
+                  ) : null}
+                </div>
+                <h2>{item.title}</h2>
+                <p>{item.body}</p>
+                {item.source_quote ? <blockquote>{item.source_quote}</blockquote> : null}
+                {item.review_notes ? (
+                  <p className="knowledge-review-card-note">
+                    Review: {item.review_notes}
+                  </p>
+                ) : null}
+                <span className="knowledge-open-label">Reszletek</span>
+              </div>
+
+              <aside className="knowledge-source" aria-label="Forras">
+                <span>{item.source_document_name ?? "Ismeretlen PDF"}</span>
+                <strong>{item.source_page}. oldal</strong>
+                {item.rendered_page_image_path ? (
+                  <small>{item.rendered_page_image_path}</small>
+                ) : null}
+              </aside>
+            </Link>
+          );
+        })}
+      </section>
+    );
   }
 
   return (
@@ -355,6 +424,8 @@ export default async function KnowledgeAdminPage({
           </div>
         </div>
       </section>
+
+      {hasActiveReviewFilters ? renderKnowledgeList() : null}
 
       {coverage ? (
         <section className="knowledge-coverage-panel" aria-label="Jovahagyott tudastar allapota">
@@ -634,65 +705,7 @@ export default async function KnowledgeAdminPage({
         )}
       </section>
 
-      {error ? (
-        <section className="admin-empty-state" aria-live="polite">
-          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Backend kapcsolat nem elerheto</h2>
-          <p>{error}</p>
-        </section>
-      ) : items.length === 0 ? (
-        <section className="admin-empty-state" aria-live="polite">
-          <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Nincs megjelenitheto tudaselem</h2>
-          <p>Az AI kinyeres utan itt jelennek meg az ellenorzesre varo elemek.</p>
-        </section>
-      ) : (
-        <section className="knowledge-list" aria-label="Kinyert tudaselemek">
-          {items.map((item) => {
-            const categoryLabel = knowledgeCategoryLabel(item);
-            return (
-              <Link
-                className="knowledge-card knowledge-card-link"
-                href={`/admin/knowledge/${item.id}`}
-                key={item.id}
-              >
-                <div className="knowledge-card-main">
-                  <div className="knowledge-card-topline">
-                    <span className={`knowledge-status status-${item.status}`}>
-                      {statusLabelByValue[item.status]}
-                    </span>
-                    <span className="knowledge-type">
-                      {typeLabelByValue[item.item_type]}
-                    </span>
-                    {categoryLabel ? (
-                      <span className="knowledge-category">{categoryLabel}</span>
-                    ) : null}
-                  </div>
-                  <h2>{item.title}</h2>
-                  <p>{item.body}</p>
-                  {item.source_quote ? (
-                    <blockquote>{item.source_quote}</blockquote>
-                  ) : null}
-                  {item.review_notes ? (
-                    <p className="knowledge-review-card-note">
-                      Review: {item.review_notes}
-                    </p>
-                  ) : null}
-                  <span className="knowledge-open-label">Reszletek</span>
-                </div>
-
-                <aside className="knowledge-source" aria-label="Forras">
-                  <span>{item.source_document_name ?? "Ismeretlen PDF"}</span>
-                  <strong>{item.source_page}. oldal</strong>
-                  {item.rendered_page_image_path ? (
-                    <small>{item.rendered_page_image_path}</small>
-                  ) : null}
-                </aside>
-              </Link>
-            );
-          })}
-        </section>
-      )}
+      {hasActiveReviewFilters ? null : renderKnowledgeList()}
     </main>
   );
 }
