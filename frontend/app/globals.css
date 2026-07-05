@@ -484,7 +484,8 @@ h2 {
 }
 
 .knowledge-status,
-.knowledge-type {
+.knowledge-type,
+.knowledge-category {
   display: inline-flex;
   min-height: 26px;
   align-items: center;
@@ -523,6 +524,11 @@ h2 {
 .knowledge-type {
   background: color-mix(in srgb, var(--info) 13%, transparent);
   color: var(--info);
+}
+
+.knowledge-category {
+  background: color-mix(in srgb, var(--premium) 19%, transparent);
+  color: var(--premium);
 }
 
 .knowledge-card h2 {

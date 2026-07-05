@@ -76,6 +76,7 @@ def get_extracted_knowledge_items(
     status: KnowledgeItemStatus | None = None,
     item_type: KnowledgeItemType | None = None,
     source_document_id: int | None = Query(default=None, ge=1),
+    generated_by: str | None = Query(default=None, max_length=80),
 ) -> list[ExtractedKnowledgeItem]:
     connection = connect()
     try:
@@ -84,6 +85,7 @@ def get_extracted_knowledge_items(
             status=status,
             item_type=item_type,
             source_document_id=source_document_id,
+            generated_by=generated_by,
         )
     finally:
         connection.close()

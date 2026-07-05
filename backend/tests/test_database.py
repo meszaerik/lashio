@@ -1369,6 +1369,53 @@ def test_list_extracted_knowledge_items_filters_by_status_and_type(tmp_path: Pat
     assert approved_warnings[0].source_page == 2
 
 
+def test_list_extracted_knowledge_items_filters_by_generated_metadata(
+    tmp_path: Path,
+) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Styling detail jelolt: Doll",
+            body="Doll styling szakmai reszlet.",
+            metadata={"generated_by": "styling_detail_candidates"},
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Kezi styling szabaly",
+            body="Normal kinyert styling szabaly.",
+            metadata={"generated_by": "pdf_page_analysis"},
+        )
+
+        generated_items = list_extracted_knowledge_items(
+            connection,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            generated_by="styling_detail_candidates",
+        )
+    finally:
+        connection.close()
+
+    assert [item.title for item in generated_items] == ["Styling detail jelolt: Doll"]
+    assert generated_items[0].metadata["generated_by"] == "styling_detail_candidates"
+
+
 def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: Path) -> None:
     database_url = _prepare_rendered_source_document(tmp_path, page_count=3)
 
@@ -1598,6 +1645,62 @@ def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch
             "metadata": {},
         }
     ]
+
+
+def test_extracted_knowledge_items_api_filters_generated_metadata(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = _prepare_rendered_source_document(tmp_path, page_count=2)
+
+    connection = connect(database_url)
+    try:
+        extract_registered_source_page_texts(
+            connection,
+            page_text_extractor=lambda pdf_path, page_number: f"Oldal {page_number}",
+            project_root=tmp_path,
+        )
+        document = list_source_documents(connection)[0]
+        expected = create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=1,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Styling detail jelolt: Cat Eye",
+            body="Cat Eye styling detail.",
+            metadata={"generated_by": "styling_detail_candidates"},
+        )
+        create_extracted_knowledge_item(
+            connection,
+            source_document_id=document.id,
+            source_page=2,
+            item_type=KnowledgeItemType.STYLING_RULE,
+            status=KnowledgeItemStatus.PENDING_REVIEW,
+            title="Masik styling szabaly",
+            body="Nem styling detail candidate.",
+            metadata={"generated_by": "pdf_page_analysis"},
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            "/knowledge/extracted-items",
+            params={
+                "status": KnowledgeItemStatus.PENDING_REVIEW.value,
+                "item_type": KnowledgeItemType.STYLING_RULE.value,
+                "generated_by": "styling_detail_candidates",
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json() == [expected.model_dump(mode="json")]
 
 
 def test_approved_knowledge_items_api_matches_approved_search(

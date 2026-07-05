@@ -450,6 +450,7 @@ def list_extracted_knowledge_items(
     status: KnowledgeItemStatus | None = None,
     item_type: KnowledgeItemType | None = None,
     source_document_id: int | None = None,
+    generated_by: str | None = None,
 ) -> list[ExtractedKnowledgeItem]:
     clauses: list[str] = []
     parameters: list[int | str] = []
@@ -462,6 +463,10 @@ def list_extracted_knowledge_items(
     if source_document_id is not None:
         clauses.append("extracted_knowledge_items.source_document_id = ?")
         parameters.append(source_document_id)
+    generated_by_filter = generated_by.strip() if generated_by is not None else ""
+    if generated_by_filter:
+        clauses.append("json_extract(extracted_knowledge_items.metadata_json, '$.generated_by') = ?")
+        parameters.append(generated_by_filter)
 
     where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = connection.execute(

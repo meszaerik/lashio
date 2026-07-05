@@ -33,6 +33,8 @@ type KnowledgeType =
   | "curl_recommendation"
   | "warning";
 
+type KnowledgeCategory = "styling_detail_candidates";
+
 type ExtractedKnowledgeItem = {
   id: number;
   source_document_id: number;
@@ -109,6 +111,7 @@ type KnowledgeReviewReport = {
 type SearchParams = {
   status?: string | string[];
   item_type?: string | string[];
+  category?: string | string[];
   approved_q?: string | string[];
   approved_item_type?: string | string[];
 };
@@ -126,6 +129,12 @@ type StatusOption = {
 type TypeOption = {
   value: KnowledgeType;
   label: string;
+};
+
+type CategoryOption = {
+  value: KnowledgeCategory;
+  label: string;
+  generatedBy: string;
 };
 
 const API_BASE_URL =
@@ -148,6 +157,14 @@ const typeOptions: TypeOption[] = [
   { value: "warning", label: "Figyelmeztetes" },
 ];
 
+const categoryOptions: CategoryOption[] = [
+  {
+    value: "styling_detail_candidates",
+    label: "Styling detail jeloltek",
+    generatedBy: "styling_detail_candidates",
+  },
+];
+
 const statusLabelByValue = Object.fromEntries(
   statusOptions.map((option) => [option.value, option.label]),
 ) as Record<KnowledgeStatus, string>;
@@ -155,6 +172,10 @@ const statusLabelByValue = Object.fromEntries(
 const typeLabelByValue = Object.fromEntries(
   typeOptions.map((option) => [option.value, option.label]),
 ) as Record<KnowledgeType, string>;
+
+const categoryLabelByValue = Object.fromEntries(
+  categoryOptions.map((option) => [option.value, option.label]),
+) as Record<KnowledgeCategory, string>;
 
 const reviewSeverityLabelByValue: Record<KnowledgeReviewIssueSeverity, string> = {
   action: "Teendo",
@@ -168,11 +189,12 @@ export default async function KnowledgeAdminPage({
   const params = (await searchParams) ?? {};
   const activeStatus = parseStatus(firstParam(params.status));
   const activeType = parseType(firstParam(params.item_type));
+  const activeCategory = parseCategory(firstParam(params.category));
   const approvedQuery = normalizeQuery(firstParam(params.approved_q));
   const approvedType = parseType(firstParam(params.approved_item_type));
   const [reviewResult, approvedResult, coverageResult, adminReviewResult] =
     await Promise.all([
-      fetchKnowledgeItems(activeStatus, activeType),
+      fetchKnowledgeItems(activeStatus, activeType, activeCategory),
       fetchApprovedKnowledgeItems({
         itemType: approvedType,
         q: approvedQuery,
@@ -191,9 +213,12 @@ export default async function KnowledgeAdminPage({
   function filterHref(next: {
     status?: KnowledgeStatus | null;
     itemType?: KnowledgeType | null;
+    category?: KnowledgeCategory | null;
   }) {
     const nextStatus = next.status === undefined ? activeStatus : next.status;
     const nextType = next.itemType === undefined ? activeType : next.itemType;
+    const nextCategory =
+      next.category === undefined ? activeCategory : next.category;
     const urlParams = new URLSearchParams();
     if (nextStatus) {
       urlParams.set("status", nextStatus);
@@ -201,8 +226,22 @@ export default async function KnowledgeAdminPage({
     if (nextType) {
       urlParams.set("item_type", nextType);
     }
+    if (nextCategory) {
+      urlParams.set("category", nextCategory);
+    }
     const query = urlParams.toString();
     return query ? `/admin/knowledge?${query}` : "/admin/knowledge";
+  }
+
+  function categoryHref(category: KnowledgeCategory | null) {
+    if (!category) {
+      return filterHref({ category: null });
+    }
+    return filterHref({
+      status: activeStatus ?? "pending_review",
+      itemType: activeType ?? "styling_rule",
+      category,
+    });
   }
 
   function approvedResetHref() {
@@ -212,6 +251,9 @@ export default async function KnowledgeAdminPage({
     }
     if (activeType) {
       urlParams.set("item_type", activeType);
+    }
+    if (activeCategory) {
+      urlParams.set("category", activeCategory);
     }
     const query = urlParams.toString();
     return query ? `/admin/knowledge?${query}` : "/admin/knowledge";
@@ -286,6 +328,32 @@ export default async function KnowledgeAdminPage({
             ))}
           </div>
         </div>
+
+        <div className="filter-group">
+          <div className="filter-heading">
+            <ClipboardCheck aria-hidden="true" size={17} strokeWidth={1.9} />
+            <span>Kategoria</span>
+          </div>
+          <div className="filter-scroll">
+            <Link
+              aria-current={!activeCategory ? "page" : undefined}
+              className="filter-chip"
+              href={categoryHref(null)}
+            >
+              Osszes
+            </Link>
+            {categoryOptions.map(({ value, label }) => (
+              <Link
+                aria-current={activeCategory === value ? "page" : undefined}
+                className="filter-chip"
+                href={categoryHref(value)}
+                key={value}
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
+        </div>
       </section>
 
       {coverage ? (
@@ -326,7 +394,11 @@ export default async function KnowledgeAdminPage({
             {coverage.by_type.map((item) => (
               <Link
                 className="knowledge-coverage-type"
-                href={filterHref({ status: "approved", itemType: item.item_type })}
+                href={filterHref({
+                  status: "approved",
+                  itemType: item.item_type,
+                  category: null,
+                })}
                 key={item.item_type}
               >
                 <span>{typeLabelByValue[item.item_type]}</span>
@@ -385,7 +457,11 @@ export default async function KnowledgeAdminPage({
             {adminReviewReport.status_counts.map((item) => (
               <Link
                 className={`knowledge-review-status status-${item.status}`}
-                href={filterHref({ status: item.status })}
+                href={filterHref({
+                  status: item.status,
+                  itemType: null,
+                  category: null,
+                })}
                 key={item.status}
               >
                 <span>{statusLabelByValue[item.status]}</span>
@@ -479,6 +555,9 @@ export default async function KnowledgeAdminPage({
         <form className="approved-search-form">
           {activeStatus ? <input name="status" type="hidden" value={activeStatus} /> : null}
           {activeType ? <input name="item_type" type="hidden" value={activeType} /> : null}
+          {activeCategory ? (
+            <input name="category" type="hidden" value={activeCategory} />
+          ) : null}
           <label className="approved-search-field" htmlFor="approved-q">
             <span>Kereses</span>
             <input
@@ -569,39 +648,49 @@ export default async function KnowledgeAdminPage({
         </section>
       ) : (
         <section className="knowledge-list" aria-label="Kinyert tudaselemek">
-          {items.map((item) => (
-            <Link className="knowledge-card knowledge-card-link" href={`/admin/knowledge/${item.id}`} key={item.id}>
-              <div className="knowledge-card-main">
-                <div className="knowledge-card-topline">
-                  <span className={`knowledge-status status-${item.status}`}>
-                    {statusLabelByValue[item.status]}
-                  </span>
-                  <span className="knowledge-type">
-                    {typeLabelByValue[item.item_type]}
-                  </span>
+          {items.map((item) => {
+            const categoryLabel = knowledgeCategoryLabel(item);
+            return (
+              <Link
+                className="knowledge-card knowledge-card-link"
+                href={`/admin/knowledge/${item.id}`}
+                key={item.id}
+              >
+                <div className="knowledge-card-main">
+                  <div className="knowledge-card-topline">
+                    <span className={`knowledge-status status-${item.status}`}>
+                      {statusLabelByValue[item.status]}
+                    </span>
+                    <span className="knowledge-type">
+                      {typeLabelByValue[item.item_type]}
+                    </span>
+                    {categoryLabel ? (
+                      <span className="knowledge-category">{categoryLabel}</span>
+                    ) : null}
+                  </div>
+                  <h2>{item.title}</h2>
+                  <p>{item.body}</p>
+                  {item.source_quote ? (
+                    <blockquote>{item.source_quote}</blockquote>
+                  ) : null}
+                  {item.review_notes ? (
+                    <p className="knowledge-review-card-note">
+                      Review: {item.review_notes}
+                    </p>
+                  ) : null}
+                  <span className="knowledge-open-label">Reszletek</span>
                 </div>
-                <h2>{item.title}</h2>
-                <p>{item.body}</p>
-                {item.source_quote ? (
-                  <blockquote>{item.source_quote}</blockquote>
-                ) : null}
-                {item.review_notes ? (
-                  <p className="knowledge-review-card-note">
-                    Review: {item.review_notes}
-                  </p>
-                ) : null}
-                <span className="knowledge-open-label">Reszletek</span>
-              </div>
 
-              <aside className="knowledge-source" aria-label="Forras">
-                <span>{item.source_document_name ?? "Ismeretlen PDF"}</span>
-                <strong>{item.source_page}. oldal</strong>
-                {item.rendered_page_image_path ? (
-                  <small>{item.rendered_page_image_path}</small>
-                ) : null}
-              </aside>
-            </Link>
-          ))}
+                <aside className="knowledge-source" aria-label="Forras">
+                  <span>{item.source_document_name ?? "Ismeretlen PDF"}</span>
+                  <strong>{item.source_page}. oldal</strong>
+                  {item.rendered_page_image_path ? (
+                    <small>{item.rendered_page_image_path}</small>
+                  ) : null}
+                </aside>
+              </Link>
+            );
+          })}
         </section>
       )}
     </main>
@@ -696,6 +785,7 @@ async function fetchKnowledgeAdminReviewReport(): Promise<{
 async function fetchKnowledgeItems(
   status: KnowledgeStatus | undefined,
   itemType: KnowledgeType | undefined,
+  category: KnowledgeCategory | undefined,
 ): Promise<{ items: ExtractedKnowledgeItem[]; error: string | null }> {
   const url = new URL("/knowledge/extracted-items", API_BASE_URL);
   if (status) {
@@ -703,6 +793,10 @@ async function fetchKnowledgeItems(
   }
   if (itemType) {
     url.searchParams.set("item_type", itemType);
+  }
+  const generatedBy = categoryGeneratedBy(category);
+  if (generatedBy) {
+    url.searchParams.set("generated_by", generatedBy);
   }
 
   try {
@@ -742,6 +836,31 @@ function parseType(value: string | undefined): KnowledgeType | undefined {
   return typeOptions.some((option) => option.value === value)
     ? (value as KnowledgeType)
     : undefined;
+}
+
+function parseCategory(value: string | undefined): KnowledgeCategory | undefined {
+  return categoryOptions.some((option) => option.value === value)
+    ? (value as KnowledgeCategory)
+    : undefined;
+}
+
+function categoryGeneratedBy(
+  category: KnowledgeCategory | undefined,
+): string | undefined {
+  return categoryOptions.find((option) => option.value === category)?.generatedBy;
+}
+
+function knowledgeCategoryLabel(
+  item: ExtractedKnowledgeItem,
+): string | undefined {
+  const generatedBy =
+    typeof item.metadata.generated_by === "string"
+      ? item.metadata.generated_by
+      : undefined;
+  const category = categoryOptions.find(
+    (option) => option.generatedBy === generatedBy,
+  );
+  return category ? categoryLabelByValue[category.value] : undefined;
 }
 
 function reviewIssueMeta(issue: KnowledgeReviewIssue): string {
