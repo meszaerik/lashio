@@ -167,7 +167,16 @@ def _insert_analysis_row(
     return int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
 
 
-def _approve_guide_for_styling_recommendation(connection, slug: str):
+def _approve_guide_for_styling_recommendation(
+    connection,
+    slug: str,
+    *,
+    recommended_stylings: list[str] | None = None,
+    avoid_stylings: list[str] | None = None,
+    recommended_curls: list[str] | None = None,
+    avoid_curls: list[str] | None = None,
+    warnings: list[str] | None = None,
+):
     guide_summary = next(
         guide for guide in list_eye_shape_guides(connection) if guide.slug == slug
     )
@@ -176,14 +185,22 @@ def _approve_guide_for_styling_recommendation(connection, slug: str):
         guide_summary.id,
         EyeShapeGuideUpdate(
             styling_goal="A tekintet aranyos, kontrollalt harmonizalasa.",
-            recommended_stylings=["Squirrel", "Doll"],
-            avoid_stylings=["Cat Eye"],
-            recommended_curls=["C", "CC"],
-            avoid_curls=["D"],
+            recommended_stylings=(
+                ["Squirrel", "Doll"]
+                if recommended_stylings is None
+                else recommended_stylings
+            ),
+            avoid_stylings=["Cat Eye"] if avoid_stylings is None else avoid_stylings,
+            recommended_curls=(
+                ["C", "CC"] if recommended_curls is None else recommended_curls
+            ),
+            avoid_curls=["D"] if avoid_curls is None else avoid_curls,
             length_logic="A leghosszabb pont ne fusson ki tul erosen a kulso sarokra.",
             mapping_direction="A kozepso zona kapjon stabil hangsulyt.",
             preferred_effect="nyitottabb, de nem tulsagosan szelesito hatas",
-            warnings=["Keruld a tul eros kulso huzast."],
+            warnings=(
+                ["Keruld a tul eros kulso huzast."] if warnings is None else warnings
+            ),
             status=EyeShapeGuideStatus.APPROVED,
         ),
     )
@@ -1385,6 +1402,7 @@ def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guid
             connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
         )
         guide = _approve_guide_for_styling_recommendation(connection, "almond")
+        _approve_guide_for_styling_recommendation(connection, "round")
         analysis_id = _insert_analysis_row(
             connection,
             workspace_id=workspace_id,
@@ -1406,7 +1424,8 @@ def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guid
 
     assert result.status == StylingRecommendationStatus.READY
     assert result.guide_id == guide.id
-    assert result.guide_slug == "almond"
+    assert result.guide_slug == "almond+round"
+    assert result.guide_name_hu == "mandula szem + kerek szem"
     assert result.recommendations[0].styling == "Squirrel"
 
 
@@ -1425,6 +1444,8 @@ def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide
             connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
         )
         guide = _approve_guide_for_styling_recommendation(connection, "downturned")
+        _approve_guide_for_styling_recommendation(connection, "almond")
+        _approve_guide_for_styling_recommendation(connection, "round")
         analysis_id = _insert_analysis_row(
             connection,
             workspace_id=workspace_id,
@@ -1457,10 +1478,10 @@ def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide
         == "szomoru/lefele ivelo szem + mandula szem + kerek szem"
     )
     assert result.guide_id == guide.id
-    assert result.guide_slug == "downturned"
+    assert result.guide_slug == "downturned+almond+round"
 
 
-def test_styling_recommendation_uses_first_fixed_guide_in_combination(
+def test_styling_recommendation_intersects_fixed_guides_in_combination(
     tmp_path: Path,
 ) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
@@ -1474,8 +1495,24 @@ def test_styling_recommendation_uses_first_fixed_guide_in_combination(
         client_id = int(
             connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
         )
-        round_guide = _approve_guide_for_styling_recommendation(connection, "round")
-        _approve_guide_for_styling_recommendation(connection, "almond")
+        round_guide = _approve_guide_for_styling_recommendation(
+            connection,
+            "round",
+            recommended_stylings=["Doll", "Squirrel", "Cat Eye"],
+            avoid_stylings=["Fox"],
+            recommended_curls=["C", "CC", "D"],
+            avoid_curls=["L"],
+            warnings=["Kerek szem guide figyelmeztetes."],
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "almond",
+            recommended_stylings=["Squirrel", "Doll"],
+            avoid_stylings=["Cat Eye"],
+            recommended_curls=["CC", "D"],
+            avoid_curls=["D"],
+            warnings=["Mandula szem guide figyelmeztetes."],
+        )
         analysis_id = _insert_analysis_row(
             connection,
             workspace_id=workspace_id,
@@ -1496,7 +1533,111 @@ def test_styling_recommendation_uses_first_fixed_guide_in_combination(
     assert result.status == StylingRecommendationStatus.READY
     assert result.effective_eye_shape == "kerek szem + mandula szem"
     assert result.guide_id == round_guide.id
-    assert result.guide_slug == "round"
+    assert result.guide_slug == "round+almond"
+    assert result.guide_name_hu == "kerek szem + mandula szem"
+    assert result.recommended_stylings == ["Doll", "Squirrel"]
+    assert [recommendation.styling for recommendation in result.recommendations] == [
+        "Doll",
+        "Squirrel",
+    ]
+    assert result.avoid_stylings == ["Fox", "Cat Eye"]
+    assert result.recommended_curls == ["CC"]
+    assert result.avoid_curls == ["L", "D"]
+    assert any("Kombinalt szemforma" in warning for warning in result.warnings)
+    assert "kozos ajanlott styling metszetebol" in result.recommendations[0].rationale
+
+
+def test_styling_recommendation_falls_back_when_combination_component_lacks_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "round")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="kerek szem + mandula szem",
+            review_status="approved",
+            confidence=0.82,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.FALLBACK
+    assert result.requires_caution is True
+    assert result.guide_id is None
+    assert result.recommendations == []
+    assert result.fallback_reason is not None
+    assert "minden komponensehez approved EyeShapeGuide" in result.fallback_reason
+
+
+def test_styling_recommendation_falls_back_without_common_combined_styling(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        round_guide = _approve_guide_for_styling_recommendation(
+            connection,
+            "round",
+            recommended_stylings=["Doll"],
+            avoid_stylings=[],
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "almond",
+            recommended_stylings=["Squirrel"],
+            avoid_stylings=[],
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="kerek szem + mandula szem",
+            review_status="approved",
+            confidence=0.82,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.FALLBACK
+    assert result.requires_caution is True
+    assert result.guide_id == round_guide.id
+    assert result.guide_slug == "round+almond"
+    assert result.recommended_stylings == []
+    assert result.recommendations == []
+    assert result.fallback_reason is not None
+    assert "nincs kozos ajanlott styling" in result.fallback_reason
 
 
 def test_styling_recommendation_falls_back_without_approved_guide(

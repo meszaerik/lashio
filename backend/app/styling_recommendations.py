@@ -2,12 +2,15 @@ import json
 import re
 import sqlite3
 import unicodedata
+from dataclasses import dataclass
 from typing import Any
 
 from app.ai_eye import get_eye_photo_analysis_styling_readiness
 from app.eye_shape_guides import get_eye_shape_guide, list_eye_shape_guides
 from app.models import (
     EyeShapeGuide,
+    EyeShapeGuideLinkedKnowledgeItem,
+    EyeShapeGuideSourcePage,
     EyeShapeGuideStatus,
     StylingRecommendationOption,
     StylingRecommendationRequest,
@@ -171,6 +174,25 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+@dataclass(frozen=True)
+class ResolvedEyeShapeGuide:
+    id: int
+    slug: str
+    name_hu: str
+    styling_goal: str | None
+    recommended_stylings: list[str]
+    avoid_stylings: list[str]
+    recommended_curls: list[str]
+    avoid_curls: list[str]
+    length_logic: str | None
+    mapping_direction: str | None
+    preferred_effect: str | None
+    warnings: list[str]
+    source_pages: list[EyeShapeGuideSourcePage]
+    linked_knowledge_items: list[EyeShapeGuideLinkedKnowledgeItem]
+    component_count: int
+
+
 def create_styling_recommendations_for_analysis(
     connection: sqlite3.Connection,
     *,
@@ -213,7 +235,7 @@ def create_styling_recommendations_for_analysis(
         _store_recommendations(connection, response)
         return response
 
-    guide = _find_approved_eye_shape_guide(connection, eye_shape_input)
+    guide = _resolve_approved_eye_shape_guide(connection, eye_shape_input)
     if guide is None:
         response = _fallback_response(
             analysis_id=analysis_id,
@@ -222,10 +244,7 @@ def create_styling_recommendations_for_analysis(
             decision_basis=readiness.decision_basis,
             eye_shape_input=eye_shape_input,
             effective_eye_shape=readiness.effective_eye_shape,
-            reason=(
-                "Ehhez a szemformahoz nincs approved EyeShapeGuide. "
-                "Eles styling ajanlast csak szakmailag jovahagyott guide alapjan adj."
-            ),
+            reason=_missing_approved_guide_reason(eye_shape_input),
             warnings=readiness.warnings,
         )
         _store_recommendations(connection, response)
@@ -249,9 +268,7 @@ def create_styling_recommendations_for_analysis(
     fallback_reason = None
     if not recommendations:
         status = StylingRecommendationStatus.FALLBACK
-        fallback_reason = (
-            "Az approved EyeShapeGuide meg nem tartalmaz ajanlott styling listat."
-        )
+        fallback_reason = _empty_recommendation_reason(guide)
 
     response = StylingRecommendationResponse(
         analysis_id=analysis_id,
@@ -283,6 +300,25 @@ def create_styling_recommendations_for_analysis(
     return response
 
 
+def _resolve_approved_eye_shape_guide(
+    connection: sqlite3.Connection,
+    eye_shape_input: str,
+) -> ResolvedEyeShapeGuide | None:
+    parts = _eye_shape_label_parts(eye_shape_input)
+    if len(parts) <= 1:
+        guide = _find_approved_eye_shape_guide(connection, eye_shape_input)
+        return _resolved_eye_shape_guide([guide]) if guide is not None else None
+
+    guides: list[EyeShapeGuide] = []
+    for part in parts:
+        guide = _find_approved_eye_shape_guide(connection, part)
+        if guide is None:
+            return None
+        if all(existing.id != guide.id for existing in guides):
+            guides.append(guide)
+    return _resolved_eye_shape_guide(guides)
+
+
 def _find_approved_eye_shape_guide(
     connection: sqlite3.Connection,
     eye_shape_input: str,
@@ -301,8 +337,74 @@ def _find_approved_eye_shape_guide(
     return None
 
 
+def _resolved_eye_shape_guide(
+    guides: list[EyeShapeGuide],
+) -> ResolvedEyeShapeGuide:
+    if not guides:
+        raise ValueError("At least one guide is required.")
+
+    if len(guides) == 1:
+        guide = guides[0]
+        return ResolvedEyeShapeGuide(
+            id=guide.id,
+            slug=guide.slug,
+            name_hu=guide.name_hu,
+            styling_goal=guide.styling_goal,
+            recommended_stylings=list(guide.recommended_stylings),
+            avoid_stylings=list(guide.avoid_stylings),
+            recommended_curls=list(guide.recommended_curls),
+            avoid_curls=list(guide.avoid_curls),
+            length_logic=guide.length_logic,
+            mapping_direction=guide.mapping_direction,
+            preferred_effect=guide.preferred_effect,
+            warnings=list(guide.warnings),
+            source_pages=list(guide.source_pages),
+            linked_knowledge_items=list(guide.linked_knowledge_items),
+            component_count=1,
+        )
+
+    avoid_stylings = _ordered_unique_values(
+        value for guide in guides for value in guide.avoid_stylings
+    )
+    avoid_curls = _ordered_unique_values(
+        value for guide in guides for value in guide.avoid_curls
+    )
+    recommended_stylings = _intersection_values(
+        [guide.recommended_stylings for guide in guides],
+        excluded_values=avoid_stylings,
+    )
+    recommended_curls = _intersection_populated_values(
+        [guide.recommended_curls for guide in guides],
+        excluded_values=avoid_curls,
+    )
+    warnings = _merged_warnings(
+        *[guide.warnings for guide in guides],
+        [
+            "Kombinalt szemforma: az ajanlas csak az approved komponens guide-ok kozos metszetebol keszul."
+        ],
+    )
+
+    return ResolvedEyeShapeGuide(
+        id=guides[0].id,
+        slug=_truncate_text("+".join(guide.slug for guide in guides), 80),
+        name_hu=_truncate_text(" + ".join(guide.name_hu for guide in guides), 120),
+        styling_goal=_combined_guide_text(guides, "styling_goal", 1600),
+        recommended_stylings=recommended_stylings,
+        avoid_stylings=avoid_stylings,
+        recommended_curls=recommended_curls,
+        avoid_curls=avoid_curls,
+        length_logic=_combined_guide_text(guides, "length_logic", 2400),
+        mapping_direction=_combined_guide_text(guides, "mapping_direction", 2000),
+        preferred_effect=_combined_guide_text(guides, "preferred_effect", 1600),
+        warnings=warnings,
+        source_pages=_merged_source_pages(guides),
+        linked_knowledge_items=_merged_linked_knowledge_items(guides),
+        component_count=len(guides),
+    )
+
+
 def _build_ranked_recommendations(
-    guide: EyeShapeGuide,
+    guide: ResolvedEyeShapeGuide,
     warnings: list[str],
 ) -> list[StylingRecommendationOption]:
     avoid_keys = {_normalize_text(value).casefold() for value in guide.avoid_stylings}
@@ -331,10 +433,15 @@ def _build_ranked_recommendations(
     return recommendations
 
 
-def _professional_rationale(styling: str, guide: EyeShapeGuide) -> str:
-    parts = [
-        f"{styling} az approved {guide.name_hu} EyeShapeGuide ajanlott styling listajabol jon."
-    ]
+def _professional_rationale(styling: str, guide: ResolvedEyeShapeGuide) -> str:
+    if guide.component_count > 1:
+        parts = [
+            f"{styling} az approved kombinalt {guide.name_hu} EyeShapeGuide-ok kozos ajanlott styling metszetebol jon."
+        ]
+    else:
+        parts = [
+            f"{styling} az approved {guide.name_hu} EyeShapeGuide ajanlott styling listajabol jon."
+        ]
     if guide.styling_goal:
         parts.append(f"Styling cel: {guide.styling_goal}")
     if guide.mapping_direction:
@@ -344,11 +451,16 @@ def _professional_rationale(styling: str, guide: EyeShapeGuide) -> str:
     return " ".join(parts)
 
 
-def _guest_explanation(styling: str, guide: EyeShapeGuide) -> str:
+def _guest_explanation(styling: str, guide: ResolvedEyeShapeGuide) -> str:
     if guide.preferred_effect:
         return f"A {styling} irany celja a kovetkezo hatas: {guide.preferred_effect}"
     if guide.styling_goal:
         return f"A {styling} irany ezt a latvanyt tamogatja: {guide.styling_goal}"
+    if guide.component_count > 1:
+        return (
+            f"A {styling} irany minden erintett szemforma-komponens approved guide-jaban "
+            "szerepel ajanlott opciokent."
+        )
     return (
         f"A {styling} irany az ehhez a szemformahoz jovahagyott szakmai guide-ban "
         "szerepel ajanlott opciokent."
@@ -460,6 +572,132 @@ def _eye_shape_label_parts(value: str) -> list[str]:
 def _append_unique(values: list[str], value: str | None) -> None:
     if value is not None and value not in values:
         values.append(value)
+
+
+def _ordered_unique_values(values) -> list[str]:
+    unique_values: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = str(value).strip()
+        key = _normalize_text(text)
+        if text and key not in seen:
+            seen.add(key)
+            unique_values.append(text)
+    return unique_values
+
+
+def _intersection_values(
+    value_lists: list[list[str]],
+    *,
+    excluded_values: list[str] | None = None,
+) -> list[str]:
+    if not value_lists:
+        return []
+    normalized_sets = [
+        {_normalize_text(value) for value in values if str(value).strip()}
+        for values in value_lists
+    ]
+    if any(not values for values in normalized_sets):
+        return []
+
+    common_values = set.intersection(*normalized_sets)
+    excluded = {
+        _normalize_text(value)
+        for value in (excluded_values or [])
+        if str(value).strip()
+    }
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in value_lists[0]:
+        text = str(value).strip()
+        key = _normalize_text(text)
+        if text and key in common_values and key not in excluded and key not in seen:
+            seen.add(key)
+            result.append(text)
+    return result
+
+
+def _intersection_populated_values(
+    value_lists: list[list[str]],
+    *,
+    excluded_values: list[str] | None = None,
+) -> list[str]:
+    populated_lists = [
+        values
+        for values in value_lists
+        if any(str(value).strip() for value in values)
+    ]
+    if not populated_lists:
+        return []
+    return _intersection_values(populated_lists, excluded_values=excluded_values)
+
+
+def _combined_guide_text(
+    guides: list[EyeShapeGuide],
+    field_name: str,
+    max_length: int,
+) -> str | None:
+    parts: list[str] = []
+    for guide in guides:
+        text = _optional_text(getattr(guide, field_name))
+        if text is not None:
+            parts.append(f"{guide.name_hu}: {text}")
+    if not parts:
+        return None
+    return _truncate_text("; ".join(parts), max_length)
+
+
+def _merged_source_pages(
+    guides: list[EyeShapeGuide],
+) -> list[EyeShapeGuideSourcePage]:
+    pages: list[EyeShapeGuideSourcePage] = []
+    seen: set[tuple[int, int]] = set()
+    for guide in guides:
+        for page in guide.source_pages:
+            key = (page.source_document_id, page.source_page)
+            if key not in seen:
+                seen.add(key)
+                pages.append(page)
+    return pages
+
+
+def _merged_linked_knowledge_items(
+    guides: list[EyeShapeGuide],
+) -> list[EyeShapeGuideLinkedKnowledgeItem]:
+    items: list[EyeShapeGuideLinkedKnowledgeItem] = []
+    seen: set[int] = set()
+    for guide in guides:
+        for item in guide.linked_knowledge_items:
+            if item.id not in seen:
+                seen.add(item.id)
+                items.append(item)
+    return items
+
+
+def _missing_approved_guide_reason(eye_shape_input: str) -> str:
+    if len(_eye_shape_label_parts(eye_shape_input)) > 1:
+        return (
+            "A kombinalt szemforma minden komponensehez approved EyeShapeGuide kell. "
+            "Eles styling ajanlast csak igy adj."
+        )
+    return (
+        "Ehhez a szemformahoz nincs approved EyeShapeGuide. "
+        "Eles styling ajanlast csak szakmailag jovahagyott guide alapjan adj."
+    )
+
+
+def _empty_recommendation_reason(guide: ResolvedEyeShapeGuide) -> str:
+    if guide.component_count > 1:
+        return (
+            "A kombinalt szemforma approved guide-jai kozott nincs kozos ajanlott styling."
+        )
+    return "Az approved EyeShapeGuide meg nem tartalmaz ajanlott styling listat."
+
+
+def _truncate_text(value: str, max_length: int) -> str:
+    if len(value) <= max_length:
+        return value
+    return value[: max_length - 3].rstrip() + "..."
 
 
 def _normalize_text(value: str) -> str:
