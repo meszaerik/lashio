@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, BarChart3, CheckCircle2, RefreshCw } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckCircle2, Eye, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 
@@ -135,6 +135,18 @@ export function EyePhotoValidationReport() {
     };
   }, [refreshReport]);
 
+  function openAnalysis(item: ValidationItem) {
+    window.dispatchEvent(
+      new CustomEvent("eye-photo-analysis-selected", {
+        detail: {
+          analysisId: item.analysis_id,
+          workspaceId: item.workspace_id,
+        },
+      }),
+    );
+    setMessage(`#${item.analysis_id} elemzes megnyitasa fent...`);
+  }
+
   return (
     <section className="validation-panel" aria-label="Fotoelemzes validacios riport">
       <div className="validation-header">
@@ -252,6 +264,16 @@ export function EyePhotoValidationReport() {
                   {item.block_reason ? (
                     <p className="validation-note">{item.block_reason}</p>
                   ) : null}
+                  <div className="review-actions validation-row-actions">
+                    <button
+                      className="review-action-button"
+                      onClick={() => openAnalysis(item)}
+                      type="button"
+                    >
+                      <Eye aria-hidden="true" size={17} strokeWidth={2} />
+                      Megnyitas
+                    </button>
+                  </div>
                 </article>
               ))
             ) : (

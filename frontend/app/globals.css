@@ -2710,6 +2710,10 @@ h2 {
   background: var(--app-bg);
 }
 
+.validation-row-actions {
+  justify-content: flex-start;
+}
+
 .validation-row-main {
   display: grid;
   gap: 7px;

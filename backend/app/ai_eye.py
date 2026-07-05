@@ -5,7 +5,7 @@ import json
 import mimetypes
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import Any, Literal
 import unicodedata
 from uuid import uuid4
 
@@ -19,9 +19,11 @@ from app.models import (
     AIUsageContext,
     AIUsageFeature,
     AnalysisStatus,
+    EyePhotoAnalysisDetailResponse,
     EyePhotoAnalysisReviewRequest,
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
+    EyePhotoFeatureSet,
     EyePhotoReviewStatus,
     EyePhotoValidationItem,
     EyePhotoValidationReport,
@@ -957,6 +959,20 @@ def get_eye_photo_analysis_styling_readiness(
     return _styling_readiness_from_row(row)
 
 
+def get_eye_photo_analysis_detail(
+    connection: sqlite3.Connection,
+    *,
+    analysis_id: int,
+    workspace_id: int,
+) -> EyePhotoAnalysisDetailResponse:
+    row = _get_analysis_row(
+        connection,
+        analysis_id=analysis_id,
+        workspace_id=workspace_id,
+    )
+    return _analysis_detail_from_row(row)
+
+
 def get_eye_photo_validation_report(
     connection: sqlite3.Connection,
     *,
@@ -1087,6 +1103,37 @@ def _review_response_from_row(row: sqlite3.Row) -> EyePhotoAnalysisReviewRespons
     )
 
 
+def _analysis_detail_from_row(row: sqlite3.Row) -> EyePhotoAnalysisDetailResponse:
+    eye_features = _json_mapping(row["eye_features_json"])
+    suggested_eye_shape = _suggested_eye_shape_from_row(row) or "nincs adat"
+    return EyePhotoAnalysisDetailResponse(
+        analysis_id=int(row["id"]),
+        workspace_id=int(row["workspace_id"]),
+        client_id=int(row["client_id"]),
+        full_face_photo_id=_optional_int(row["full_face_photo_id"]),
+        eye_closeup_photo_id=_optional_int(row["eye_closeup_photo_id"]),
+        side_profile_photo_id=_optional_int(row["side_profile_photo_id"]),
+        status=AnalysisStatus(str(row["status"])),
+        image_detail=_image_detail_from_mapping(eye_features),
+        photo_quality=_optional_text(eye_features.get("photo_quality"))
+        or "Nincs mentett foto minosegi adat ehhez a regi elemzeshez.",
+        is_photo_suitable=(
+            _optional_bool(eye_features.get("is_photo_suitable"))
+            if "is_photo_suitable" in eye_features
+            else not bool(row["needs_new_photo"])
+        ),
+        needs_new_photo=bool(row["needs_new_photo"]),
+        retake_reasons=_json_string_list(row["retake_reasons_json"]),
+        confidence=_optional_float(row["confidence"]) or 0,
+        ai_suggested_eye_shape=suggested_eye_shape,
+        human_corrected_eye_shape=_optional_text(row["human_corrected_eye_shape"]),
+        review_status=EyePhotoReviewStatus(str(row["review_status"])),
+        reviewer_notes=_optional_text(row["reviewer_notes"]),
+        features=_feature_set_from_mapping(eye_features, suggested_eye_shape),
+        warnings=_json_string_list(row["warnings_json"]),
+    )
+
+
 def _styling_readiness_from_row(row: sqlite3.Row) -> EyePhotoAnalysisStylingReadiness:
     review_status = EyePhotoReviewStatus(str(row["review_status"]))
     confidence = _optional_float(row["confidence"])
@@ -1153,6 +1200,48 @@ def _styling_readiness_from_row(row: sqlite3.Row) -> EyePhotoAnalysisStylingRead
     )
 
 
+def _feature_set_from_mapping(
+    eye_features: dict[str, Any],
+    suggested_eye_shape: str,
+) -> EyePhotoFeatureSet:
+    raw_features = eye_features.get("features")
+    features = raw_features if isinstance(raw_features, dict) else eye_features
+    visible_constraints = features.get("visible_constraints")
+    return EyePhotoFeatureSet(
+        ai_suggested_eye_shape=_optional_text(
+            features.get("ai_suggested_eye_shape") or features.get("eye_shape")
+        )
+        or suggested_eye_shape,
+        eye_spacing=_optional_text(features.get("eye_spacing")) or "nincs adat",
+        outer_corner_direction=_optional_text(features.get("outer_corner_direction"))
+        or "nincs adat",
+        eyelid_state=_optional_text(features.get("eyelid_state")) or "nincs adat",
+        orbital_depth=_optional_text(features.get("orbital_depth")),
+        profile_depth_notes=_optional_text(features.get("profile_depth_notes")),
+        brow_position=_optional_text(features.get("brow_position")),
+        natural_lash_density=_optional_text(features.get("natural_lash_density")),
+        natural_lash_direction=_optional_text(features.get("natural_lash_direction")),
+        natural_lash_load_capacity=_optional_text(
+            features.get("natural_lash_load_capacity")
+        ),
+        asymmetry_notes=_optional_text(features.get("asymmetry_notes")),
+        visible_constraints=(
+            [str(item) for item in visible_constraints if str(item).strip()]
+            if isinstance(visible_constraints, list)
+            else []
+        ),
+    )
+
+
+def _image_detail_from_mapping(
+    eye_features: dict[str, Any],
+) -> Literal["low", "high", "auto", "original"]:
+    image_detail = str(eye_features.get("image_detail") or "").strip()
+    if image_detail in {"low", "high", "auto", "original"}:
+        return image_detail  # type: ignore[return-value]
+    return "high"
+
+
 def _suggested_eye_shape_from_row(row: sqlite3.Row) -> str | None:
     suggested_eye_shape = _optional_text(row["ai_suggested_eye_shape"])
     if suggested_eye_shape is not None:
@@ -1180,6 +1269,29 @@ def _json_mapping(raw_value: Any) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _optional_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().casefold()
+    if text in {"1", "true", "yes", "igen"}:
+        return True
+    if text in {"0", "false", "no", "nem"}:
+        return False
+    return bool(value)
 
 
 def _json_string_list(raw_value: Any) -> list[str]:

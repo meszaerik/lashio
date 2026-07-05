@@ -368,6 +368,28 @@ class AIEyePhotoAnalysisResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class EyePhotoAnalysisDetailResponse(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    full_face_photo_id: int | None = Field(default=None, ge=1)
+    eye_closeup_photo_id: int | None = Field(default=None, ge=1)
+    side_profile_photo_id: int | None = Field(default=None, ge=1)
+    status: AnalysisStatus
+    image_detail: Literal["low", "high", "auto", "original"] = "high"
+    photo_quality: str
+    is_photo_suitable: bool
+    needs_new_photo: bool
+    retake_reasons: list[str] = Field(default_factory=list)
+    confidence: float = Field(ge=0, le=1)
+    ai_suggested_eye_shape: str = Field(min_length=1, max_length=160)
+    human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
+    reviewer_notes: str | None = Field(default=None, max_length=800)
+    features: EyePhotoFeatureSet
+    warnings: list[str] = Field(default_factory=list)
+
+
 class EyePhotoAnalysisReviewRequest(BaseModel):
     workspace_id: int = Field(ge=1)
     review_status: EyePhotoReviewStatus

@@ -15,6 +15,7 @@ from app.ai_eye import (
     EyePhotoAnalysisNotFoundError,
     EyePhotoAnalysisInputError,
     EyePhotoUpload,
+    get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
     get_eye_photo_validation_report,
     review_eye_photo_analysis,
@@ -31,6 +32,7 @@ from app.models import (
     EyePhotoAnalysisReviewRequest,
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
+    EyePhotoAnalysisDetailResponse,
     EyePhotoValidationReport,
     LashmapDraftRequest,
     LashmapDraftResponse,
@@ -166,6 +168,28 @@ def get_eye_photo_validation_report_endpoint(
             workspace_id=workspace_id,
             limit=limit,
         )
+    finally:
+        connection.close()
+
+
+@router.get(
+    "/eye-photos/analyses/{analysis_id}",
+    response_model=EyePhotoAnalysisDetailResponse,
+)
+def get_eye_photo_analysis_detail_endpoint(
+    analysis_id: int,
+    workspace_id: int = Query(ge=1),
+) -> EyePhotoAnalysisDetailResponse:
+    connection = connect()
+    try:
+        try:
+            return get_eye_photo_analysis_detail(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            )
+        except EyePhotoAnalysisNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         connection.close()
 

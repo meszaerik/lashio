@@ -9,7 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
@@ -173,6 +173,11 @@ type CreatedLashmapResponse = {
   id: number;
 };
 
+type AnalysisSelectedEventDetail = {
+  analysisId: number;
+  workspaceId: number;
+};
+
 const reviewStatusLabels: Record<ReviewStatus, string> = {
   pending_review: "Ellenorzesre var",
   approved: "Jovahagyva",
@@ -201,6 +206,19 @@ function notifyValidationReportChanged() {
   window.dispatchEvent(new Event("eye-photo-validation-changed"));
 }
 
+function isAnalysisSelectedEvent(
+  event: Event,
+): event is CustomEvent<AnalysisSelectedEventDetail> {
+  if (!("detail" in event)) {
+    return false;
+  }
+  const detail = (event as CustomEvent<Partial<AnalysisSelectedEventDetail>>).detail;
+  return (
+    typeof detail?.analysisId === "number" &&
+    typeof detail.workspaceId === "number"
+  );
+}
+
 export function EyePhotoAnalysisForm() {
   const router = useRouter();
   const [workspaceId, setWorkspaceId] = useState("1");
@@ -221,6 +239,26 @@ export function EyePhotoAnalysisForm() {
   const [isReviewing, setIsReviewing] = useState(false);
   const [isRecommending, setIsRecommending] = useState(false);
   const [isGeneratingLashmap, setIsGeneratingLashmap] = useState(false);
+
+  useEffect(() => {
+    function handleAnalysisSelected(event: Event) {
+      if (!isAnalysisSelectedEvent(event)) {
+        return;
+      }
+      void loadExistingAnalysis(
+        event.detail.analysisId,
+        event.detail.workspaceId,
+      );
+    }
+
+    window.addEventListener("eye-photo-analysis-selected", handleAnalysisSelected);
+    return () => {
+      window.removeEventListener(
+        "eye-photo-analysis-selected",
+        handleAnalysisSelected,
+      );
+    };
+  }, []);
 
   const canSubmitAnalysis = useMemo(
     () =>
@@ -387,6 +425,44 @@ export function EyePhotoAnalysisForm() {
       );
     } finally {
       setIsRecommending(false);
+    }
+  }
+
+
+  async function loadExistingAnalysis(analysisId: number, targetWorkspaceId: number) {
+    setIsAnalyzing(true);
+    setMessage(`#${analysisId} elemzes betoltese...`);
+    setRecommendation(null);
+    setLashmapDraft(null);
+    try {
+      const response = await fetch(
+        buildClientApiUrl(
+          `/ai/eye-photos/analyses/${analysisId}?workspace_id=${targetWorkspaceId}`,
+        ),
+        { cache: "no-store" },
+      );
+      if (!response.ok) {
+        setMessage(await readApiError(response));
+        return;
+      }
+
+      const result = (await response.json()) as AnalysisResponse;
+      setAnalysis(result);
+      setWorkspaceId(String(result.workspace_id));
+      setClientId(String(result.client_id));
+      setFullFacePhoto(null);
+      setEyeCloseupPhoto(null);
+      setSideProfilePhoto(null);
+      setReviewStatus(
+        result.needs_new_photo ? "rejected" : result.review_status ?? "approved",
+      );
+      setCorrectedEyeShape(result.human_corrected_eye_shape ?? "");
+      setReviewerNotes(result.reviewer_notes ?? "");
+      await refreshReadiness(result.analysis_id, result.workspace_id);
+      setMessage(`#${result.analysis_id} regi elemzes betoltve.`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      setIsAnalyzing(false);
     }
   }
 

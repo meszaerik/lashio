@@ -18,6 +18,7 @@ from app.ai import (
 from app.ai_eye import (
     EyePhotoUpload,
     analyze_eye_photos,
+    get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
     get_eye_photo_validation_report,
     update_eye_photo_analysis_review,
@@ -40,6 +41,7 @@ from app.models import (
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
     AIEyePhotoAnalysisResponse,
+    EyePhotoAnalysisDetailResponse,
     AIPDFPageAnalysisOutput,
     AIPDFPageAnalysisRequest,
     AIPDFPageAnalysisResponse,
@@ -1084,6 +1086,47 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
     assert corrected.ai_human_mismatch is True
 
 
+def test_eye_photo_analysis_detail_loads_saved_analysis(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandulas-kerekhez kozelito",
+            review_status="approved",
+            confidence=0.78,
+        )
+
+        detail = get_eye_photo_analysis_detail(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+
+    assert detail.analysis_id == analysis_id
+    assert detail.workspace_id == workspace_id
+    assert detail.client_id == client_id
+    assert detail.ai_suggested_eye_shape == "mandulas-kerekhez kozelito"
+    assert detail.review_status == EyePhotoReviewStatus.APPROVED
+    assert detail.features.ai_suggested_eye_shape == "mandulas-kerekhez kozelito"
+    assert detail.features.eye_spacing == "nincs adat"
+    assert detail.photo_quality.startswith("Nincs mentett")
+
+
 def test_styling_recommendation_uses_approved_eye_shape_guide(
     tmp_path: Path,
 ) -> None:
@@ -1631,6 +1674,60 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
     assert response.json()["review_status"] == "pending_review"
     assert response.json()["features"]["ai_suggested_eye_shape"] == "mandula"
     assert response.json()["needs_new_photo"] is False
+
+
+def test_eye_photo_analysis_detail_endpoint_returns_saved_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_get_eye_photo_analysis_detail(
+        connection,
+        *,
+        analysis_id: int,
+        workspace_id: int,
+    ) -> EyePhotoAnalysisDetailResponse:
+        assert analysis_id == 12
+        assert workspace_id == 3
+        return EyePhotoAnalysisDetailResponse(
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+            client_id=5,
+            full_face_photo_id=20,
+            eye_closeup_photo_id=21,
+            side_profile_photo_id=22,
+            status=AnalysisStatus.COMPLETED,
+            image_detail="high",
+            photo_quality="A mentett elemzes visszatoltheto.",
+            is_photo_suitable=True,
+            needs_new_photo=False,
+            retake_reasons=[],
+            confidence=0.82,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape=None,
+            review_status=EyePhotoReviewStatus.APPROVED,
+            reviewer_notes=None,
+            features=EyePhotoFeatureSet(
+                ai_suggested_eye_shape="mandula",
+                eye_spacing="atlagos",
+                outer_corner_direction="egyenes",
+                eyelid_state="nyitott szemhej",
+            ),
+            warnings=[],
+        )
+
+    monkeypatch.setattr(
+        ai_routes,
+        "get_eye_photo_analysis_detail",
+        fake_get_eye_photo_analysis_detail,
+    )
+    client = TestClient(create_app())
+
+    response = client.get("/ai/eye-photos/analyses/12?workspace_id=3")
+
+    assert response.status_code == 200
+    assert response.json()["analysis_id"] == 12
+    assert response.json()["workspace_id"] == 3
+    assert response.json()["client_id"] == 5
+    assert response.json()["features"]["ai_suggested_eye_shape"] == "mandula"
 
 
 def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(
