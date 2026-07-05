@@ -1381,10 +1381,17 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
     ]
     assert result.recommendations[0].rank == 1
     assert "EyeShapeGuide" in result.recommendations[0].rationale
+    assert result.recommendations[0].recommended_curls == ["C"]
+    assert result.recommendations[1].recommended_curls == ["CC"]
+    assert result.recommendations[0].rationale != result.recommendations[1].rationale
+    assert result.recommendations[0].guest_explanation != (
+        result.recommendations[1].guest_explanation
+    )
     assert result.source_pages[0].source_page == guide.source_pages[0].source_page
     assert result.linked_knowledge_items[0].id == guide.linked_knowledge_items[0].id
     assert stored_payload["status"] == "ready"
     assert stored_payload["recommendations"][0]["styling"] == "Squirrel"
+    assert stored_payload["recommendations"][0]["recommended_curls"] == ["C"]
 
 
 def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guide(
