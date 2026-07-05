@@ -89,6 +89,8 @@ DEFAULT_EYE_SHAPE_GUIDE_OPTIONS: tuple[EyeShapeGuideOption, ...] = (
     EyeShapeGuideOption("sagging_lid", "sagging_lid", "megereszkedett szemhej"),
 )
 
+EYE_SHAPE_LABEL_SEPARATOR = " + "
+
 EYE_SHAPE_SLUG_ALIASES: dict[str, str] = {
     "almond": "almond",
     "mandula": "almond",
@@ -155,7 +157,7 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("hooded", ("rejtett_szemheju", "rejtett_szemhej", "fedett", "takart", "hooded")),
     ("small_narrow", ("kicsi", "keskeny", "small_narrow")),
     ("almond", ("mandula", "mandulas", "mandulavagas", "almond")),
-    ("round", ("kerek", "kerekebb", "round")),
+    ("round", ("kerek_szem", "kerekebb_szem", "round")),
 )
 
 EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
@@ -171,7 +173,9 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "lathato adatot. A szemforma csak feltetelezett cimke, ezert az "
     "ai_suggested_eye_shape mezoben add vissza, ne vegleges szakmai igazsagkent. "
     "Az ai_suggested_eye_shape nem lehet szabadon kitalalt megfogalmazas: mindig "
-    "a megadott fix EyeShapeGuide listabol valassz pontos magyar cimket. "
+    "a megadott fix EyeShapeGuide listabol valassz egy vagy tobb pontos magyar "
+    "cimket. Ha tobb szemforma egyszerre relevans, a fix cimkeket ' + ' jellel "
+    "valaszd el, a styling szempontbol dominans cimket tedd elore. "
     "Kulso szemzug iranyanal a tenyleges lateralis szemzugot hasonlitsd a belso "
     "szemzughoz a szemnyilas tengelyen. Ne a szemoldok farkat, ne a felso szemhej "
     "redot, ne a pillairanyt es ne a fej/kamera dolesszoget minositsd kulso "
@@ -572,8 +576,11 @@ def _build_eye_photo_user_content(
         f"{side_profile_text}\n"
         "Add vissza a feltetelezett szemformat az ai_suggested_eye_shape mezoben. "
         "Az ai_suggested_eye_shape erteke pontosan az alabbi fix EyeShapeGuide "
-        f"cimkek egyike legyen: {_eye_shape_options_prompt(eye_shape_guide_options)}. "
-        "Ne irj ebbe a mezobe sajat, osszetett vagy magyarazatos szemforma-nevet. "
+        "cimkek egyike vagy tobb eleme legyen: "
+        f"{_eye_shape_options_prompt(eye_shape_guide_options)}. "
+        "Ha kombinacio kell, a fix cimkeket ' + ' jellel valaszd el, peldaul: "
+        "szomoru/lefele ivelo szem + mandula szem. Ne irj ebbe a mezobe sajat, "
+        "osszetett vagy magyarazatos szemforma-nevet. "
         "A szakmai dontes alapja elsosorban a kulso szemzug iranya, "
         "szemallast/tavolsag, szemhej takarasa, szemoldok helyzete, termeszetes "
         "pillaallomany becsult surusege, iranya es teherbirasa, valamint a lathato "
@@ -874,15 +881,37 @@ def _fixed_eye_shape_label(
     value: str | None,
     options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
 ) -> str | None:
+    labels = _fixed_eye_shape_labels(value, options)
+    if not labels:
+        return None
+    return EYE_SHAPE_LABEL_SEPARATOR.join(labels)
+
+
+def _fixed_eye_shape_labels(
+    value: str | None,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> list[str]:
+    value_text = _optional_text(value)
+    if value_text is None:
+        return []
+    parts = _eye_shape_label_parts(value_text)
+    if len(parts) > 1:
+        labels: list[str] = []
+        for part in parts:
+            for label in _fixed_eye_shape_labels(part, options):
+                _append_unique_label(labels, label)
+        if labels:
+            return labels
+
     value_key = _profile_depth_key(value)
     if not value_key:
-        return None
+        return []
 
     label_by_key = {
         _profile_depth_key(option.name_hu): option.name_hu for option in options
     }
     if value_key in label_by_key:
-        return label_by_key[value_key]
+        return [label_by_key[value_key]]
 
     slug_by_key: dict[str, str] = {}
     for option in options:
@@ -892,12 +921,24 @@ def _fixed_eye_shape_label(
         label = _option_label_for_slug(slug, options)
         if label is not None:
             slug_by_key[alias] = label
+    if value_key in slug_by_key:
+        return [slug_by_key[value_key]]
 
+    labels: list[str] = []
     for candidate_slug in _eye_shape_candidate_slugs(value_key):
         label = _option_label_for_slug(candidate_slug, options)
         if label is not None:
-            return label
-    return slug_by_key.get(value_key)
+            _append_unique_label(labels, label)
+    return labels
+
+
+def _append_unique_label(values: list[str], value: str) -> None:
+    if value not in values:
+        values.append(value)
+
+
+def _eye_shape_label_parts(value: str) -> list[str]:
+    return [part.strip() for part in value.split("+") if part.strip()]
 
 
 def _option_label_for_slug(
@@ -937,7 +978,10 @@ def _calibrated_suggested_eye_shape(
         return suggested_eye_shape
     if _eye_shape_text_is_downturned(suggested_eye_shape):
         return suggested_eye_shape
-    return "szomoru/lefele ivelo szem"
+    suggested_text = _optional_text(suggested_eye_shape)
+    if suggested_text is None:
+        return "szomoru/lefele ivelo szem"
+    return f"szomoru/lefele ivelo szem{EYE_SHAPE_LABEL_SEPARATOR}{suggested_text}"
 
 
 def _eye_shape_text_is_downturned(value: str | None) -> bool:

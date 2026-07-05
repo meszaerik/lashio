@@ -434,6 +434,15 @@ def _canonical_eye_shape_key(value: str) -> str:
 
 
 def _candidate_eye_shape_keys(value: str) -> list[str]:
+    parts = _eye_shape_label_parts(value)
+    if len(parts) > 1:
+        candidates: list[str] = []
+        for part in parts:
+            for candidate in _candidate_eye_shape_keys(part):
+                _append_unique(candidates, candidate)
+        _append_unique(candidates, _normalize_text(value))
+        return candidates
+
     normalized = _normalize_text(value)
     candidates: list[str] = []
     _append_unique(candidates, EYE_SHAPE_ALIASES.get(normalized))
@@ -442,6 +451,10 @@ def _candidate_eye_shape_keys(value: str) -> list[str]:
             _append_unique(candidates, canonical_key)
     _append_unique(candidates, normalized)
     return candidates
+
+
+def _eye_shape_label_parts(value: str) -> list[str]:
+    return [part.strip() for part in value.split("+") if part.strip()]
 
 
 def _append_unique(values: list[str], value: str | None) -> None:

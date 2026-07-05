@@ -765,18 +765,16 @@ def test_eye_photo_analysis_validates_outer_corner_direction(
         connection.close()
         get_settings.cache_clear()
 
+    expected_eye_shape = "szomoru/lefele ivelo szem + mandula szem"
     assert result.features.outer_corner_direction == "enyhen lefele tarto"
-    assert result.ai_suggested_eye_shape == "szomoru/lefele ivelo szem"
-    assert result.features.ai_suggested_eye_shape == "szomoru/lefele ivelo szem"
+    assert result.ai_suggested_eye_shape == expected_eye_shape
+    assert result.features.ai_suggested_eye_shape == expected_eye_shape
     assert any("Kulso szemzug validalva" in warning for warning in result.warnings)
     assert any("Szemforma cimke kalibralva" in warning for warning in result.warnings)
     stored_features = json.loads(analysis_row["eye_features_json"])
-    assert analysis_row["ai_suggested_eye_shape"] == "szomoru/lefele ivelo szem"
-    assert stored_features["ai_suggested_eye_shape"] == "szomoru/lefele ivelo szem"
-    assert (
-        stored_features["features"]["ai_suggested_eye_shape"]
-        == "szomoru/lefele ivelo szem"
-    )
+    assert analysis_row["ai_suggested_eye_shape"] == expected_eye_shape
+    assert stored_features["ai_suggested_eye_shape"] == expected_eye_shape
+    assert stored_features["features"]["ai_suggested_eye_shape"] == expected_eye_shape
     assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele tarto"
     assert len(fake_client.responses.requests) == 2
     assert (
@@ -878,17 +876,15 @@ def test_eye_photo_analysis_blocks_sad_eye_upturn_override(
         connection.close()
         get_settings.cache_clear()
 
+    expected_eye_shape = "szomoru/lefele ivelo szem + mandula szem"
     assert result.features.outer_corner_direction == "lefele zaro / szomoru hatasu"
-    assert result.ai_suggested_eye_shape == "szomoru/lefele ivelo szem"
-    assert result.features.ai_suggested_eye_shape == "szomoru/lefele ivelo szem"
+    assert result.ai_suggested_eye_shape == expected_eye_shape
+    assert result.features.ai_suggested_eye_shape == expected_eye_shape
     assert any("validalas elutasitva" in warning for warning in result.warnings)
     assert any("Szemforma cimke kalibralva" in warning for warning in result.warnings)
     stored_features = json.loads(analysis_row["eye_features_json"])
-    assert stored_features["ai_suggested_eye_shape"] == "szomoru/lefele ivelo szem"
-    assert (
-        stored_features["features"]["ai_suggested_eye_shape"]
-        == "szomoru/lefele ivelo szem"
-    )
+    assert stored_features["ai_suggested_eye_shape"] == expected_eye_shape
+    assert stored_features["features"]["ai_suggested_eye_shape"] == expected_eye_shape
 
 
 def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
@@ -1202,13 +1198,61 @@ def test_eye_photo_analysis_detail_calibrates_saved_downturned_analysis(
     finally:
         connection.close()
 
-    assert detail.ai_suggested_eye_shape == "szomoru/lefele ivelo szem"
-    assert detail.features.ai_suggested_eye_shape == "szomoru/lefele ivelo szem"
+    assert (
+        detail.ai_suggested_eye_shape
+        == "szomoru/lefele ivelo szem + mandula szem"
+    )
+    assert (
+        detail.features.ai_suggested_eye_shape
+        == "szomoru/lefele ivelo szem + mandula szem"
+    )
     assert (
         detail.features.outer_corner_direction
         == "enyhen lefele ivelo, szomoru hatasu kulso harmad"
     )
-    assert readiness.effective_eye_shape == "szomoru/lefele ivelo szem"
+    assert (
+        readiness.effective_eye_shape
+        == "szomoru/lefele ivelo szem + mandula szem"
+    )
+
+
+def test_eye_photo_analysis_detail_normalizes_natural_combined_eye_shape(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="szomoru mandula szem",
+            review_status="approved",
+            confidence=0.78,
+        )
+
+        detail = get_eye_photo_analysis_detail(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+
+    assert detail.ai_suggested_eye_shape == (
+        "szomoru/lefele ivelo szem + mandula szem"
+    )
+    assert detail.features.ai_suggested_eye_shape == (
+        "szomoru/lefele ivelo szem + mandula szem"
+    )
 
 
 def test_styling_recommendation_uses_approved_eye_shape_guide(
@@ -1350,9 +1394,48 @@ def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide
         connection.close()
 
     assert result.status == StylingRecommendationStatus.READY
-    assert result.effective_eye_shape == "szomoru/lefele ivelo szem"
+    assert result.effective_eye_shape == "szomoru/lefele ivelo szem + mandula szem"
     assert result.guide_id == guide.id
     assert result.guide_slug == "downturned"
+
+
+def test_styling_recommendation_uses_first_fixed_guide_in_combination(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        round_guide = _approve_guide_for_styling_recommendation(connection, "round")
+        _approve_guide_for_styling_recommendation(connection, "almond")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="kerek szem + mandula szem",
+            review_status="approved",
+            confidence=0.82,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.READY
+    assert result.effective_eye_shape == "kerek szem + mandula szem"
+    assert result.guide_id == round_guide.id
+    assert result.guide_slug == "round"
 
 
 def test_styling_recommendation_falls_back_without_approved_guide(
