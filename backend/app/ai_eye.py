@@ -297,6 +297,7 @@ def analyze_eye_photos(
         eye_closeup_photo,
         image_detail=payload.image_detail,
     )
+    _calibrate_suggested_eye_shape_from_features(analysis)
 
     analysis_id = _create_analysis_record(
         connection,
@@ -684,6 +685,51 @@ def _apply_outer_corner_validation(
             "Kulso szemzug validalva: a szemkozeli ellenorzes felulirta az alap "
             f"elemzest ({validation.rationale})."
         ),
+    )
+
+
+def _calibrate_suggested_eye_shape_from_features(
+    analysis: AIEyePhotoAnalysisOutput,
+) -> None:
+    calibrated_eye_shape = _calibrated_suggested_eye_shape(
+        analysis.features.ai_suggested_eye_shape,
+        analysis.features.outer_corner_direction,
+        needs_new_photo=analysis.needs_new_photo,
+    )
+    if calibrated_eye_shape == analysis.features.ai_suggested_eye_shape:
+        return
+
+    analysis.features.ai_suggested_eye_shape = calibrated_eye_shape
+    _append_warning(
+        analysis.warnings,
+        "Szemforma cimke kalibralva: lefele ivelo/szomoru kulso szemzug jel miatt.",
+    )
+
+
+def _calibrated_suggested_eye_shape(
+    suggested_eye_shape: str | None,
+    outer_corner_direction: str | None,
+    *,
+    needs_new_photo: bool,
+) -> str | None:
+    if needs_new_photo:
+        return suggested_eye_shape
+    if _outer_corner_direction_category(outer_corner_direction) != "down":
+        return suggested_eye_shape
+    if _eye_shape_text_is_downturned(suggested_eye_shape):
+        return suggested_eye_shape
+    return "szomoru/lefele ivelo szem"
+
+
+def _eye_shape_text_is_downturned(value: str | None) -> bool:
+    value_key = _profile_depth_key(value)
+    return any(
+        term in value_key
+        for term in (
+            "szomoru",
+            "lefele",
+            "downturned",
+        )
     )
 
 
@@ -1208,10 +1254,7 @@ def _feature_set_from_mapping(
     features = raw_features if isinstance(raw_features, dict) else eye_features
     visible_constraints = features.get("visible_constraints")
     return EyePhotoFeatureSet(
-        ai_suggested_eye_shape=_optional_text(
-            features.get("ai_suggested_eye_shape") or features.get("eye_shape")
-        )
-        or suggested_eye_shape,
+        ai_suggested_eye_shape=suggested_eye_shape,
         eye_spacing=_optional_text(features.get("eye_spacing")) or "nincs adat",
         outer_corner_direction=_optional_text(features.get("outer_corner_direction"))
         or "nincs adat",
@@ -1244,21 +1287,27 @@ def _image_detail_from_mapping(
 
 def _suggested_eye_shape_from_row(row: sqlite3.Row) -> str | None:
     suggested_eye_shape = _optional_text(row["ai_suggested_eye_shape"])
-    if suggested_eye_shape is not None:
-        return suggested_eye_shape
-
     eye_features = _json_mapping(row["eye_features_json"])
-    suggested_eye_shape = _optional_text(eye_features.get("ai_suggested_eye_shape"))
-    if suggested_eye_shape is not None:
-        return suggested_eye_shape
+    suggested_eye_shape = suggested_eye_shape or _optional_text(
+        eye_features.get("ai_suggested_eye_shape")
+    )
 
     nested_features = eye_features.get("features")
     if isinstance(nested_features, dict):
-        return _optional_text(
-            nested_features.get("ai_suggested_eye_shape")
-            or nested_features.get("eye_shape")
+        suggested_eye_shape = suggested_eye_shape or _optional_text(
+            nested_features.get("ai_suggested_eye_shape") or nested_features.get("eye_shape")
         )
-    return None
+        outer_corner_direction = _optional_text(
+            nested_features.get("outer_corner_direction")
+        )
+    else:
+        outer_corner_direction = _optional_text(eye_features.get("outer_corner_direction"))
+
+    return _calibrated_suggested_eye_shape(
+        suggested_eye_shape,
+        outer_corner_direction,
+        needs_new_photo=bool(row["needs_new_photo"]),
+    )
 
 
 def _json_mapping(raw_value: Any) -> dict[str, Any]:
