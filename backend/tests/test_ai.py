@@ -56,9 +56,13 @@ from app.models import (
     EyePhotoOuterCornerValidationOutput,
     KnowledgeItemStatus,
     KnowledgeItemType,
+    LashmapDraftRequest,
+    LashmapDraftStatus,
     StylingRecommendationRequest,
     StylingRecommendationStatus,
+    StylingType,
 )
+from app.lashmap_drafts import create_lashmap_draft_for_analysis
 from app.routes import ai as ai_routes
 from app.styling_recommendations import create_styling_recommendations_for_analysis
 
@@ -1213,6 +1217,142 @@ def test_styling_recommendation_blocks_low_confidence_pending_review(
     assert result.requires_caution is True
     assert result.recommendations == []
     assert result.fallback_reason == "Analysis is waiting for professional review."
+
+
+def test_lashmap_draft_uses_selected_guide_recommendation(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        guide = _approve_guide_for_styling_recommendation(connection, "wide_set")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="tavol ulo szem",
+            review_status="corrected",
+            confidence=0.72,
+        )
+
+        result = create_lashmap_draft_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=LashmapDraftRequest(
+                workspace_id=workspace_id,
+                selected_styling="Squirrel",
+            ),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == LashmapDraftStatus.READY
+    assert result.selected_styling == "Squirrel"
+    assert result.styling_type == StylingType.SQUIRREL
+    assert result.guide_id == guide.id
+    assert len(result.zones) == 6
+    assert result.zones[0].start_percent == 0
+    assert result.zones[-1].end_percent == 100
+    assert result.zones[3].length_mm == 10
+    assert {zone.curl for zone in result.zones}.issubset({"C", "CC"})
+    assert "approved EyeShapeGuide" in (result.notes or "")
+    assert result.source_pages[0].source_page == guide.source_pages[0].source_page
+    assert result.linked_knowledge_items[0].id == guide.linked_knowledge_items[0].id
+
+
+def test_lashmap_draft_returns_fallback_without_approved_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="rejtett szemheju",
+            review_status="approved",
+            confidence=0.91,
+        )
+
+        result = create_lashmap_draft_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=LashmapDraftRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == LashmapDraftStatus.FALLBACK
+    assert result.requires_caution is True
+    assert result.zones == []
+    assert result.fallback_reason is not None
+    assert "lashmap draft" in result.fallback_reason
+
+
+def test_lashmap_draft_endpoint_returns_structured_zones(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "wide_set")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="tavol ulo szem",
+            review_status="corrected",
+            confidence=0.74,
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.post(
+            f"/ai/eye-photos/analyses/{analysis_id}/lashmap-draft",
+            json={"workspace_id": workspace_id, "selected_styling": "Doll"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ready"
+    assert payload["selected_styling"] == "Doll"
+    assert len(payload["zones"]) == 6
+    assert payload["zones"][0]["start_percent"] == 0
+    assert payload["zones"][-1]["end_percent"] == 100
+    assert payload["source_pages"][0]["source_page"] >= 1
 
 
 def test_create_ai_client_requires_backend_api_key(monkeypatch: pytest.MonkeyPatch) -> None:

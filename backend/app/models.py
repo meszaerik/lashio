@@ -90,6 +90,13 @@ class StylingRecommendationStatus(StrEnum):
     FALLBACK = "fallback"
     BLOCKED = "blocked"
 
+class LashmapDraftStatus(StrEnum):
+    READY = "ready"
+    CAUTION = "caution"
+    FALLBACK = "fallback"
+    BLOCKED = "blocked"
+
+
 
 class KnowledgeItemType(StrEnum):
     STYLING_RULE = "styling_rule"
@@ -459,6 +466,38 @@ class StylingRecommendationResponse(BaseModel):
         default_factory=list
     )
     recommendations: list[StylingRecommendationOption] = Field(default_factory=list)
+    requires_caution: bool = False
+    fallback_reason: str | None = Field(default=None, max_length=500)
+
+
+class LashmapDraftRequest(BaseModel):
+    workspace_id: int = Field(ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    selected_styling: str | None = Field(default=None, max_length=120)
+    eye_shape_type: str | None = Field(default=None, max_length=160)
+
+
+class LashmapDraftResponse(BaseModel):
+    analysis_id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    status: LashmapDraftStatus
+    decision_basis: str = Field(min_length=1, max_length=80)
+    effective_eye_shape: str | None = Field(default=None, max_length=160)
+    guide_id: int | None = Field(default=None, ge=1)
+    guide_slug: str | None = Field(default=None, max_length=80)
+    guide_name_hu: str | None = Field(default=None, max_length=120)
+    selected_styling: str | None = Field(default=None, max_length=120)
+    styling_type: StylingType | None = None
+    name: str = Field(min_length=1, max_length=180)
+    source: LashmapSource = LashmapSource.AI
+    notes: str | None = Field(default=None, max_length=4000)
+    zones: list["LashmapZone"] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    source_pages: list["EyeShapeGuideSourcePage"] = Field(default_factory=list)
+    linked_knowledge_items: list["EyeShapeGuideLinkedKnowledgeItem"] = Field(
+        default_factory=list
+    )
     requires_caution: bool = False
     fallback_reason: str | None = Field(default=None, max_length=500)
 

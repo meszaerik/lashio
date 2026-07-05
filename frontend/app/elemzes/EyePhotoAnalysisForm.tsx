@@ -13,6 +13,7 @@ import { buildClientApiUrl } from "@/lib/client-api";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
 type StylingRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
+type LashmapDraftStatus = "ready" | "caution" | "fallback" | "blocked";
 
 type EyePhotoFeatureSet = {
   ai_suggested_eye_shape: string;
@@ -123,6 +124,40 @@ type StylingRecommendationResponse = {
   fallback_reason?: string | null;
 };
 
+
+type LashmapDraftZone = {
+  zone_index: number;
+  name: string;
+  start_percent: number;
+  end_percent: number;
+  length_mm: number;
+  curl: string;
+  notes?: string | null;
+};
+
+type LashmapDraftResponse = {
+  analysis_id: number;
+  workspace_id: number;
+  client_id: number;
+  status: LashmapDraftStatus;
+  decision_basis: string;
+  effective_eye_shape?: string | null;
+  guide_id?: number | null;
+  guide_slug?: string | null;
+  guide_name_hu?: string | null;
+  selected_styling?: string | null;
+  styling_type?: string | null;
+  name: string;
+  source: "ai" | "template" | "manual";
+  notes?: string | null;
+  zones: LashmapDraftZone[];
+  warnings: string[];
+  source_pages: EyeShapeGuideSourcePage[];
+  linked_knowledge_items: EyeShapeGuideLinkedKnowledgeItem[];
+  requires_caution: boolean;
+  fallback_reason?: string | null;
+};
+
 const reviewStatusLabels: Record<ReviewStatus, string> = {
   pending_review: "Ellenorzesre var",
   approved: "Jovahagyva",
@@ -133,6 +168,14 @@ const reviewStatusLabels: Record<ReviewStatus, string> = {
 const recommendationStatusLabels: Record<StylingRecommendationStatus, string> = {
   ready: "Ajanlas kesz",
   caution: "Ovatos ajanlas",
+  fallback: "Ovatos fallback",
+  blocked: "Blokkolva",
+};
+
+
+const lashmapDraftStatusLabels: Record<LashmapDraftStatus, string> = {
+  ready: "Lashmap draft kesz",
+  caution: "Ovatos draft",
   fallback: "Ovatos fallback",
   blocked: "Blokkolva",
 };
@@ -156,10 +199,12 @@ export function EyePhotoAnalysisForm() {
   const [reviewerNotes, setReviewerNotes] = useState("");
   const [recommendation, setRecommendation] =
     useState<StylingRecommendationResponse | null>(null);
+  const [lashmapDraft, setLashmapDraft] = useState<LashmapDraftResponse | null>(null);
   const [message, setMessage] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isRecommending, setIsRecommending] = useState(false);
+  const [isGeneratingLashmap, setIsGeneratingLashmap] = useState(false);
 
   const canSubmitAnalysis = useMemo(
     () =>
@@ -192,6 +237,7 @@ export function EyePhotoAnalysisForm() {
     setAnalysis(null);
     setReadiness(null);
     setRecommendation(null);
+    setLashmapDraft(null);
 
     const formData = new FormData();
     formData.set("workspace_id", workspaceId.trim());
@@ -279,6 +325,7 @@ export function EyePhotoAnalysisForm() {
       );
       setReadiness(result.styling_readiness);
       setRecommendation(null);
+    setLashmapDraft(null);
       setMessage("Review mentve.");
       notifyValidationReportChanged();
     } finally {
@@ -324,6 +371,55 @@ export function EyePhotoAnalysisForm() {
       );
     } finally {
       setIsRecommending(false);
+    }
+  }
+
+
+  async function createLashmapDraft(selectedStyling?: string) {
+    if (!analysis) {
+      setMessage("Eloszor futtass fotoelemzest.");
+      return;
+    }
+    const styling =
+      selectedStyling ?? recommendation?.recommendations[0]?.styling ?? null;
+    if (!styling) {
+      setMessage("Eloszor keszits guide-alapu styling ajanlast.");
+      return;
+    }
+
+    setIsGeneratingLashmap(true);
+    setMessage("Lashmap draft generalasa...");
+
+    try {
+      const response = await fetch(
+        buildClientApiUrl(
+          `/ai/eye-photos/analyses/${analysis.analysis_id}/lashmap-draft`,
+        ),
+        {
+          body: JSON.stringify({
+            workspace_id: analysis.workspace_id,
+            selected_styling: styling,
+          }),
+          headers: {
+            "content-type": "application/json",
+          },
+          method: "POST",
+        },
+      );
+      if (!response.ok) {
+        setMessage(await readApiError(response));
+        return;
+      }
+
+      const result = (await response.json()) as LashmapDraftResponse;
+      setLashmapDraft(result);
+      setMessage(
+        result.status === "ready" || result.status === "caution"
+          ? "Lashmap draft elkeszult."
+          : result.fallback_reason ?? "Lashmap draft csak ovatos fallbackkent erheto el.",
+      );
+    } finally {
+      setIsGeneratingLashmap(false);
     }
   }
 
@@ -599,7 +695,14 @@ export function EyePhotoAnalysisForm() {
             </button>
           </div>
 
-          {recommendation ? <StylingRecommendationPanel recommendation={recommendation} /> : null}
+          {recommendation ? (
+            <StylingRecommendationPanel
+              isGeneratingLashmap={isGeneratingLashmap}
+              onCreateLashmapDraft={createLashmapDraft}
+              recommendation={recommendation}
+            />
+          ) : null}
+          {lashmapDraft ? <LashmapDraftPanel draft={lashmapDraft} /> : null}
         </section>
       ) : null}
 
@@ -611,8 +714,12 @@ export function EyePhotoAnalysisForm() {
 }
 
 function StylingRecommendationPanel({
+  isGeneratingLashmap,
+  onCreateLashmapDraft,
   recommendation,
 }: {
+  isGeneratingLashmap: boolean;
+  onCreateLashmapDraft: (selectedStyling?: string) => void;
   recommendation: StylingRecommendationResponse;
 }) {
   const sourcePageText = sourcePageSummary(recommendation.source_pages);
@@ -652,6 +759,21 @@ function StylingRecommendationPanel({
               <p>{item.rationale}</p>
               <p>{item.guest_explanation}</p>
               <InlineList label="Ajanlott ivek" values={item.recommended_curls} />
+              <div className="review-actions">
+                <button
+                  className="review-action-button"
+                  disabled={isGeneratingLashmap}
+                  onClick={() => onCreateLashmapDraft(item.styling)}
+                  type="button"
+                >
+                  {isGeneratingLashmap ? (
+                    <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
+                  ) : (
+                    <Sparkles aria-hidden="true" size={17} strokeWidth={2} />
+                  )}
+                  Lashmap draft
+                </button>
+              </div>
             </article>
           ))}
         </div>
@@ -711,6 +833,66 @@ function StylingRecommendationPanel({
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+
+function LashmapDraftPanel({ draft }: { draft: LashmapDraftResponse }) {
+  return (
+    <div className="lashmap-draft-result">
+      <div className="review-editor-topline">
+        <span className={`knowledge-status ${recommendationStatusClass(draft.status)}`}>
+          {lashmapDraftStatusLabels[draft.status]}
+        </span>
+        <span className="knowledge-type">{draft.selected_styling ?? "nincs styling"}</span>
+      </div>
+
+      {draft.zones.length > 0 ? (
+        <div className="lashmap-draft-zones">
+          {draft.zones.map((zone) => (
+            <div className="lashmap-draft-zone" key={zone.zone_index}>
+              <div>
+                <span>#{zone.zone_index}</span>
+                <strong>{zone.name}</strong>
+              </div>
+              <dl>
+                <div>
+                  <dt>Tartomany</dt>
+                  <dd>
+                    {zone.start_percent}-{zone.end_percent}%
+                  </dd>
+                </div>
+                <div>
+                  <dt>Hossz</dt>
+                  <dd>{zone.length_mm} mm</dd>
+                </div>
+                <div>
+                  <dt>Iv</dt>
+                  <dd>{zone.curl}</dd>
+                </div>
+              </dl>
+              {zone.notes ? <p>{zone.notes}</p> : null}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="analysis-message-list">
+          <strong>Nincs lashmap draft</strong>
+          <ul>
+            <li>{draft.fallback_reason ?? "A draft nem keszitheto el biztonsagosan."}</li>
+          </ul>
+        </div>
+      )}
+
+      {draft.notes ? (
+        <div className="analysis-result-header">
+          <strong>Szakmai jegyzet</strong>
+          <span>{draft.notes}</span>
+        </div>
+      ) : null}
+
+      <MessageList title="Lashmap figyelmeztetesek" items={draft.warnings} />
     </div>
   );
 }

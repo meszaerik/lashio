@@ -32,8 +32,14 @@ from app.models import (
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
     EyePhotoValidationReport,
+    LashmapDraftRequest,
+    LashmapDraftResponse,
     StylingRecommendationRequest,
     StylingRecommendationResponse,
+)
+from app.lashmap_drafts import (
+    LashmapDraftInputError,
+    create_lashmap_draft_for_analysis,
 )
 from app.styling_recommendations import (
     create_styling_recommendations_for_analysis,
@@ -204,6 +210,30 @@ def post_eye_photo_styling_recommendations(
             )
         except EyePhotoAnalysisNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        connection.close()
+
+
+@router.post(
+    "/eye-photos/analyses/{analysis_id}/lashmap-draft",
+    response_model=LashmapDraftResponse,
+)
+def post_eye_photo_lashmap_draft(
+    analysis_id: int,
+    payload: LashmapDraftRequest,
+) -> LashmapDraftResponse:
+    connection = connect()
+    try:
+        try:
+            return create_lashmap_draft_for_analysis(
+                connection,
+                analysis_id=analysis_id,
+                payload=payload,
+            )
+        except EyePhotoAnalysisNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except LashmapDraftInputError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         connection.close()
 

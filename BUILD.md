@@ -204,9 +204,9 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 **Ellenorzes**: az app csak jovahagyott tudasbol ajanl stylingot, es latszik, melyik szabalyra tamaszkodott.
 
 ### 4.5 Lashmap generalas AI ajanlasbol
-- [ ] Kivalasztott styling alapjan lashmap adat generalasa
-- [ ] Zonalista, hosszak es ivek visszaadasa
-- [ ] Figyelmeztetesek es jegyzetek mentese
+- [x] Kivalasztott styling alapjan lashmap adat generalasa
+- [x] Zonalista, hosszak es ivek visszaadasa
+- [x] Figyelmeztetesek es jegyzetek mentese
 - [ ] Generalt lashmap megnyitasa szerkesztoben
 
 **Ellenorzes**: egy styling ajanlasbol szerkesztheto lashmap lesz, amely nem kepkent, hanem strukturalt adatknt tarolodik.
