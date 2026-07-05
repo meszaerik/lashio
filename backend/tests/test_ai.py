@@ -495,10 +495,10 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     }
     assert result.needs_new_photo is True
     assert result.retake_reasons == ["Keszits elesebb szemkozeli fotot nyitott szemmel."]
-    assert result.ai_suggested_eye_shape == "kerekebb mandula"
+    assert result.ai_suggested_eye_shape == "mandula szem"
     assert result.human_corrected_eye_shape is None
     assert result.review_status == EyePhotoReviewStatus.PENDING_REVIEW
-    assert result.features.ai_suggested_eye_shape == "kerekebb mandula"
+    assert result.features.ai_suggested_eye_shape == "mandula szem"
     assert result.features.orbital_depth == "oldalnezeti foto alapjan enyhen melyebben ulo"
 
     assert len(photo_rows) == 3
@@ -515,7 +515,7 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert analysis_row["side_profile_photo_id"] == result.side_profile_photo_id
     assert analysis_row["status"] == "completed"
     assert analysis_row["confidence"] == 0.46
-    assert analysis_row["ai_suggested_eye_shape"] == "kerekebb mandula"
+    assert analysis_row["ai_suggested_eye_shape"] == "mandula szem"
     assert analysis_row["human_corrected_eye_shape"] is None
     assert analysis_row["review_status"] == "pending_review"
     assert analysis_row["reviewer_notes"] is None
@@ -523,15 +523,16 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert json.loads(analysis_row["retake_reasons_json"]) == result.retake_reasons
     stored_features = json.loads(analysis_row["eye_features_json"])
     assert stored_features["feature"] == "eye_photo_analysis"
-    assert stored_features["ai_suggested_eye_shape"] == "kerekebb mandula"
-    assert stored_features["features"]["ai_suggested_eye_shape"] == "kerekebb mandula"
+    assert stored_features["ai_suggested_eye_shape"] == "mandula szem"
+    assert stored_features["features"]["ai_suggested_eye_shape"] == "mandula szem"
     assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele ivelo"
     assert (
         stored_features["features"]["profile_depth_notes"]
         == "A szemoldokcsont enyhen elorebb van, de nem extrem melyen ulo."
     )
     assert json.loads(analysis_row["warnings_json"]) == [
-        "Alacsony bizonyossag miatt szakmai ellenorzes szukseges."
+        "Alacsony bizonyossag miatt szakmai ellenorzes szukseges.",
+        "Szemforma cimke fix EyeShapeGuide opciohoz igazitva.",
     ]
 
     assert readiness.can_start_styling is False
@@ -542,6 +543,9 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     user_content = fake_client.responses.requests[0]["input"][1]["content"]
     assert user_content[0]["type"] == "input_text"
     assert "Teljes arc foto ID" in user_content[0]["text"]
+    assert "fix EyeShapeGuide" in user_content[0]["text"]
+    assert "mandula szem" in user_content[0]["text"]
+    assert "szomoru/lefele ivelo szem" in user_content[0]["text"]
     assert "ovatos kategorias dontest" in user_content[0]["text"]
     assert "belso es kulso szemzug" in user_content[0]["text"]
     assert user_content[1]["type"] == "input_text"
@@ -972,9 +976,9 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
         get_settings.cache_clear()
 
     assert result.review_status == EyePhotoReviewStatus.PENDING_REVIEW
-    assert result.ai_suggested_eye_shape == "mandula"
+    assert result.ai_suggested_eye_shape == "mandula szem"
     assert review.review_status == EyePhotoReviewStatus.CORRECTED
-    assert review.ai_suggested_eye_shape == "mandula"
+    assert review.ai_suggested_eye_shape == "mandula szem"
     assert review.human_corrected_eye_shape == "rejtett szemheju"
     assert review.reviewer_notes == "A szemhej takarasa miatt nem sima mandula."
     assert review.styling_readiness.can_start_styling is True
@@ -1104,7 +1108,7 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
         EyePhotoReviewStatus.PENDING_REVIEW,
     ]
     corrected = report.items[1]
-    assert corrected.ai_suggested_eye_shape == "mandula"
+    assert corrected.ai_suggested_eye_shape == "mandula szem"
     assert corrected.human_corrected_eye_shape == "rejtett szemheju"
     assert corrected.effective_eye_shape == "rejtett szemheju"
     assert corrected.ai_human_mismatch is True
@@ -1144,9 +1148,9 @@ def test_eye_photo_analysis_detail_loads_saved_analysis(
     assert detail.analysis_id == analysis_id
     assert detail.workspace_id == workspace_id
     assert detail.client_id == client_id
-    assert detail.ai_suggested_eye_shape == "mandulas-kerekhez kozelito"
+    assert detail.ai_suggested_eye_shape == "mandula szem"
     assert detail.review_status == EyePhotoReviewStatus.APPROVED
-    assert detail.features.ai_suggested_eye_shape == "mandulas-kerekhez kozelito"
+    assert detail.features.ai_suggested_eye_shape == "mandula szem"
     assert detail.features.eye_spacing == "nincs adat"
     assert detail.photo_quality.startswith("Nincs mentett")
 
@@ -2019,7 +2023,7 @@ def test_eye_photo_validation_report_endpoint_returns_summary(
     assert payload["summary"]["total_analyses"] == 1
     assert payload["summary"]["approved_count"] == 1
     assert payload["summary"]["can_start_styling_count"] == 1
-    assert payload["items"][0]["ai_suggested_eye_shape"] == "mandula"
+    assert payload["items"][0]["ai_suggested_eye_shape"] == "mandula szem"
     assert payload["items"][0]["decision_basis"] == "human_approved"
 
 

@@ -68,6 +68,96 @@ class StoredEyePhoto:
     size_bytes: int
 
 
+@dataclass(frozen=True)
+class EyeShapeGuideOption:
+    slug: str
+    eye_shape_type: str
+    name_hu: str
+
+
+DEFAULT_EYE_SHAPE_GUIDE_OPTIONS: tuple[EyeShapeGuideOption, ...] = (
+    EyeShapeGuideOption("wide_set", "wide_set", "tavol ulo szem"),
+    EyeShapeGuideOption("close_set", "close_set", "kozel ulo szem"),
+    EyeShapeGuideOption("almond", "almond", "mandula szem"),
+    EyeShapeGuideOption("small_narrow", "small_narrow", "kicsi/keskeny szem"),
+    EyeShapeGuideOption("round", "round", "kerek szem"),
+    EyeShapeGuideOption("protruding", "protruding", "kidulledo szem"),
+    EyeShapeGuideOption("deep_set", "deep_set", "melyen ulo szem"),
+    EyeShapeGuideOption("downturned", "downturned", "szomoru/lefele ivelo szem"),
+    EyeShapeGuideOption("upturned", "upturned", "felfele ivelo szem"),
+    EyeShapeGuideOption("asymmetric", "asymmetric", "aszimmetrikus szem"),
+    EyeShapeGuideOption("sagging_lid", "sagging_lid", "megereszkedett szemhej"),
+)
+
+EYE_SHAPE_SLUG_ALIASES: dict[str, str] = {
+    "almond": "almond",
+    "mandula": "almond",
+    "mandula_szem": "almond",
+    "mandulas": "almond",
+    "mandulavagasu": "almond",
+    "mandulavagas": "almond",
+    "flat_almond": "almond",
+    "laposabb_mandula": "almond",
+    "laposabb_mandula_szem": "almond",
+    "round_almond": "almond",
+    "kerekebb_mandula": "almond",
+    "kerekebb_mandula_szem": "almond",
+    "round": "round",
+    "kerek": "round",
+    "kerek_szem": "round",
+    "hooded": "hooded",
+    "rejtett_szemheju": "hooded",
+    "rejtett_szemhej": "hooded",
+    "deep_set": "deep_set",
+    "melyen_ulo": "deep_set",
+    "melyen_ulo_szem": "deep_set",
+    "downturned": "downturned",
+    "lefele_ivelo": "downturned",
+    "lefele_ivelo_szem": "downturned",
+    "szomoru": "downturned",
+    "szomoru_szem": "downturned",
+    "szomoru_lefele_ivelo_szem": "downturned",
+    "wide_set": "wide_set",
+    "tavol_ulo": "wide_set",
+    "tavol_ulo_szem": "wide_set",
+    "close_set": "close_set",
+    "kozel_ulo": "close_set",
+    "kozel_ulo_szem": "close_set",
+    "protruding": "protruding",
+    "kidulledo": "protruding",
+    "kidulledo_szem": "protruding",
+    "sagging_lid": "sagging_lid",
+    "megereszkedett": "sagging_lid",
+    "megereszkedett_szemhej": "sagging_lid",
+    "megereszkedett_szemheju": "sagging_lid",
+    "small_narrow": "small_narrow",
+    "kicsi_keskeny": "small_narrow",
+    "kicsi_keskeny_szem": "small_narrow",
+    "asymmetric": "asymmetric",
+    "aszimmetrikus": "asymmetric",
+    "aszimmetrikus_szem": "asymmetric",
+    "upturned": "upturned",
+    "felfele_ivelo": "upturned",
+    "felfele_ivelo_szem": "upturned",
+    "low_brow": "low_brow",
+    "alacsony_szemoldok": "low_brow",
+}
+
+EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("asymmetric", ("aszimmetrikus", "aszimmetria", "asymmetric")),
+    ("wide_set", ("tavol_ulo", "tavolabb_ulo", "wide_set")),
+    ("close_set", ("kozel_ulo", "kozelebb_ulo", "close_set")),
+    ("deep_set", ("melyen_ulo", "melyebben_ulo", "melyebb", "deep_set")),
+    ("protruding", ("kidulledo", "protruding")),
+    ("downturned", ("lefele_ivelo", "lefele", "szomoru", "downturned")),
+    ("upturned", ("felfele_ivelo", "felfele", "upturned")),
+    ("sagging_lid", ("megereszkedett", "ralogo", "logo_szemhej", "sagging_lid")),
+    ("hooded", ("rejtett_szemheju", "rejtett_szemhej", "fedett", "takart", "hooded")),
+    ("small_narrow", ("kicsi", "keskeny", "small_narrow")),
+    ("almond", ("mandula", "mandulas", "mandulavagas", "almond")),
+    ("round", ("kerek", "kerekebb", "round")),
+)
+
 EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "Te a Dreamlashes ONE fotoelemzo AI modulja vagy. "
     "Teljes arc fotot, szemkozeli fotot es lehetoseg szerint oldal/profil fotot kapsz "
@@ -80,6 +170,8 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "ne adj styling ajanlast, ne hasznalj oktatasi szabalyokat, es ne talalj ki nem "
     "lathato adatot. A szemforma csak feltetelezett cimke, ezert az "
     "ai_suggested_eye_shape mezoben add vissza, ne vegleges szakmai igazsagkent. "
+    "Az ai_suggested_eye_shape nem lehet szabadon kitalalt megfogalmazas: mindig "
+    "a megadott fix EyeShapeGuide listabol valassz pontos magyar cimket. "
     "Kulso szemzug iranyanal a tenyleges lateralis szemzugot hasonlitsd a belso "
     "szemzughoz a szemnyilas tengelyen. Ne a szemoldok farkat, ne a felso szemhej "
     "redot, ne a pillairanyt es ne a fej/kamera dolesszoget minositsd kulso "
@@ -258,6 +350,7 @@ def analyze_eye_photos(
     connection.commit()
 
     client = client_factory()
+    eye_shape_guide_options = _eye_shape_guide_options(connection)
     analysis = client.parse_structured_response(
         response_model=AIEyePhotoAnalysisOutput,
         system_prompt=EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT,
@@ -269,6 +362,7 @@ def analyze_eye_photos(
             eye_closeup_photo,
             side_profile_photo,
             image_detail=payload.image_detail,
+            eye_shape_guide_options=eye_shape_guide_options,
         ),
         usage_context=AIUsageContext(
             workspace_id=payload.workspace_id,
@@ -298,6 +392,10 @@ def analyze_eye_photos(
         image_detail=payload.image_detail,
     )
     _calibrate_suggested_eye_shape_from_features(analysis)
+    _normalize_suggested_eye_shape_to_fixed_guide(
+        analysis,
+        eye_shape_guide_options,
+    )
 
     analysis_id = _create_analysis_record(
         connection,
@@ -460,6 +558,7 @@ def _build_eye_photo_user_content(
     side_profile_upload: EyePhotoUpload | None,
     *,
     image_detail: str,
+    eye_shape_guide_options: tuple[EyeShapeGuideOption, ...],
 ) -> list[dict[str, Any]]:
     side_profile_text = (
         f"Oldal/profil foto ID: {side_profile.id}, fajl: {side_profile.file_path}\n"
@@ -471,8 +570,11 @@ def _build_eye_photo_user_content(
         f"Teljes arc foto ID: {full_face.id}, fajl: {full_face.file_path}\n"
         f"Szemkozeli foto ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}\n"
         f"{side_profile_text}\n"
-        "Add vissza a feltetelezett szemformat az ai_suggested_eye_shape mezoben, "
-        "de a szakmai dontes alapja elsosorban a kulso szemzug iranya, "
+        "Add vissza a feltetelezett szemformat az ai_suggested_eye_shape mezoben. "
+        "Az ai_suggested_eye_shape erteke pontosan az alabbi fix EyeShapeGuide "
+        f"cimkek egyike legyen: {_eye_shape_options_prompt(eye_shape_guide_options)}. "
+        "Ne irj ebbe a mezobe sajat, osszetett vagy magyarazatos szemforma-nevet. "
+        "A szakmai dontes alapja elsosorban a kulso szemzug iranya, "
         "szemallast/tavolsag, szemhej takarasa, szemoldok helyzete, termeszetes "
         "pillaallomany becsult surusege, iranya es teherbirasa, valamint a lathato "
         "aszimmetria legyen. A kulso szemzug iranyat a belso es kulso szemzug "
@@ -688,6 +790,44 @@ def _apply_outer_corner_validation(
     )
 
 
+def _eye_shape_guide_options(
+    connection: sqlite3.Connection,
+) -> tuple[EyeShapeGuideOption, ...]:
+    try:
+        rows = connection.execute(
+            """
+            SELECT slug, eye_shape_type, name_hu
+            FROM eye_shape_guides
+            ORDER BY
+                CASE status
+                    WHEN 'approved' THEN 0
+                    WHEN 'needs_revision' THEN 1
+                    ELSE 2
+                END,
+                id
+            """
+        ).fetchall()
+    except sqlite3.Error:
+        return DEFAULT_EYE_SHAPE_GUIDE_OPTIONS
+
+    options = tuple(
+        EyeShapeGuideOption(
+            slug=str(row["slug"]),
+            eye_shape_type=str(row["eye_shape_type"]),
+            name_hu=str(row["name_hu"]),
+        )
+        for row in rows
+        if _optional_text(row["slug"]) and _optional_text(row["name_hu"])
+    )
+    return options or DEFAULT_EYE_SHAPE_GUIDE_OPTIONS
+
+
+def _eye_shape_options_prompt(
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str:
+    return "; ".join(option.name_hu for option in options)
+
+
 def _calibrate_suggested_eye_shape_from_features(
     analysis: AIEyePhotoAnalysisOutput,
 ) -> None:
@@ -704,6 +844,85 @@ def _calibrate_suggested_eye_shape_from_features(
         analysis.warnings,
         "Szemforma cimke kalibralva: lefele ivelo/szomoru kulso szemzug jel miatt.",
     )
+
+
+def _normalize_suggested_eye_shape_to_fixed_guide(
+    analysis: AIEyePhotoAnalysisOutput,
+    options: tuple[EyeShapeGuideOption, ...],
+) -> None:
+    fixed_eye_shape = _fixed_eye_shape_label(
+        analysis.features.ai_suggested_eye_shape,
+        options,
+    )
+    if fixed_eye_shape is None:
+        _append_warning(
+            analysis.warnings,
+            "Szemforma cimke nem illesztheto egyertelmuen a fix EyeShapeGuide listara.",
+        )
+        return
+    if fixed_eye_shape == analysis.features.ai_suggested_eye_shape:
+        return
+
+    analysis.features.ai_suggested_eye_shape = fixed_eye_shape
+    _append_warning(
+        analysis.warnings,
+        "Szemforma cimke fix EyeShapeGuide opciohoz igazitva.",
+    )
+
+
+def _fixed_eye_shape_label(
+    value: str | None,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> str | None:
+    value_key = _profile_depth_key(value)
+    if not value_key:
+        return None
+
+    label_by_key = {
+        _profile_depth_key(option.name_hu): option.name_hu for option in options
+    }
+    if value_key in label_by_key:
+        return label_by_key[value_key]
+
+    slug_by_key: dict[str, str] = {}
+    for option in options:
+        slug_by_key[_profile_depth_key(option.slug)] = option.name_hu
+        slug_by_key[_profile_depth_key(option.eye_shape_type)] = option.name_hu
+    for alias, slug in EYE_SHAPE_SLUG_ALIASES.items():
+        label = _option_label_for_slug(slug, options)
+        if label is not None:
+            slug_by_key[alias] = label
+
+    for candidate_slug in _eye_shape_candidate_slugs(value_key):
+        label = _option_label_for_slug(candidate_slug, options)
+        if label is not None:
+            return label
+    return slug_by_key.get(value_key)
+
+
+def _option_label_for_slug(
+    slug: str,
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str | None:
+    slug_key = _profile_depth_key(slug)
+    for option in options:
+        if slug_key in {
+            _profile_depth_key(option.slug),
+            _profile_depth_key(option.eye_shape_type),
+        }:
+            return option.name_hu
+    return None
+
+
+def _eye_shape_candidate_slugs(value_key: str) -> list[str]:
+    candidates: list[str] = []
+    alias_slug = EYE_SHAPE_SLUG_ALIASES.get(value_key)
+    if alias_slug is not None:
+        candidates.append(alias_slug)
+    for slug, patterns in EYE_SHAPE_KEYWORD_GROUPS:
+        if any(pattern in value_key for pattern in patterns) and slug not in candidates:
+            candidates.append(slug)
+    return candidates
 
 
 def _calibrated_suggested_eye_shape(
@@ -1303,11 +1522,12 @@ def _suggested_eye_shape_from_row(row: sqlite3.Row) -> str | None:
     else:
         outer_corner_direction = _optional_text(eye_features.get("outer_corner_direction"))
 
-    return _calibrated_suggested_eye_shape(
+    calibrated_eye_shape = _calibrated_suggested_eye_shape(
         suggested_eye_shape,
         outer_corner_direction,
         needs_new_photo=bool(row["needs_new_photo"]),
     )
+    return _fixed_eye_shape_label(calibrated_eye_shape) or calibrated_eye_shape
 
 
 def _json_mapping(raw_value: Any) -> dict[str, Any]:
