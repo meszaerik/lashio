@@ -2160,6 +2160,11 @@ h2 {
   color: var(--surface);
 }
 
+.review-action-danger {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  color: var(--danger);
+}
+
 .review-action-approve {
   color: var(--success);
 }

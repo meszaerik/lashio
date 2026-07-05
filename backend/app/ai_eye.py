@@ -1290,6 +1290,51 @@ def get_eye_photo_analysis_detail(
     return _analysis_detail_from_row(row)
 
 
+def delete_eye_photo_analysis(
+    connection: sqlite3.Connection,
+    *,
+    analysis_id: int,
+    workspace_id: int,
+    project_root: Path = PROJECT_ROOT,
+) -> None:
+    row = _get_analysis_row(
+        connection,
+        analysis_id=analysis_id,
+        workspace_id=workspace_id,
+    )
+    photo_ids = tuple(
+        photo_id
+        for photo_id in (
+            _optional_int(row["full_face_photo_id"]),
+            _optional_int(row["eye_closeup_photo_id"]),
+            _optional_int(row["side_profile_photo_id"]),
+        )
+        if photo_id is not None
+    )
+    photo_rows = _photo_rows_by_id(connection, photo_ids)
+
+    connection.execute(
+        "DELETE FROM analyses WHERE id = ? AND workspace_id = ?",
+        (analysis_id, workspace_id),
+    )
+
+    removable_photo_rows = [
+        photo_row
+        for photo_row in photo_rows
+        if _analysis_photo_reference_count(connection, int(photo_row["id"])) == 0
+    ]
+    for photo_row in removable_photo_rows:
+        connection.execute(
+            "DELETE FROM photos WHERE id = ? AND workspace_id = ?",
+            (int(photo_row["id"]), workspace_id),
+        )
+
+    connection.commit()
+
+    for photo_row in removable_photo_rows:
+        _delete_local_photo_file(str(photo_row["file_path"]), project_root)
+
+
 def get_eye_photo_validation_report(
     connection: sqlite3.Connection,
     *,
@@ -1438,6 +1483,53 @@ def _get_analysis_row(
             f"Eye photo analysis {analysis_id} does not exist in workspace {workspace_id}."
         )
     return row
+
+
+def _photo_rows_by_id(
+    connection: sqlite3.Connection,
+    photo_ids: tuple[int, ...],
+) -> list[sqlite3.Row]:
+    if not photo_ids:
+        return []
+    placeholders = ", ".join("?" for _ in photo_ids)
+    return connection.execute(
+        f"""
+        SELECT *
+        FROM photos
+        WHERE id IN ({placeholders})
+        """,
+        photo_ids,
+    ).fetchall()
+
+
+def _analysis_photo_reference_count(
+    connection: sqlite3.Connection,
+    photo_id: int,
+) -> int:
+    row = connection.execute(
+        """
+        SELECT COUNT(*) AS reference_count
+        FROM analyses
+        WHERE full_face_photo_id = ?
+            OR eye_closeup_photo_id = ?
+            OR side_profile_photo_id = ?
+        """,
+        (photo_id, photo_id, photo_id),
+    ).fetchone()
+    return int(row["reference_count"])
+
+
+def _delete_local_photo_file(file_path: str, project_root: Path) -> None:
+    path = Path(file_path)
+    resolved_path = path if path.is_absolute() else project_root / path
+    try:
+        resolved_path.resolve().relative_to(project_root.resolve())
+    except ValueError:
+        return
+    try:
+        resolved_path.unlink()
+    except FileNotFoundError:
+        return
 
 
 def _validation_item_from_row(row: sqlite3.Row) -> EyePhotoValidationItem:

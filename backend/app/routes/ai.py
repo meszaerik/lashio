@@ -15,6 +15,7 @@ from app.ai_eye import (
     EyePhotoAnalysisNotFoundError,
     EyePhotoAnalysisInputError,
     EyePhotoUpload,
+    delete_eye_photo_analysis,
     get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
     get_eye_photo_validation_report,
@@ -151,6 +152,28 @@ def patch_eye_photo_analysis_review(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EyePhotoAnalysisInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete(
+    "/eye-photos/analyses/{analysis_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_eye_photo_analysis_endpoint(
+    analysis_id: int,
+    workspace_id: int = Query(ge=1),
+) -> None:
+    connection = connect()
+    try:
+        try:
+            delete_eye_photo_analysis(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            )
+        except EyePhotoAnalysisNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        connection.close()
 
 
 @router.get(

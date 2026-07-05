@@ -178,6 +178,11 @@ type AnalysisSelectedEventDetail = {
   workspaceId: number;
 };
 
+type AnalysisDeletedEventDetail = {
+  analysisId: number;
+  workspaceId: number;
+};
+
 const reviewStatusLabels: Record<ReviewStatus, string> = {
   pending_review: "Ellenorzesre var",
   approved: "Jovahagyva",
@@ -219,6 +224,19 @@ function isAnalysisSelectedEvent(
   );
 }
 
+function isAnalysisDeletedEvent(
+  event: Event,
+): event is CustomEvent<AnalysisDeletedEventDetail> {
+  if (!("detail" in event)) {
+    return false;
+  }
+  const detail = (event as CustomEvent<Partial<AnalysisDeletedEventDetail>>).detail;
+  return (
+    typeof detail?.analysisId === "number" &&
+    typeof detail.workspaceId === "number"
+  );
+}
+
 export function EyePhotoAnalysisForm() {
   const router = useRouter();
   const [workspaceId, setWorkspaceId] = useState("1");
@@ -251,14 +269,35 @@ export function EyePhotoAnalysisForm() {
       );
     }
 
+    function handleAnalysisDeleted(event: Event) {
+      if (!isAnalysisDeletedEvent(event)) {
+        return;
+      }
+      if (analysis?.analysis_id !== event.detail.analysisId) {
+        return;
+      }
+      setAnalysis(null);
+      setReadiness(null);
+      setRecommendation(null);
+      setLashmapDraft(null);
+      setCorrectedEyeShape("");
+      setReviewerNotes("");
+      setMessage(`#${event.detail.analysisId} elemzes torolve.`);
+    }
+
     window.addEventListener("eye-photo-analysis-selected", handleAnalysisSelected);
+    window.addEventListener("eye-photo-analysis-deleted", handleAnalysisDeleted);
     return () => {
       window.removeEventListener(
         "eye-photo-analysis-selected",
         handleAnalysisSelected,
       );
+      window.removeEventListener(
+        "eye-photo-analysis-deleted",
+        handleAnalysisDeleted,
+      );
     };
-  }, []);
+  }, [analysis?.analysis_id]);
 
   const canSubmitAnalysis = useMemo(
     () =>
@@ -743,7 +782,7 @@ export function EyePhotoAnalysisForm() {
           ) : null}
 
           <label className="review-field">
-            <span>Reviewer notes</span>
+            <span>Review jegyzet (opcionalis)</span>
             <textarea
               className="short-textarea"
               onChange={(event) => setReviewerNotes(event.target.value)}

@@ -18,6 +18,7 @@ from app.ai import (
 from app.ai_eye import (
     EyePhotoUpload,
     analyze_eye_photos,
+    delete_eye_photo_analysis,
     get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
     get_eye_photo_validation_report,
@@ -2287,6 +2288,149 @@ def test_eye_photo_analysis_detail_endpoint_returns_saved_analysis(
     assert response.json()["workspace_id"] == 3
     assert response.json()["client_id"] == 5
     assert response.json()["features"]["ai_suggested_eye_shape"] == "mandula"
+
+
+def test_delete_eye_photo_analysis_removes_analysis_and_unshared_photos(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        upload_dir = tmp_path / "data" / "uploads" / "delete-test"
+        upload_dir.mkdir(parents=True)
+        photo_paths = [
+            Path("data/uploads/delete-test/full-face.png"),
+            Path("data/uploads/delete-test/eye-closeup.png"),
+            Path("data/uploads/delete-test/profile.png"),
+        ]
+        for path in photo_paths:
+            (tmp_path / path).write_bytes(path.name.encode("utf-8"))
+
+        photo_ids: list[int] = []
+        for path, photo_type in zip(
+            photo_paths,
+            ("full_face", "eye_closeup", "side_profile"),
+            strict=True,
+        ):
+            connection.execute(
+                """
+                INSERT INTO photos (
+                    workspace_id,
+                    client_id,
+                    file_path,
+                    photo_type,
+                    metadata_json
+                )
+                VALUES (?, ?, ?, ?, '{}')
+                """,
+                (workspace_id, client_id, path.as_posix(), photo_type),
+            )
+            photo_ids.append(
+                int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+            )
+
+        connection.execute(
+            """
+            INSERT INTO analyses (
+                workspace_id,
+                client_id,
+                full_face_photo_id,
+                eye_closeup_photo_id,
+                side_profile_photo_id,
+                status,
+                confidence,
+                ai_suggested_eye_shape,
+                review_status,
+                eye_features_json,
+                warnings_json,
+                needs_new_photo,
+                retake_reasons_json
+            )
+            VALUES (?, ?, ?, ?, ?, 'completed', 0.7, 'mandula szem', 'pending_review', '{}', '[]', 0, '[]')
+            """,
+            (workspace_id, client_id, photo_ids[0], photo_ids[1], photo_ids[2]),
+        )
+        analysis_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO analyses (
+                workspace_id,
+                client_id,
+                eye_closeup_photo_id,
+                status,
+                confidence,
+                ai_suggested_eye_shape,
+                review_status,
+                eye_features_json,
+                warnings_json,
+                needs_new_photo,
+                retake_reasons_json
+            )
+            VALUES (?, ?, ?, 'completed', 0.8, 'mandula szem', 'approved', '{}', '[]', 0, '[]')
+            """,
+            (workspace_id, client_id, photo_ids[1]),
+        )
+        connection.commit()
+
+        delete_eye_photo_analysis(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+            project_root=tmp_path,
+        )
+
+        remaining_analysis = connection.execute(
+            "SELECT id FROM analyses WHERE id = ?",
+            (analysis_id,),
+        ).fetchone()
+        remaining_photos = connection.execute(
+            "SELECT id FROM photos ORDER BY id",
+        ).fetchall()
+    finally:
+        connection.close()
+
+    assert remaining_analysis is None
+    assert [int(row["id"]) for row in remaining_photos] == [photo_ids[1]]
+    assert not (tmp_path / photo_paths[0]).exists()
+    assert (tmp_path / photo_paths[1]).exists()
+    assert not (tmp_path / photo_paths[2]).exists()
+
+
+def test_eye_photo_analysis_delete_endpoint_removes_saved_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called: dict[str, int] = {}
+
+    def fake_delete_eye_photo_analysis(
+        connection,
+        *,
+        analysis_id: int,
+        workspace_id: int,
+    ) -> None:
+        called["analysis_id"] = analysis_id
+        called["workspace_id"] = workspace_id
+
+    monkeypatch.setattr(
+        ai_routes,
+        "delete_eye_photo_analysis",
+        fake_delete_eye_photo_analysis,
+    )
+    client = TestClient(create_app())
+
+    response = client.delete("/ai/eye-photos/analyses/12?workspace_id=3")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert called == {"analysis_id": 12, "workspace_id": 3}
 
 
 def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(

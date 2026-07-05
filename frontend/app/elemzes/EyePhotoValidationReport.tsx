@@ -1,6 +1,13 @@
 "use client";
 
-import { AlertTriangle, BarChart3, CheckCircle2, Eye, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Eye,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 
@@ -74,6 +81,7 @@ export function EyePhotoValidationReport() {
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [deletingAnalysisId, setDeletingAnalysisId] = useState<number | null>(null);
 
   const metrics = useMemo(() => {
     if (!report) {
@@ -145,6 +153,43 @@ export function EyePhotoValidationReport() {
       }),
     );
     setMessage(`#${item.analysis_id} elemzes megnyitasa fent...`);
+  }
+
+  async function deleteAnalysis(item: ValidationItem) {
+    const confirmed = window.confirm(
+      `Toroljem a #${item.analysis_id} elemzest? Ez a muvelet nem vonhato vissza.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingAnalysisId(item.analysis_id);
+    setMessage(`#${item.analysis_id} elemzes torlese...`);
+    try {
+      const response = await fetch(
+        buildClientApiUrl(
+          `/ai/eye-photos/analyses/${item.analysis_id}?workspace_id=${item.workspace_id}`,
+        ),
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        setMessage(await readApiError(response));
+        return;
+      }
+
+      window.dispatchEvent(
+        new CustomEvent("eye-photo-analysis-deleted", {
+          detail: {
+            analysisId: item.analysis_id,
+            workspaceId: item.workspace_id,
+          },
+        }),
+      );
+      await refreshReport(String(item.workspace_id));
+      setMessage(`#${item.analysis_id} elemzes torolve.`);
+    } finally {
+      setDeletingAnalysisId(null);
+    }
   }
 
   return (
@@ -272,6 +317,15 @@ export function EyePhotoValidationReport() {
                     >
                       <Eye aria-hidden="true" size={17} strokeWidth={2} />
                       Megnyitas
+                    </button>
+                    <button
+                      className="review-action-button review-action-danger"
+                      disabled={deletingAnalysisId === item.analysis_id}
+                      onClick={() => void deleteAnalysis(item)}
+                      type="button"
+                    >
+                      <Trash2 aria-hidden="true" size={17} strokeWidth={2} />
+                      {deletingAnalysisId === item.analysis_id ? "Torles..." : "Torles"}
                     </button>
                   </div>
                 </article>
