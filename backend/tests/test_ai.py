@@ -67,6 +67,7 @@ from app.models import (
 )
 from app.lashmap_drafts import create_lashmap_draft_for_analysis
 from app.routes import ai as ai_routes
+from app.styling_detail_candidates import generate_styling_detail_knowledge_candidates
 from app.styling_recommendations import create_styling_recommendations_for_analysis
 
 
@@ -1446,6 +1447,87 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
     assert stored_payload["status"] == "ready"
     assert stored_payload["recommendations"][0]["styling"] == "Squirrel"
     assert stored_payload["recommendations"][0]["recommended_curls"] == ["C"]
+
+
+def test_generate_styling_detail_candidates_creates_review_items(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        squirrel_item = _create_approved_styling_knowledge_item(
+            connection,
+            title="Squirrel styling kontrollalt kulso zarassal",
+            body=(
+                "Squirrel stylingnal a hosszcsucs a kozepso-kulso zonaba kerul; "
+                "C iv ajanlott, hogy a kulso zaras ne huzza le a tekintetet."
+            ),
+            source_quote="Squirrel styling: C iv es kontrollalt kulso zaras.",
+        )
+        doll_item = _create_approved_styling_knowledge_item(
+            connection,
+            title="Doll styling kozepso nyitassal",
+            body=(
+                "Doll stylingnal a kozepso zona kapja a nyitast; "
+                "CC iv ajanlott a kerekebb, nyitottabb hatashoz."
+            ),
+            source_quote="Doll styling: CC iv es kozepso nyitas.",
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "wide_set",
+            linked_knowledge_items=[squirrel_item, doll_item],
+        )
+
+        result = generate_styling_detail_knowledge_candidates(
+            connection,
+            guide_slugs=("wide_set",),
+        )
+        repeated_result = generate_styling_detail_knowledge_candidates(
+            connection,
+            guide_slugs=("wide_set",),
+        )
+        generated_rows = connection.execute(
+            """
+            SELECT title, body, source_quote, metadata_json
+            FROM extracted_knowledge_items
+            WHERE title LIKE 'Styling detail jelolt:%'
+            ORDER BY title
+            """
+        ).fetchall()
+    finally:
+        connection.close()
+
+    assert result.created_count == 2
+    assert result.skipped_count == 0
+    assert repeated_result.created_count == 0
+    assert repeated_result.skipped_count == 2
+    assert len(generated_rows) == 2
+    bodies = {str(row["title"]): str(row["body"]) for row in generated_rows}
+    assert "Squirrel stylingnal" in bodies[
+        "Styling detail jelolt: tavol ulo szem / Squirrel"
+    ]
+    assert "Doll stylingnal" in bodies[
+        "Styling detail jelolt: tavol ulo szem / Doll"
+    ]
+    metadata_by_title = {
+        str(row["title"]): json.loads(str(row["metadata_json"]))
+        for row in generated_rows
+    }
+    assert metadata_by_title[
+        "Styling detail jelolt: tavol ulo szem / Squirrel"
+    ]["suggested_curls"] == ["C"]
+    assert metadata_by_title[
+        "Styling detail jelolt: tavol ulo szem / Doll"
+    ]["suggested_curls"] == ["CC"]
+    assert metadata_by_title[
+        "Styling detail jelolt: tavol ulo szem / Squirrel"
+    ]["evidence_item_ids"] == [squirrel_item.id]
+    assert metadata_by_title[
+        "Styling detail jelolt: tavol ulo szem / Doll"
+    ]["evidence_item_ids"] == [doll_item.id]
 
 
 def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guide(

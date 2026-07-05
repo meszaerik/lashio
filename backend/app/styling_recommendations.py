@@ -752,18 +752,9 @@ def _extract_curls_from_evidence(
     evidence_items: list[EyeShapeGuideLinkedKnowledgeItem],
     safe_curls: list[str],
 ) -> list[str]:
-    safe_curl_by_key = {_normalize_text(curl): curl for curl in safe_curls}
-    if not safe_curl_by_key:
+    if not safe_curls:
         return []
 
-    curl_pattern = re.compile(
-        r"(?<![A-Z0-9])("
-        + "|".join(
-            re.escape(curl.upper())
-            for curl in sorted(safe_curls, key=lambda value: len(value), reverse=True)
-        )
-        + r")(?![A-Z0-9])"
-    )
     selected: list[str] = []
     selected_keys: set[str] = set()
     terms = _styling_terms(styling)
@@ -778,10 +769,10 @@ def _extract_curls_from_evidence(
             texts = [item.body, item.source_quote or "", item.title]
 
         for text in texts:
-            for match in curl_pattern.findall(text.upper()):
-                key = _normalize_text(match)
-                curl = safe_curl_by_key.get(key)
-                if curl is not None and key not in selected_keys:
+            text_tokens = set(_normalize_text(text).split("_"))
+            for curl in safe_curls:
+                key = _normalize_text(curl)
+                if key in text_tokens and key not in selected_keys:
                     selected_keys.add(key)
                     selected.append(curl)
     return selected
