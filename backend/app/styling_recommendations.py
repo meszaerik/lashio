@@ -12,6 +12,7 @@ from app.models import (
     EyeShapeGuideLinkedKnowledgeItem,
     EyeShapeGuideSourcePage,
     EyeShapeGuideStatus,
+    KnowledgeItemType,
     StylingRecommendationOption,
     StylingRecommendationRequest,
     StylingRecommendationResponse,
@@ -194,112 +195,28 @@ class ResolvedEyeShapeGuide:
 
 
 @dataclass(frozen=True)
-class StylingProfile:
-    professional_focus: str
-    guest_effect: str
-    curl_priority: tuple[str, ...]
-    max_curls: int = 1
+class StylingEvidence:
+    items: list[EyeShapeGuideLinkedKnowledgeItem]
+    excerpt: str | None
+    curls: list[str]
 
 
-STYLING_PROFILES: dict[str, StylingProfile] = {
-    "squirrel": StylingProfile(
-        professional_focus=(
-            "a hosszcsucs a kozepso-kulso zonaba kerul, a kulso zaras rovidebb "
-            "es kontrollaltabb marad"
-        ),
-        guest_effect=(
-            "finoman nyitja a tekintetet ugy, hogy a kulso sarok nem kap nehez, "
-            "lefele huzo veget"
-        ),
-        curl_priority=("C", "CC", "M", "D", "L"),
-    ),
-    "doll": StylingProfile(
-        professional_focus=(
-            "a legerosebb nyitas a kozepso zonara kerul, a ket szel puhabban "
-            "zarodik"
-        ),
-        guest_effect=(
-            "kerekebb, nyitottabb tekintetet ad, elsosorban kozepso hangsullyal"
-        ),
-        curl_priority=("CC", "D", "C", "M", "L"),
-    ),
-    "cat_eye": StylingProfile(
-        professional_focus=(
-            "a hangsuly a kulso harmad fele fut, ezert csak akkor biztonsagos, "
-            "ha a guide nem tiltja a kulso huzast"
-        ),
-        guest_effect=(
-            "nyujtottabb, cicasebb hatast ad, de erosebben dolgozik a kulso "
-            "szemzuggal"
-        ),
-        curl_priority=("C", "CC", "M", "L", "D"),
-        max_curls=2,
-    ),
-    "fox": StylingProfile(
-        professional_focus=(
-            "eros, laposabban nyujto kulso irany, fokozottan erzekeny a kulso "
-            "szemzug es a termeszetes pilla teherbirasara"
-        ),
-        guest_effect=(
-            "hosszabb, elnyujtottabb szemhatast ad, latvanyosabb kulso irannyal"
-        ),
-        curl_priority=("L", "M", "C", "CC", "D"),
-        max_curls=2,
-    ),
-    "wet": StylingProfile(
-        professional_focus=(
-            "texturasabb, tincsesebb hatas, a zonalogika maradjon konnyu es "
-            "ne terhelje tul a pillasort"
-        ),
-        guest_effect=(
-            "konnyedebb, texturaltabb latvanyt ad, kevesbe tomor hatassal"
-        ),
-        curl_priority=("C", "CC", "M", "D", "L"),
-    ),
-    "lami": StylingProfile(
-        professional_focus=(
-            "termeszetesebb, emelt hatas, finom hosszlepcsozes mellett"
-        ),
-        guest_effect=(
-            "visszafogottabb, rendezett es termeszetesebben emelt tekintetet ad"
-        ),
-        curl_priority=("C", "CC", "M", "D", "L"),
-    ),
-    "anime": StylingProfile(
-        professional_focus=(
-            "tudatosan ritmizalt, tuskesebb hangsulyokat hasznal; csak stabil "
-            "pillaallomanynal biztonsagos"
-        ),
-        guest_effect=(
-            "babaiasabb, latvanyosabb kiemeleseket ad, jatekosabb ritmussal"
-        ),
-        curl_priority=("CC", "D", "C", "M", "L"),
-        max_curls=2,
-    ),
-    "eyeliner": StylingProfile(
-        professional_focus=(
-            "tusvonal-szeru, iranyitott kulso/also perem hatas, ezert ovatosan "
-            "kell illeszteni a szemhejhoz es kulso szemzughoz"
-        ),
-        guest_effect=(
-            "sminkelt, tusvonalasabb optikai hatast ad visszafogottabb nyitassal"
-        ),
-        curl_priority=("L", "M", "C", "CC", "D"),
-        max_curls=2,
-    ),
+STYLING_ALIASES: dict[str, tuple[str, ...]] = {
+    "squirrel": ("squirrel", "mokus", "mokusos"),
+    "doll": ("doll", "baba", "babaias"),
+    "cat_eye": ("cat_eye", "cat", "cica", "cicas"),
+    "fox": ("fox", "roka", "fox_eye"),
+    "wet": ("wet", "wet_look", "tincses"),
+    "lami": ("lami", "laminalt", "lifting"),
+    "anime": ("anime", "tuskes"),
+    "eyeliner": ("eyeliner", "tusvonal", "tusos"),
 }
 
-DEFAULT_STYLING_PROFILE = StylingProfile(
-    professional_focus=(
-        "a guide altal engedett styling, amelyet a szemforma es a pillaallomany "
-        "alapjan kezzel kell finomhangolni"
-    ),
-    guest_effect=(
-        "a jovahagyott szakmai guide alapjan illesztheto a szemformahoz"
-    ),
-    curl_priority=("C", "CC", "D", "M", "L"),
-    max_curls=2,
-)
+STYLING_EVIDENCE_TYPES: set[KnowledgeItemType] = {
+    KnowledgeItemType.STYLING_RULE,
+    KnowledgeItemType.CURL_RECOMMENDATION,
+    KnowledgeItemType.LASHMAP_PATTERN,
+}
 
 
 def create_styling_recommendations_for_analysis(
@@ -526,8 +443,7 @@ def _build_ranked_recommendations(
             continue
         seen.add(styling_key)
         rank = len(recommendations) + 1
-        profile = _styling_profile(styling_text)
-        recommended_curls = _recommended_curls_for_styling(styling_text, guide)
+        evidence = _styling_evidence(styling_text, guide)
         recommendations.append(
             StylingRecommendationOption(
                 rank=rank,
@@ -535,15 +451,14 @@ def _build_ranked_recommendations(
                 rationale=_professional_rationale(
                     styling_text,
                     guide,
-                    profile,
-                    recommended_curls,
+                    evidence,
                 ),
                 guest_explanation=_guest_explanation(
                     styling_text,
                     guide,
-                    profile,
+                    evidence,
                 ),
-                recommended_curls=recommended_curls,
+                recommended_curls=evidence.curls,
                 length_logic=guide.length_logic,
                 mapping_direction=guide.mapping_direction,
                 preferred_effect=guide.preferred_effect,
@@ -556,8 +471,7 @@ def _build_ranked_recommendations(
 def _professional_rationale(
     styling: str,
     guide: ResolvedEyeShapeGuide,
-    profile: StylingProfile,
-    recommended_curls: list[str],
+    evidence: StylingEvidence,
 ) -> str:
     if guide.component_count > 1:
         parts = [
@@ -567,37 +481,37 @@ def _professional_rationale(
         parts = [
             f"{styling} az approved {guide.name_hu} EyeShapeGuide ajanlott styling listajabol jon."
         ]
-    parts.append(f"Styling fokusz: {profile.professional_focus}.")
-    if recommended_curls:
+    if evidence.excerpt:
+        parts.append(f"Styling-specifikus approved tudaselem: {evidence.excerpt}")
+    else:
         parts.append(
-            "Stylinghoz szukitett iv: "
-            f"{', '.join(recommended_curls)} az approved guide altal engedett ivekbol."
+            "Ehhez a stylinghoz nincs kulon linked approved tudaselem, ezert a reszletes szakmai indoklast a tudastarban potolni kell."
         )
-    if guide.styling_goal:
-        parts.append(f"Styling cel: {guide.styling_goal}")
-    if guide.mapping_direction:
-        parts.append(f"Mapping irany: {guide.mapping_direction}")
-    if guide.length_logic:
-        parts.append(f"Hosszlogika: {guide.length_logic}")
+    if evidence.curls:
+        parts.append(
+            "A stylinghoz kapcsolt approved tudaselemben szereplo iv: "
+            f"{', '.join(evidence.curls)}."
+        )
     return _truncate_text(" ".join(parts), 1200)
 
 
 def _guest_explanation(
     styling: str,
     guide: ResolvedEyeShapeGuide,
-    profile: StylingProfile,
+    evidence: StylingEvidence,
 ) -> str:
-    parts = [f"A {styling} irany {profile.guest_effect}."]
-    if guide.preferred_effect:
-        parts.append(f"A guide celzott hatasa: {guide.preferred_effect}")
-    elif guide.styling_goal:
-        parts.append(f"A guide celja: {guide.styling_goal}")
+    if evidence.excerpt:
+        parts = [
+            f"A {styling} iranyhoz kapcsolt approved szakmai tudaselem alapja: {evidence.excerpt}"
+        ]
+    else:
+        parts = [
+            f"A {styling} irany szerepel az approved guide ajanlott listajaban, de kulon vendegnek szolo magyarazat meg nincs hozza a tudastarban."
+        ]
     if guide.component_count > 1:
         parts.append(
             "Csak azert jelenik meg, mert minden erintett szemforma-komponens approved guide-jaban ajanlott opcio."
         )
-    else:
-        parts.append("Az ehhez a szemformahoz jovahagyott szakmai guide engedi.")
     return _truncate_text(" ".join(parts), 1200)
 
 
@@ -708,35 +622,31 @@ def _append_unique(values: list[str], value: str | None) -> None:
         values.append(value)
 
 
-def _styling_profile(styling: str) -> StylingProfile:
-    return STYLING_PROFILES.get(_styling_key(styling), DEFAULT_STYLING_PROFILE)
+def _styling_evidence(
+    styling: str,
+    guide: ResolvedEyeShapeGuide,
+) -> StylingEvidence:
+    evidence_items = [
+        item
+        for item in guide.linked_knowledge_items
+        if item.item_type in STYLING_EVIDENCE_TYPES
+        and _knowledge_item_matches_styling(item, styling)
+    ]
+    excerpt = _styling_evidence_excerpt(styling, evidence_items)
+    curls = _recommended_curls_for_styling(styling, guide, evidence_items)
+    return StylingEvidence(items=evidence_items, excerpt=excerpt, curls=curls)
 
 
 def _recommended_curls_for_styling(
     styling: str,
     guide: ResolvedEyeShapeGuide,
+    evidence_items: list[EyeShapeGuideLinkedKnowledgeItem],
 ) -> list[str]:
     safe_curls = _safe_guide_curls(guide)
-    if not safe_curls:
+    if not safe_curls or not evidence_items:
         return []
 
-    profile = _styling_profile(styling)
-    curl_by_key = {_normalize_text(curl): curl for curl in safe_curls}
-    selected: list[str] = []
-    selected_keys: set[str] = set()
-    for curl in profile.curl_priority:
-        key = _normalize_text(curl)
-        if key in curl_by_key and key not in selected_keys:
-            selected.append(curl_by_key[key])
-            selected_keys.add(key)
-
-    for curl in safe_curls:
-        key = _normalize_text(curl)
-        if key not in selected_keys:
-            selected.append(curl)
-            selected_keys.add(key)
-
-    return selected[: max(1, profile.max_curls)]
+    return _extract_curls_from_evidence(styling, evidence_items, safe_curls)
 
 
 def _safe_guide_curls(guide: ResolvedEyeShapeGuide) -> list[str]:
@@ -763,6 +673,118 @@ def _styling_key(styling: str) -> str:
         "squirrel_mokus": "squirrel",
         "mokus": "squirrel",
     }.get(key, key)
+
+
+def _styling_terms(styling: str) -> tuple[str, ...]:
+    key = _styling_key(styling)
+    terms = [key, _normalize_text(styling)]
+    terms.extend(STYLING_ALIASES.get(key, ()))
+    unique_terms: list[str] = []
+    for term in terms:
+        normalized = _normalize_text(term)
+        if normalized and normalized not in unique_terms:
+            unique_terms.append(normalized)
+    return tuple(unique_terms)
+
+
+def _knowledge_item_matches_styling(
+    item: EyeShapeGuideLinkedKnowledgeItem,
+    styling: str,
+) -> bool:
+    text_key = _knowledge_item_text_key(item)
+    return _text_key_contains_any(text_key, _styling_terms(styling))
+
+
+def _knowledge_item_text_key(item: EyeShapeGuideLinkedKnowledgeItem) -> str:
+    return _normalize_text(
+        " ".join(
+            value
+            for value in (
+                item.title,
+                item.body,
+                item.source_quote or "",
+            )
+            if value
+        )
+    )
+
+
+def _text_key_contains_any(text_key: str, terms: tuple[str, ...]) -> bool:
+    return any(
+        re.search(rf"(^|_){re.escape(term)}($|_)", text_key) is not None
+        for term in terms
+    )
+
+
+def _styling_evidence_excerpt(
+    styling: str,
+    evidence_items: list[EyeShapeGuideLinkedKnowledgeItem],
+) -> str | None:
+    terms = _styling_terms(styling)
+    for item in evidence_items:
+        for text in (item.body, item.source_quote, item.title):
+            excerpt = _matching_knowledge_statement(text, terms)
+            if excerpt is not None:
+                return _truncate_text(excerpt, 360)
+    return None
+
+
+def _matching_knowledge_statement(
+    text: str | None,
+    terms: tuple[str, ...],
+) -> str | None:
+    if not text:
+        return None
+    for statement in _knowledge_statements(text):
+        if _text_key_contains_any(_normalize_text(statement), terms):
+            return statement
+    return None
+
+
+def _knowledge_statements(text: str) -> list[str]:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    parts = re.split(r"(?<=[.!?])\s+|[\n;•]+", normalized)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _extract_curls_from_evidence(
+    styling: str,
+    evidence_items: list[EyeShapeGuideLinkedKnowledgeItem],
+    safe_curls: list[str],
+) -> list[str]:
+    safe_curl_by_key = {_normalize_text(curl): curl for curl in safe_curls}
+    if not safe_curl_by_key:
+        return []
+
+    curl_pattern = re.compile(
+        r"(?<![A-Z0-9])("
+        + "|".join(
+            re.escape(curl.upper())
+            for curl in sorted(safe_curls, key=lambda value: len(value), reverse=True)
+        )
+        + r")(?![A-Z0-9])"
+    )
+    selected: list[str] = []
+    selected_keys: set[str] = set()
+    terms = _styling_terms(styling)
+    for item in evidence_items:
+        texts = [
+            statement
+            for value in (item.body, item.source_quote, item.title)
+            for statement in _knowledge_statements(value or "")
+            if _text_key_contains_any(_normalize_text(statement), terms)
+        ]
+        if not texts:
+            texts = [item.body, item.source_quote or "", item.title]
+
+        for text in texts:
+            for match in curl_pattern.findall(text.upper()):
+                key = _normalize_text(match)
+                curl = safe_curl_by_key.get(key)
+                if curl is not None and key not in selected_keys:
+                    selected_keys.add(key)
+                    selected.append(curl)
+    return selected
 
 
 def _ordered_unique_values(values) -> list[str]:

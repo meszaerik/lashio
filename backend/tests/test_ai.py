@@ -33,7 +33,7 @@ from app.eye_shape_guides import (
     list_eye_shape_guides,
     update_eye_shape_guide,
 )
-from app.knowledge import list_approved_knowledge_items
+from app.knowledge import create_extracted_knowledge_item, list_approved_knowledge_items
 from app.main import create_app
 from app.models import (
     AIEyePhotoAnalysisOutput,
@@ -176,6 +176,7 @@ def _approve_guide_for_styling_recommendation(
     recommended_curls: list[str] | None = None,
     avoid_curls: list[str] | None = None,
     warnings: list[str] | None = None,
+    linked_knowledge_items=None,
 ):
     guide_summary = next(
         guide for guide in list_eye_shape_guides(connection) if guide.slug == slug
@@ -204,11 +205,40 @@ def _approve_guide_for_styling_recommendation(
             status=EyeShapeGuideStatus.APPROVED,
         ),
     )
-    approved_item = list_approved_knowledge_items(connection)[0]
-    return add_eye_shape_guide_knowledge_link(
+    approved_items = linked_knowledge_items or [list_approved_knowledge_items(connection)[0]]
+    linked_guide = None
+    for approved_item in approved_items:
+        linked_guide = add_eye_shape_guide_knowledge_link(
+            connection,
+            guide_summary.id,
+            approved_item.id,
+        )
+    assert linked_guide is not None
+    return linked_guide
+
+
+def _create_approved_styling_knowledge_item(
+    connection,
+    *,
+    title: str,
+    body: str,
+    source_quote: str | None = None,
+    item_type: KnowledgeItemType = KnowledgeItemType.STYLING_RULE,
+):
+    document_id = int(
+        connection.execute("SELECT id FROM source_documents ORDER BY id LIMIT 1").fetchone()[
+            "id"
+        ]
+    )
+    return create_extracted_knowledge_item(
         connection,
-        guide_summary.id,
-        approved_item.id,
+        source_document_id=document_id,
+        source_page=1,
+        item_type=item_type,
+        title=title,
+        body=body,
+        status=KnowledgeItemStatus.APPROVED,
+        source_quote=source_quote or body,
     )
 
 
@@ -1344,7 +1374,29 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
         client_id = int(
             connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
         )
-        guide = _approve_guide_for_styling_recommendation(connection, "wide_set")
+        squirrel_item = _create_approved_styling_knowledge_item(
+            connection,
+            title="Squirrel styling kontrollalt kulso zarassal",
+            body=(
+                "Squirrel stylingnal a hosszcsucs a kozepso-kulso zonaba kerul; "
+                "C iv ajanlott, hogy a kulso zaras ne huzza le a tekintetet."
+            ),
+            source_quote="Squirrel styling: C iv es kontrollalt kulso zaras.",
+        )
+        doll_item = _create_approved_styling_knowledge_item(
+            connection,
+            title="Doll styling kozepso nyitassal",
+            body=(
+                "Doll stylingnal a kozepso zona kapja a nyitast; "
+                "CC iv ajanlott a kerekebb, nyitottabb hatashoz."
+            ),
+            source_quote="Doll styling: CC iv es kozepso nyitas.",
+        )
+        guide = _approve_guide_for_styling_recommendation(
+            connection,
+            "wide_set",
+            linked_knowledge_items=[squirrel_item, doll_item],
+        )
         analysis_id = _insert_analysis_row(
             connection,
             workspace_id=workspace_id,
@@ -1383,6 +1435,8 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
     assert "EyeShapeGuide" in result.recommendations[0].rationale
     assert result.recommendations[0].recommended_curls == ["C"]
     assert result.recommendations[1].recommended_curls == ["CC"]
+    assert "Squirrel stylingnal" in result.recommendations[0].rationale
+    assert "Doll stylingnal" in result.recommendations[1].rationale
     assert result.recommendations[0].rationale != result.recommendations[1].rationale
     assert result.recommendations[0].guest_explanation != (
         result.recommendations[1].guest_explanation
