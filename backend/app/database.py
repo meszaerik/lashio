@@ -8,6 +8,7 @@ import zlib
 
 from app.config import get_settings
 from app.models import (
+    ClientIntegrationStatus,
     EyePhotoReviewStatus,
     EyeShapeGuideStatus,
     EyeShapeType,
@@ -59,9 +60,13 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         email TEXT,
         phone TEXT,
         notes TEXT,
+        external_source TEXT,
+        external_client_id TEXT,
+        external_salon_id TEXT,
+        integration_status TEXT NOT NULL DEFAULT 'unlinked',
+        last_synced_at TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        UNIQUE(workspace_id, name),
         FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
     )
     """,
@@ -563,12 +568,144 @@ def connect(database_url: str | None = None) -> sqlite3.Connection:
 def initialize_schema(connection: sqlite3.Connection) -> None:
     for statement in SCHEMA_STATEMENTS:
         connection.execute(statement)
+    _ensure_client_integration_columns(connection)
+    _ensure_clients_allow_duplicate_names(connection)
+    _ensure_client_indexes(connection)
     _ensure_analysis_photo_columns(connection)
     _ensure_lashmap_asymmetry_columns(connection)
     _ensure_lashmap_template_recommendation_columns(connection)
     _ensure_extracted_knowledge_review_columns(connection)
     _seed_default_eye_shape_guides(connection)
     connection.commit()
+
+
+def _ensure_client_integration_columns(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(clients)").fetchall()
+    }
+    additions = [
+        ("external_source", "TEXT"),
+        ("external_client_id", "TEXT"),
+        ("external_salon_id", "TEXT"),
+        (
+            "integration_status",
+            "TEXT NOT NULL DEFAULT "
+            f"'{ClientIntegrationStatus.UNLINKED.value}'",
+        ),
+        ("last_synced_at", "TEXT"),
+    ]
+    for column_name, declaration in additions:
+        if column_name not in columns:
+            connection.execute(f"ALTER TABLE clients ADD COLUMN {column_name} {declaration}")
+
+
+def _ensure_clients_allow_duplicate_names(connection: sqlite3.Connection) -> None:
+    if not _clients_table_has_legacy_name_unique(connection):
+        return
+
+    connection.commit()
+    try:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute(
+            """
+            CREATE TABLE clients_next (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                email TEXT,
+                phone TEXT,
+                notes TEXT,
+                external_source TEXT,
+                external_client_id TEXT,
+                external_salon_id TEXT,
+                integration_status TEXT NOT NULL DEFAULT 'unlinked',
+                last_synced_at TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO clients_next (
+                id,
+                workspace_id,
+                name,
+                email,
+                phone,
+                notes,
+                external_source,
+                external_client_id,
+                external_salon_id,
+                integration_status,
+                last_synced_at,
+                created_at,
+                updated_at
+            )
+            SELECT
+                id,
+                workspace_id,
+                name,
+                email,
+                phone,
+                notes,
+                external_source,
+                external_client_id,
+                external_salon_id,
+                COALESCE(integration_status, 'unlinked'),
+                last_synced_at,
+                created_at,
+                updated_at
+            FROM clients
+            """
+        )
+        connection.execute("DROP TABLE clients")
+        connection.execute("ALTER TABLE clients_next RENAME TO clients")
+        connection.commit()
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+
+def _clients_table_has_legacy_name_unique(connection: sqlite3.Connection) -> bool:
+    indexes = connection.execute("PRAGMA index_list(clients)").fetchall()
+    for index in indexes:
+        if int(index["unique"]) != 1:
+            continue
+        columns = [
+            str(row["name"])
+            for row in connection.execute(
+                f"PRAGMA index_info({str(index['name'])})"
+            ).fetchall()
+        ]
+        if columns == ["workspace_id", "name"]:
+            return True
+    return False
+
+
+def _ensure_client_indexes(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_workspace_external_link
+        ON clients(workspace_id, external_source, external_client_id)
+        WHERE external_source IS NOT NULL AND external_client_id IS NOT NULL
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_clients_workspace_phone
+        ON clients(workspace_id, phone)
+        WHERE phone IS NOT NULL AND phone != ''
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_clients_workspace_email
+        ON clients(workspace_id, email)
+        WHERE email IS NOT NULL AND email != ''
+        """
+    )
 
 
 def _ensure_analysis_photo_columns(connection: sqlite3.Connection) -> None:
@@ -791,15 +928,35 @@ def _upsert_demo_workspace(connection: sqlite3.Connection, user_id: int) -> int:
 
 
 def _upsert_demo_client(connection: sqlite3.Connection, workspace_id: int) -> int:
+    row = connection.execute(
+        "SELECT id FROM clients WHERE workspace_id = ? AND name = ?",
+        (workspace_id, "Demo Vendeg"),
+    ).fetchone()
+    if row is not None:
+        client_id = int(row["id"])
+        connection.execute(
+            """
+            UPDATE clients
+            SET
+                email = ?,
+                phone = ?,
+                notes = ?,
+                updated_at = datetime('now')
+            WHERE id = ?
+            """,
+            (
+                "vendeg@dreamlashes.local",
+                "+36 30 000 0000",
+                "Lokalis prototipus tesztvendeg.",
+                client_id,
+            ),
+        )
+        return client_id
+
     connection.execute(
         """
         INSERT INTO clients (workspace_id, name, email, phone, notes)
         VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(workspace_id, name) DO UPDATE SET
-            email = excluded.email,
-            phone = excluded.phone,
-            notes = excluded.notes,
-            updated_at = datetime('now')
         """,
         (
             workspace_id,
@@ -809,10 +966,7 @@ def _upsert_demo_client(connection: sqlite3.Connection, workspace_id: int) -> in
             "Lokalis prototipus tesztvendeg.",
         ),
     )
-    row = connection.execute(
-        "SELECT id FROM clients WHERE workspace_id = ? AND name = ?",
-        (workspace_id, "Demo Vendeg"),
-    ).fetchone()
+    row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()
     return int(row["id"])
 
 

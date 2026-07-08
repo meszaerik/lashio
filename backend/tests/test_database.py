@@ -815,6 +815,140 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
     }
 
 
+def test_clients_api_creates_updates_and_lists_client_lashmaps(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        create_response = client.post(
+            "/clients",
+            json={
+                "workspace_id": workspace_id,
+                "name": "Anna Teszt",
+                "email": "anna@example.local",
+                "phone": "+36 30 111 1111",
+                "notes": "Erzekeny szem, ovatos kulso zona.",
+                "external_source": "vendegkezelo",
+                "external_client_id": "42",
+                "external_salon_id": "1",
+                "integration_status": "linked",
+            },
+        )
+        created = create_response.json()
+        same_name_response = client.post(
+            "/clients",
+            json={
+                "workspace_id": workspace_id,
+                "name": "Anna Teszt",
+                "email": "masik-anna@example.local",
+                "phone": "+36 30 222 2222",
+                "notes": "Azonos nev, mas vendegkezelo rekord.",
+                "external_source": "vendegkezelo",
+                "external_client_id": "43",
+                "external_salon_id": "1",
+                "integration_status": "imported",
+            },
+        )
+        patch_response = client.patch(
+            f"/clients/{created['id']}",
+            params={"workspace_id": workspace_id},
+            json={
+                "notes": "Frissitett konzultacios jegyzet.",
+                "last_synced_at": "2026-07-08T09:15:00+02:00",
+            },
+        )
+        list_response = client.get("/clients", params={"workspace_id": workspace_id})
+        detail_response = client.get(
+            f"/clients/{created['id']}",
+            params={"workspace_id": workspace_id},
+        )
+        lashmap_response = client.post(
+            "/lashmaps",
+            json={
+                "workspace_id": workspace_id,
+                "client_id": created["id"],
+                "name": "Anna Squirrel lashmap",
+                "styling_type": StylingType.SQUIRREL.value,
+                "source": LashmapSource.TEMPLATE.value,
+                "notes": "Vendegprofil teszt lashmap.",
+                "zones": [
+                    {
+                        "zone_index": 1,
+                        "name": "1. zona",
+                        "start_percent": 0,
+                        "end_percent": 25,
+                        "length_mm": 7,
+                        "curl": "C",
+                    },
+                    {
+                        "zone_index": 2,
+                        "name": "2. zona",
+                        "start_percent": 25,
+                        "end_percent": 50,
+                        "length_mm": 9,
+                        "curl": "C",
+                    },
+                    {
+                        "zone_index": 3,
+                        "name": "3. zona",
+                        "start_percent": 50,
+                        "end_percent": 75,
+                        "length_mm": 10,
+                        "curl": "CC",
+                    },
+                    {
+                        "zone_index": 4,
+                        "name": "4. zona",
+                        "start_percent": 75,
+                        "end_percent": 100,
+                        "length_mm": 9,
+                        "curl": "C",
+                    },
+                ],
+            },
+        )
+        client_lashmaps_response = client.get(
+            "/lashmaps",
+            params={"workspace_id": workspace_id, "client_id": created["id"]},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert create_response.status_code == 201
+    assert same_name_response.status_code == 201
+    assert created["name"] == "Anna Teszt"
+    assert created["external_source"] == "vendegkezelo"
+    assert created["external_client_id"] == "42"
+    assert created["external_salon_id"] == "1"
+    assert created["integration_status"] == "linked"
+    assert patch_response.status_code == 200
+    assert patch_response.json()["notes"] == "Frissitett konzultacios jegyzet."
+    assert patch_response.json()["last_synced_at"] == "2026-07-08T09:15:00+02:00"
+    assert detail_response.status_code == 200
+    assert detail_response.json()["email"] == "anna@example.local"
+    assert list_response.status_code == 200
+    assert [item["name"] for item in list_response.json()].count("Anna Teszt") == 2
+    assert lashmap_response.status_code == 201
+    assert client_lashmaps_response.status_code == 200
+    assert [item["name"] for item in client_lashmaps_response.json()] == [
+        "Anna Squirrel lashmap"
+    ]
+
+
 def test_lashmap_api_updates_and_saves_copy_as_template(
     tmp_path: Path,
     monkeypatch,

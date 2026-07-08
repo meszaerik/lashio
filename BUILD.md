@@ -271,12 +271,14 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 **Ellenorzes**: tobb styling egymas mellett ertelmezheto, es egy valasztott stylingbol sablontari lashmap ajanlas indithato.
 
 ### 5.5 Vendegprofilok
-- [ ] Vendeg lista
-- [ ] Vendeg adatlap
+- [x] Vendeg lista
+- [x] Vendeg adatlap
+- [x] Vendegkezelo integracios mezok: `external_source`, `external_client_id`, `external_salon_id`, `integration_status`, `last_synced_at`
+- [x] Azonos nevu vendegek engedese, mert a kesobbi osszemosas kulso ID / telefon / email alapjan tortenik
 - [ ] Fotok listaja
 - [ ] AI elemzesek listaja
-- [ ] Lashmapek listaja
-- [ ] Jegyzetek
+- [x] Lashmapek listaja
+- [x] Jegyzetek
 
 **Ellenorzes**: egy vendeghez tobb lashmap es tobb foto mentheto.
 

@@ -78,6 +78,13 @@ class EyePhotoReviewStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class ClientIntegrationStatus(StrEnum):
+    UNLINKED = "unlinked"
+    LINKED = "linked"
+    IMPORTED = "imported"
+    CONFLICT = "conflict"
+
+
 class EyeShapeGuideStatus(StrEnum):
     DRAFT = "draft"
     APPROVED = "approved"
@@ -183,6 +190,36 @@ class Client(BaseModel):
     email: str | None = None
     phone: str | None = None
     notes: str | None = None
+    external_source: str | None = None
+    external_client_id: str | None = None
+    external_salon_id: str | None = None
+    integration_status: ClientIntegrationStatus = ClientIntegrationStatus.UNLINKED
+    last_synced_at: str | None = None
+
+
+class ClientCreate(BaseModel):
+    workspace_id: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=180)
+    email: str | None = Field(default=None, max_length=180)
+    phone: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=2000)
+    external_source: str | None = Field(default=None, max_length=80)
+    external_client_id: str | None = Field(default=None, max_length=120)
+    external_salon_id: str | None = Field(default=None, max_length=120)
+    integration_status: ClientIntegrationStatus = ClientIntegrationStatus.UNLINKED
+    last_synced_at: str | None = Field(default=None, max_length=80)
+
+
+class ClientUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    email: str | None = Field(default=None, max_length=180)
+    phone: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=2000)
+    external_source: str | None = Field(default=None, max_length=80)
+    external_client_id: str | None = Field(default=None, max_length=120)
+    external_salon_id: str | None = Field(default=None, max_length=120)
+    integration_status: ClientIntegrationStatus | None = None
+    last_synced_at: str | None = Field(default=None, max_length=80)
 
 
 class Photo(BaseModel):

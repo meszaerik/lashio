@@ -117,7 +117,8 @@ Dreamlashes_ONE/
 Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 
 ### Vendegprofil
-- **Client**: nev, email/telefon opcionalisan, megjegyzes, letrehozas datuma, kesobbi integraciohoz opcionalis `external_source` es `external_client_id`
+- **Client**: nev, email/telefon opcionalisan, megjegyzes, letrehozas datuma, kesobbi integraciohoz opcionalis `external_source`, `external_client_id`, `external_salon_id`, `integration_status` es `last_synced_at`
+- A `name` nem lehet technikai egyedisegi kulcs, mert a vendegkezelo rendszerben is telefon/email vagy kulso rekordazonosito alapjan tortenik a vendeg ujrahasznositasa.
 - **ClientPhoto**: vendeg, fajl utvonal, tipus: teljes arc / szemkozeli / oldal-profil / elotte / utana, metaadatok
 - **ClientNote**: konzultacios jegyzet, allergia, erzekenyseg, preferencia
 
@@ -133,6 +134,7 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 
 ### Kulso Vendegkezelo Kapcsolat Kesobb
 - **ExternalClientLink** vagy a `Client` opcionalis mezoi: kulso rendszer neve, kulso vendegazonosito, utolso szinkron ideje, kapcsolat statusza.
+- A jelenlegi vendegkezelo app `salon_id` + `phone`, majd `email` alapjan keresi a meglevo vendegrekordot; ezt a Dreamlashes kesobbi osszemosasi logikajanak is kovetnie kell.
 - Az elso MVP-ben eleg a mezok es adatmodell iranyanak kijelolese; valodi API szinkron csak akkor jon, ha a vendegkezelo SaaS oldali API is stabil.
 
 ### Oktatasi Tudasbazis

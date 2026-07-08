@@ -54,6 +54,7 @@
 - A Dreamlashes ONE sajat belso vendegprofilt tart, mert a lashmapek, fotok, elemzesek es szakmai jegyzetek a Dreamlashes szakmai workflow reszei.
 - Kesobb a belso vendegprofil osszekotheto a parhuzamosan fejlesztett vendegkezelo SaaS vendegrekordjaval.
 - Az integracio tervezett modja: a Dreamlashes oldalon tarolunk kulso rendszer azonositot, peldaul `external_client_id` es `external_source`, igy egy vendeg osszekapcsolhato, de a Dreamlashes nem fugg indulaskor a masik rendszertol.
+- A vendeg neve nem integracios azonosito. Az osszekapcsolas sorrendje kesobb: kulso vendeg ID, majd ugyanazon workspace/szalon alatt telefon, majd email; nev csak emberi ellenorzesi jel.
 - A vendegkezelo SaaS adhatja a vendeg alapadatait, idopont- es kommunikacios kontextusat; a Dreamlashes visszaadhatja az utolso styling iranyt, lashmap linket, datumot vagy szakmai osszefoglalot.
 - Az elso MVP-ben nincs eles integracio: eloszor a belso vendeghez mentesnek kell stabilan mukodnie.
 

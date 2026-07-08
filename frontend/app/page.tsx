@@ -24,9 +24,14 @@ type NavigationItem = {
   Icon: LucideIcon;
 };
 
-const summaryTiles: DashboardTile[] = [
+const API_BASE_URL =
+  process.env.BACKEND_URL ??
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "http://127.0.0.1:8010";
+
+const baseSummaryTiles: DashboardTile[] = [
   { label: "Elemzesek", value: "0", href: "/elemzes", Icon: Camera },
-  { label: "Vendegek", value: "0", Icon: Users },
+  { label: "Vendegek", value: "0", href: "/vendegek", Icon: Users },
   { label: "Lashmapek", value: "1", href: "/lashmaps/1", Icon: Sparkles },
   { label: "Sablonok", value: "104", href: "/tar", Icon: BookOpen },
   { label: "Szemformak", value: "11", href: "/admin/eye-shape-guides", Icon: LibraryBig },
@@ -36,11 +41,16 @@ const navigationItems: NavigationItem[] = [
   { label: "Fooldal", active: true, href: "/", Icon: Home },
   { label: "Elemzes", href: "/elemzes", Icon: Camera },
   { label: "Tudas", href: "/admin/knowledge", Icon: LibraryBig },
-  { label: "Vendegek", Icon: Users },
+  { label: "Vendegek", href: "/vendegek", Icon: Users },
   { label: "Fiok", Icon: UserCircle },
 ];
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const clientCount = await fetchClientCount();
+  const summaryTiles = baseSummaryTiles.map((tile) =>
+    tile.label === "Vendegek" ? { ...tile, value: clientCount } : tile,
+  );
+
   return (
     <main className="dashboard-shell" aria-labelledby="dashboard-title">
       <header className="dashboard-header">
@@ -104,4 +114,20 @@ export default function DashboardPage() {
       </nav>
     </main>
   );
+}
+
+async function fetchClientCount(): Promise<string> {
+  const url = new URL("/clients", API_BASE_URL);
+  url.searchParams.set("workspace_id", "1");
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return "0";
+    }
+    const clients = (await response.json()) as unknown[];
+    return String(clients.length);
+  } catch {
+    return "0";
+  }
 }

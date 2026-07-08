@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.routes.ai import router as ai_router
+from app.routes.clients import router as clients_router
 from app.routes.eye_shape_guides import router as eye_shape_guides_router
 from app.routes.health import router as health_router
 from app.routes.knowledge import router as knowledge_router
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(ai_router)
+    app.include_router(clients_router)
     app.include_router(eye_shape_guides_router)
     app.include_router(health_router)
     app.include_router(knowledge_router)
