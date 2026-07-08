@@ -32,6 +32,20 @@ Az elso fejlesztesi kor tudatosan nem probal mindent egyszerre megoldani.
 - Nincs natív iOS/Android app; eloszor mobil webapp/PWA keszul.
 - Nincs szabadon chatelo AI asszisztens, amig a szakmai dontesi motor nincs validalva.
 - A PDF-ekbol kinyert szabalyok nem kerulhetnek eles tudasbazisba emberi jovahagyas nelkul.
+- A lashmap ajanlo elso korben sablonvalaszto: az AI styling jellemzoket es indoklast ad, majd elore elkeszitett lashmap sablonokat rangsorol.
+- A parhuzamos vendegkezelo SaaS integracio nem blokkolja az MVP-t; a Dreamlashes belso vendegprofilja kesobb kulso azonositokkal kapcsolhato ossze.
+
+## Aktualis MVP Cel
+Az elso valoban bemutathato workflow:
+
+- vendeg kivalasztasa vagy letrehozasa a Dreamlashes belso vendegtaraban;
+- fotok feltoltese es AI styling felismeres;
+- jovahagyott tudastar alapjan styling ajanlas;
+- elore elkeszitett lashmap sablonok ajanlasa a sablontarbol;
+- valasztott sablon szerkesztese;
+- lashmap mentese vendeghez.
+
+Ez az MVP bizonyitja, hogy a fotoelemzes, a szakmai tudasbazis, a sablontar es a vendeghez rendelt lashmap egyetlen osszefuggo workflow-kent mukodik.
 
 ## Projekt Struktura
 
@@ -103,19 +117,23 @@ Dreamlashes_ONE/
 Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 
 ### Vendegprofil
-- **Client**: nev, email/telefon opcionálisan, megjegyzes, letrehozas datuma
+- **Client**: nev, email/telefon opcionalisan, megjegyzes, letrehozas datuma, kesobbi integraciohoz opcionalis `external_source` es `external_client_id`
 - **ClientPhoto**: vendeg, fajl utvonal, tipus: teljes arc / szemkozeli / oldal-profil / elotte / utana, metaadatok
 - **ClientNote**: konzultacios jegyzet, allergia, erzekenyseg, preferencia
 
 ### AI Elemzes
 - **AnalysisSession**: vendeg, feltoltott fotok, statusz, AI bizonyossagi szint
 - **DetectedEyeFeatures**: szemforma, szemallas, szemhej, szemzug irany, szemoldok, orbitalis melyseg oldal/profil fotobol, pillaallomany becsles
-- **StylingRecommendation**: ajanlott styling neve, indoklas, vendegbarat magyarazat, figyelmeztetesek, kapcsolodo tudasbazis szabalyok
+- **StylingRecommendation**: ajanlott styling neve, indoklas, vendegbarat magyarazat, figyelmeztetesek, kapcsolodo tudasbazis szabalyok, ajanlott lashmap sablonok
 
 ### Lashmap
 - **Lashmap**: nev, vendeg, styling tipus, verzio, jegyzet, forras: AI / sablon / kezi
 - **LashmapZone**: zona sorszam, kezdo pont, vegpont, hossz mm-ben, iv, megjegyzes
-- **LashmapTemplate**: styling tipus, szemforma, alap zonavalasztas, mentheto sajat sablon
+- **LashmapTemplate**: styling tipus, szemforma, alap zonavalasztas, ajanlasi cimkek, figyelmeztetesek, mentheto sajat sablon
+
+### Kulso Vendegkezelo Kapcsolat Kesobb
+- **ExternalClientLink** vagy a `Client` opcionalis mezoi: kulso rendszer neve, kulso vendegazonosito, utolso szinkron ideje, kapcsolat statusza.
+- Az elso MVP-ben eleg a mezok es adatmodell iranyanak kijelolese; valodi API szinkron csak akkor jon, ha a vendegkezelo SaaS oldali API is stabil.
 
 ### Oktatasi Tudasbazis
 - **SourceDocument**: PDF neve, verzio, oldalszam, feldolgozasi statusz
@@ -149,6 +167,7 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 - SVG vagy canvas alapu lashmap kirajzolas.
 - Lashmap szerkesztes: zona, hossz, iv, jegyzet.
 - Sablonbol lashmap inditasa es mentese.
+- Sablontari lashmapek ajanlasi metaadatainak elokeszitese: styling tipus, szemforma, tiltott/ovatos esetek, pillaallomany jelzesek.
 
 ### 4. Fazis: AI Feldolgozas
 - OpenAI integracio szerveroldalon, API kulcs csak backendben.
@@ -156,7 +175,8 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 - Styling szabalyok es lashmap mintak kinyerese ellenorzesre.
 - Demo fotoelemzes strukturalt kimenettel.
 - Styling ajanlas jovahagyott tudasbazis alapjan.
-- Lashmap generalas strukturalt adatbol.
+- Lashmap sablonajanlas jovahagyott tudastar es sablon metaadatok alapjan.
+- Kesobbi bovitmenykent strukturalt lashmap generalas, ha a sablonvalaszto workflow mar validalt.
 
 ### 5. Fazis: Mobil Webapp Felulet
 - Dreamlashes zoldes design rendszer.
@@ -183,6 +203,7 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 - Fajltarhely es backup strategia.
 - Felhasznaloi fiokok es jogosultsagok.
 - Elofizetesi rendszer elokeszitese.
+- Vendegkezelo SaaS integracios szerzodes elokeszitese: kulso vendegazonosito, import/linkeles, alap visszaszinkronizalt metaadatok.
 
 ## Vibe Coding Szabalyok
 - Egyszerre egy funkciot epitunk, utana tesztelunk es commitolunk.
@@ -203,6 +224,8 @@ Az elso MVP akkor sikeres, ha:
 - szoveges es vizualis styling elemeket tud kinyerni ellenorzesre;
 - a kinyert szabalyok kezzel jovahagyhatok;
 - legalabb nehany jovahagyott szabaly alapjan styling ajanlas keszul;
-- egy stylingbol egyszeru, szerkesztheto lashmap generalhato;
+- egy stylingbol elore elkeszitett lashmap sablon ajanlhato;
+- a valasztott sablon szerkesztheto lashmapkent megnyithato;
 - a lashmap zonakbol, hosszakbol es ivekbol all, nem szabadkezes AI-keprol;
+- a lashmap vendeghez mentheto es kesobb visszanyithato;
 - a mobil webappban latszik a fooldal, tudasbazis admin, sablontar es lashmap szerkeszto alapmukodese.

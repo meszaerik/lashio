@@ -5,6 +5,8 @@ Ez a fajl lepesrol lepesre leirja, hogyan epul fel a Dreamlashes ONE. Minden lep
 
 A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodokepesnek: PDF-ek, styling abrak, tudasbazis, jovahagyas, lashmap logika. Az elofizeteses SaaS resz csak akkor jon, ha ez a mag mar megbizhato.
 
+Az aktualis elso termekcel: a styling felismero eredmenyebol a rendszer a sablontar elore elkeszitett lashmapjeit ajanlja, a valasztott sablont szerkesztheto lashmapkent nyitja meg, majd vendeghez menti. A kulso vendegkezelo SaaS integracio kesobbi fazis, nem az elso workflow elofeltetele.
+
 ## Lokalis Fejlesztoi Inditas
 
 Az aktualis, bevalt lokalis inditasi rend a `docs/local-development.md` fajlban van.
@@ -209,7 +211,17 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Figyelmeztetesek es jegyzetek mentese
 - [x] Generalt lashmap megnyitasa szerkesztoben
 
-**Ellenorzes**: egy styling ajanlasbol szerkesztheto lashmap lesz, amely nem kepkent, hanem strukturalt adatknt tarolodik.
+**Ellenorzes**: egy styling ajanlasbol szerkesztheto lashmap lesz, amely nem kepkent, hanem strukturalt adatkent tarolodik.
+
+### 4.6 Styling felismerobol sablonajanlo MVP osszekotes
+- [ ] Fotoelemzes eredmenyenek normalizalasa sablonkereso bemenetre: szemforma, styling cel, szemhej, szemzug irany, orbitalis melyseg, pillaallomany, figyelmeztetesek
+- [ ] Sablontari lashmapek pontozasa styling tipus es szemforma szerint
+- [ ] Ovatossagi szabalyok alkalmazasa: mikor ne ajanljon cat/fox/eyeliner/lifting jellegu sablont vagy mikor kerjen szakmai ellenorzest
+- [ ] 3-5 relevans lashmap sablon ajanlasa rovid szakmai indoklassal
+- [ ] Ajanlott sablon megnyitasa szerkesztheto lashmap draftkent
+- [ ] Valasztott sablon mentese vendeghez, az elemzes es ajanlas hivatkozasaval
+
+**Ellenorzes**: egy fotoelemzes utan a felhasznalo nem ures szerkesztobe erkezik, hanem relevans sablonajanlatokat kap, valaszt, szerkeszt, majd vendeghez ment.
 
 ## 5. Fazis: Mobil Webapp Felulet
 
@@ -244,9 +256,9 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [ ] Szakmai indoklas
 - [ ] Vendegbarat magyarazat
 - [ ] Osszehasonlito nezet 2-4 stylinghoz
-- [ ] Lashmap generalas gomb
+- [ ] Lashmap sablonajanlas gomb
 
-**Ellenorzes**: tobb styling egymas mellett ertelmezheto, es egy valasztott stylingbol lashmap indithato.
+**Ellenorzes**: tobb styling egymas mellett ertelmezheto, es egy valasztott stylingbol sablontari lashmap ajanlas indithato.
 
 ### 5.5 Vendegprofilok
 - [ ] Vendeg lista
@@ -263,6 +275,8 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [ ] Szemforma szerinti szurok
 - [ ] Sajat sablonok ful
 - [ ] Sablon megnyitasa szerkesztoben
+- [ ] Sablon ajanlasi metaadatok megjelenitese: kinek jo, mikor ovatos, milyen szemformahoz valo
+- [ ] Sablon masolasa vendeghez uj lashmapkent
 
 **Ellenorzes**: a sablontarbol valasztott lashmap szerkesztheto es mentheto.
 
@@ -323,6 +337,15 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 
 **Ellenorzes**: a rendszer meg tudja kulonboztetni az egyeni es szalon fiokot, es tud elofizetesi statuszt tarolni.
 
+### 7.4 Vendegkezelo SaaS integracio elokeszitese
+- [ ] Dreamlashes `Client` rekord opcionalis kulso azonositoinak veglegesitese: `external_source`, `external_client_id`
+- [ ] Eldonteni, melyik rendszer az igazsagforras az alap vendegadatokra
+- [ ] Minimalis integracios szerzodes dokumentalasa: vendeg import/linkeles, Dreamlashes lashmap link visszaadasa, utolso styling metaadat
+- [ ] API vagy webhook irany kivalasztasa a vendegkezelo SaaS aktualis architekturaja alapjan
+- [ ] Integracios hiba es szetkapcsolas viselkedesenek leirasa
+
+**Ellenorzes**: a Dreamlashes belso vendegprofil onalloan mukodik, de kesobb egyertelmuen osszekotheto a vendegkezelo SaaS rekordjaival.
+
 ## 8. Fazis: Vegso Csiszolas
 
 ### 8.1 Tesztek es regresszio
@@ -347,7 +370,8 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [ ] PDF feldolgozas mukodik
 - [ ] Tudaselem jovahagyas mukodik
 - [ ] Styling ajanlas jovahagyott tudason alapul
-- [ ] Lashmap generalas es szerkesztes mukodik
+- [ ] Styling felismeresbol sablontari lashmap ajanlas keszul
+- [ ] Valasztott sablonbol lashmap szerkesztes mukodik
 - [ ] Vendeghez mentes mukodik
 - [ ] Alap dashboard es modulok mukodnek
 

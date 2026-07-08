@@ -1,7 +1,7 @@
 # Dreamlashes ONE - Folyamat Leiras
 
 ## Attekintes
-A Dreamlashes ONE egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. Fotok alapjan szemformat es styling szempontokat elemez, majd a Dreamlashes oktatasi anyagokbol epitett, jovahagyott szakmai tudasbazis alapjan stylingokat es lashmapeket ajanl.
+A Dreamlashes ONE egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. Fotok alapjan szemformat es styling szempontokat elemez, majd a Dreamlashes oktatasi anyagokbol epitett, jovahagyott szakmai tudasbazis alapjan styling iranyokat es elore elkeszitett lashmap sablonokat ajanl.
 
 Az app elso korben lokalis fejlesztoi prototipuskent indul, hogy a PDF-ek es abrak mely elemzese, a styling szabalyok kinyerese es a lashmap logika szakmailag validalhato legyen. Ezutan kovetkezik a felhos, elofizeteses verzio.
 
@@ -29,6 +29,19 @@ Az eles rendszer a Vendegkezelo projekthez hasonlo Hetzner-felepitesre keszul:
 - **Backup strategia**: napi `pg_dump` az adatbazisrol, rendszeres fajlmentes a feltoltott kepekrol es tudastar anyagokrol, havi Hetzner snapshot.
 
 A Dreamlashes appnal a tarhely fontosabb, mint a Vendegkezelonel, mert sok nagy meretu adat lesz: arc- es szemfotok, elotte/utana kepek, oktatasi PDF-ek, renderelt oldalkepek, AI-kivonatok es lashmap exportok. Ezert az elso eles verzional kulon donteni kell, hogy a fajlok a VPS-en maradjanak-e, vagy kulon objektumtarhelyre keruljenek.
+
+## Elso Mukodo Workflow
+Az elso korben bizonyitando workflow:
+
+- vendeg kivalasztasa vagy gyors belso vendeg letrehozasa;
+- teljes arc, szemkozeli es oldal/profil foto feltoltese;
+- AI-alapu styling jellemzok felismerese strukturalt formaban;
+- jovahagyott szakmai tudastar alapjan styling iranyok ajanlasa;
+- az ajanlott styling iranyhoz illo lashmap sablonok rangsorolasa a sablontarbol;
+- valasztott sablon megnyitasa szerkesztheto lashmapkent;
+- lashmap mentese a Dreamlashes vendegprofilhoz.
+
+Ebben a workflow-ban a sablonvalasztas az alapertelmezett. Szabad AI-lashmap generalas csak kesobbi, ellenorzott bovitmenykent johet, ha a sablontari logika mar megbizhato.
 
 ## Mukodesi Folyamat
 
@@ -105,8 +118,25 @@ Minden ajanlashoz tartozik:
 - mikor nem ajanlott
 - forras vagy szabaly hivatkozas a belso tudasbazisbol
 
-### 5. Lashmap Generalas
-A felhasznalo kivalaszt egy stylingot. Az app ehhez strukturalt lashmap adatot general:
+### 5. Lashmap Sablonajanlas
+A felhasznalo kivalaszt egy stylingot. Az app ehhez nem szabadon rajzol uj lashmapet, hanem a Styling & Lashmap Tar elore elkeszitett sablonjai kozul ajanl. A rangsorolas szempontjai:
+
+- felismert vagy szakember altal javitott szemforma;
+- styling tipus;
+- szemhej es szemzug irany;
+- orbitalis melyseg vagy figyelmeztetes;
+- pillaallomany becsult terhelhetosege;
+- jovahagyott szakmai szabalyok.
+
+Az ajanlott sablonhoz tartozik:
+
+- miert illik a vendeghez;
+- mikor kell ovatosan hasznalni;
+- melyik jovahagyott szakmai szabaly tamasztja ala;
+- milyen kezdeti zonakat, hosszokat es iveket tartalmaz.
+
+### 6. Lashmap Szerkesztes
+A valasztott sablon szerkesztheto lashmap draftkent nyilik meg:
 
 - zonak
 - hosszok
@@ -114,9 +144,6 @@ A felhasznalo kivalaszt egy stylingot. Az app ehhez strukturalt lashmap adatot g
 - rovid megjegyzesek
 - esetleges figyelmeztetesek
 
-Az AI nem szabadkezzel rajzol vegleges kepet. Strukturalt adatot ad vissza, az app pedig ezt stabilan kirajzolja SVG vagy canvas alapon. Igy a lashmap szerkesztheto, mentheto es ujrahasznalhato marad.
-
-### 6. Lashmap Szerkesztes
 A felhasznalo modositja:
 
 - zonak hatarait
@@ -171,7 +198,19 @@ Szemforma szerinti sablonok:
 - aszimmetrikus szem
 - alacsony szemoldok
 
-### 9. Elofizetes
+### 9. Vendegkezelo SaaS Integracio Kesobb
+Az elso lokalis prototipusban a Dreamlashes ONE sajat belso vendegprofilokat hasznal. Ez szandekos, mert a styling elemzes, lashmap es szakmai jegyzet Dreamlashes-specifikus adat.
+
+Kesobb a parhuzamosan fejlesztett vendegkezelo SaaS integracioval:
+
+- a vendeg alapadatai atvehetok vagy osszekapcsolhatok;
+- a Dreamlashes vendegprofil tarolhat kulso azonositot, peldaul `external_client_id`;
+- a lashmapek es styling osszefoglalok linkkent vagy rovid metaadatkent visszakerulhetnek a vendegkezelo rendszerbe;
+- a ket rendszer kozotti kapcsolat API-n vagy webhookon keresztul epulhet.
+
+Az integracio nem elofeltetele az elso MVP-nek. Eloszor a belso vendeghez mentesnek, sablonajanlasnak es lashmap szerkesztesnek kell stabilan mukodnie.
+
+### 10. Elofizetes
 Az app teljesen fizetos. Lesz:
 
 - egyeni szakember fiok
@@ -213,8 +252,9 @@ Bizonytalan esetben az AI nem talalgat, hanem jelzi:
 ## Adatfolyam
 - Oktatasi PDF-ek -> szoveg + renderelt oldalkepek -> AI elemzes -> ellenorzesre varo szabalyok -> jovahagyott tudasbazis.
 - Felhasznaloi fotok -> AI felismeres -> strukturalt szem- es styling jellemzok -> tudasbazis kereses -> styling ajanlasok.
-- Styling ajanlas -> lashmap adat -> vizualis kirajzolas -> szerkesztes -> mentes vendeghez.
-- Vendegprofil -> fotok, elemzesek, lashmapek, jegyzetek es valasztasok.
+- Styling ajanlas -> sablontari lashmap ajanlas -> valasztott sablon masolasa szerkesztheto lashmap adatba -> vizualis kirajzolas -> szerkesztes -> mentes vendeghez.
+- Vendegprofil -> fotok, elemzesek, ajanlott sablonok, lashmapek, jegyzetek es valasztasok.
+- Kesobbi integracio -> Dreamlashes belso vendegprofil es kulso vendegkezelo rekord osszekapcsolasa kulso azonositokkal.
 - Elofizetes -> jogosultsagok -> modulok es funkciok elerhetosege.
 
 ## Hibakezeles
