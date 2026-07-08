@@ -47,6 +47,9 @@ knowledge/approved/*
 *.pdf
 Oktata*/
 
+# Local convenience symlink to this checkout.
+/DreamLashes_ONE
+
 # Logs
 *.log
 logs/

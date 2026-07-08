@@ -13,263 +13,30 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
-
-type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
-type StylingRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
-type LashmapTemplateRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
-type StylingType =
-  | "doll"
-  | "cat_eye"
-  | "squirrel"
-  | "wet"
-  | "lami"
-  | "anime"
-  | "fox"
-  | "eyeliner";
-
-type EyePhotoFeatureSet = {
-  ai_suggested_eye_shape: string;
-  eye_spacing: string;
-  outer_corner_direction: string;
-  eyelid_state: string;
-  orbital_depth?: string | null;
-  profile_depth_notes?: string | null;
-  brow_position?: string | null;
-  natural_lash_density?: string | null;
-  natural_lash_direction?: string | null;
-  natural_lash_load_capacity?: string | null;
-  asymmetry_notes?: string | null;
-  visible_constraints: string[];
-};
-
-type StylingReadiness = {
-  can_start_styling: boolean;
-  decision_basis: string;
-  effective_eye_shape?: string | null;
-  review_status: ReviewStatus;
-  confidence?: number | null;
-  needs_new_photo: boolean;
-  warnings: string[];
-  requires_caution: boolean;
-  block_reason?: string | null;
-};
-
-type AnalysisResponse = {
-  analysis_id: number;
-  workspace_id: number;
-  client_id: number;
-  photo_quality: string;
-  is_photo_suitable: boolean;
-  needs_new_photo: boolean;
-  retake_reasons: string[];
-  confidence: number;
-  ai_suggested_eye_shape: string;
-  human_corrected_eye_shape?: string | null;
-  review_status: ReviewStatus;
-  reviewer_notes?: string | null;
-  side_profile_photo_id?: number | null;
-  features: EyePhotoFeatureSet;
-  warnings: string[];
-};
-
-type ReviewResponse = {
-  analysis_id: number;
-  ai_suggested_eye_shape?: string | null;
-  human_corrected_eye_shape?: string | null;
-  review_status: ReviewStatus;
-  reviewer_notes?: string | null;
-  styling_readiness: StylingReadiness;
-};
-
-type EyeShapeGuideSourcePage = {
-  source_document_id: number;
-  source_document_name: string;
-  source_page: number;
-};
-
-type EyeShapeGuideLinkedKnowledgeItem = {
-  id: number;
-  item_type: string;
-  title: string;
-  body: string;
-  source_quote?: string | null;
-  source_document_name?: string | null;
-  source_page: number;
-};
-
-type StylingRecommendationOption = {
-  rank: number;
-  styling: string;
-  rationale: string;
-  guest_explanation: string;
-  recommended_curls: string[];
-  length_logic?: string | null;
-  mapping_direction?: string | null;
-  preferred_effect?: string | null;
-  warnings: string[];
-};
-
-type StylingRecommendationResponse = {
-  analysis_id: number;
-  workspace_id: number;
-  client_id: number;
-  status: StylingRecommendationStatus;
-  decision_basis: string;
-  eye_shape_input?: string | null;
-  effective_eye_shape?: string | null;
-  guide_id?: number | null;
-  guide_slug?: string | null;
-  guide_name_hu?: string | null;
-  styling_goal?: string | null;
-  recommended_stylings: string[];
-  avoid_stylings: string[];
-  recommended_curls: string[];
-  avoid_curls: string[];
-  length_logic?: string | null;
-  mapping_direction?: string | null;
-  preferred_effect?: string | null;
-  warnings: string[];
-  source_pages: EyeShapeGuideSourcePage[];
-  linked_knowledge_items: EyeShapeGuideLinkedKnowledgeItem[];
-  recommendations: StylingRecommendationOption[];
-  requires_caution: boolean;
-  fallback_reason?: string | null;
-};
-
-
-type LashmapTemplateRecommendationZone = {
-  zone_index: number;
-  name: string;
-  start_percent: number;
-  end_percent: number;
-  length_mm: number;
-  curl: string;
-  notes?: string | null;
-  subzones?: Array<{
-    subzone_index: number;
-    length_mm: number;
-    curl: string;
-  }>;
-};
-
-type LashmapTemplateRecommendationOption = {
-  rank: number;
-  score: number;
-  template_id: number;
-  template_name: string;
-  styling_type: StylingType;
-  eye_shape_type: string;
-  rationale: string;
-  guest_explanation: string;
-  warnings: string[];
-  zones: LashmapTemplateRecommendationZone[];
-  is_asymmetric: boolean;
-  left_zones: LashmapTemplateRecommendationZone[] | null;
-  recommendation_tags: string[];
-  caution_tags: string[];
-  avoid_tags: string[];
-};
-
-type LashmapTemplateRecommendationResponse = {
-  analysis_id: number;
-  workspace_id: number;
-  client_id: number;
-  status: LashmapTemplateRecommendationStatus;
-  decision_basis: string;
-  effective_eye_shape?: string | null;
-  guide_id?: number | null;
-  guide_slug?: string | null;
-  guide_name_hu?: string | null;
-  selected_styling?: string | null;
-  warnings: string[];
-  source_pages: EyeShapeGuideSourcePage[];
-  linked_knowledge_items: EyeShapeGuideLinkedKnowledgeItem[];
-  recommendations: LashmapTemplateRecommendationOption[];
-  requires_caution: boolean;
-  fallback_reason?: string | null;
-};
-
-type CreatedLashmapResponse = {
-  id: number;
-};
-
-type ClientOption = {
-  id: number;
-  workspace_id: number;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  notes: string | null;
-  external_source: string | null;
-  external_client_id: string | null;
-  external_salon_id: string | null;
-  integration_status: "unlinked" | "linked" | "imported" | "conflict";
-  last_synced_at: string | null;
-};
-
-type AnalysisSelectedEventDetail = {
-  analysisId: number;
-  workspaceId: number;
-};
-
-type AnalysisDeletedEventDetail = {
-  analysisId: number;
-  workspaceId: number;
-};
-
-const reviewStatusLabels: Record<ReviewStatus, string> = {
-  pending_review: "Ellenorzesre var",
-  approved: "Jovahagyva",
-  corrected: "Javitva",
-  rejected: "Elutasitva",
-};
-
-const recommendationStatusLabels: Record<StylingRecommendationStatus, string> = {
-  ready: "Ajanlas kesz",
-  caution: "Ovatos ajanlas",
-  fallback: "Ovatos fallback",
-  blocked: "Blokkolva",
-};
-
-
-const templateRecommendationStatusLabels: Record<LashmapTemplateRecommendationStatus, string> = {
-  ready: "Sablonajanlas kesz",
-  caution: "Ovatos sablonajanlas",
-  fallback: "Ovatos fallback",
-  blocked: "Blokkolva",
-};
-
-const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
-
-function notifyValidationReportChanged() {
-  window.dispatchEvent(new Event("eye-photo-validation-changed"));
-}
-
-function isAnalysisSelectedEvent(
-  event: Event,
-): event is CustomEvent<AnalysisSelectedEventDetail> {
-  if (!("detail" in event)) {
-    return false;
-  }
-  const detail = (event as CustomEvent<Partial<AnalysisSelectedEventDetail>>).detail;
-  return (
-    typeof detail?.analysisId === "number" &&
-    typeof detail.workspaceId === "number"
-  );
-}
-
-function isAnalysisDeletedEvent(
-  event: Event,
-): event is CustomEvent<AnalysisDeletedEventDetail> {
-  if (!("detail" in event)) {
-    return false;
-  }
-  const detail = (event as CustomEvent<Partial<AnalysisDeletedEventDetail>>).detail;
-  return (
-    typeof detail?.analysisId === "number" &&
-    typeof detail.workspaceId === "number"
-  );
-}
+import { readApiError } from "@/lib/api-errors";
+import {
+  maxEyePhotoUploadBytes,
+  recommendationStatusLabels,
+  reviewStatusLabels,
+  templateRecommendationStatusLabels,
+  type AnalysisResponse,
+  type ClientOption,
+  type CreatedLashmapResponse,
+  type LashmapTemplateRecommendationOption,
+  type LashmapTemplateRecommendationResponse,
+  type ReviewResponse,
+  type ReviewStatus,
+  type StylingReadiness,
+  type StylingRecommendationResponse,
+} from "./analysis-models";
+import {
+  isAnalysisDeletedEvent,
+  isAnalysisSelectedEvent,
+  normalizeTemplateZoneForSave,
+  notifyValidationReportChanged,
+  recommendationStatusClass,
+  sourcePageSummary,
+} from "./analysis-utils";
 
 export function EyePhotoAnalysisForm() {
   const router = useRouter();
@@ -1404,19 +1171,6 @@ function TemplateRecommendationPanel({
   );
 }
 
-function normalizeTemplateZoneForSave(zone: LashmapTemplateRecommendationZone) {
-  return {
-    zone_index: zone.zone_index,
-    name: zone.name,
-    start_percent: zone.start_percent,
-    end_percent: zone.end_percent,
-    length_mm: zone.length_mm,
-    curl: zone.curl,
-    notes: zone.notes ?? null,
-    subzones: zone.subzones ?? [],
-  };
-}
-
 function InlineList({ label, values }: { label: string; values: string[] }) {
   return (
     <div className="styling-inline-list">
@@ -1447,42 +1201,4 @@ function MessageList({
       </ul>
     </div>
   );
-}
-
-async function readApiError(response: Response): Promise<string> {
-  try {
-    const data = (await response.clone().json()) as { detail?: unknown };
-    if (typeof data.detail === "string") {
-      return data.detail;
-    }
-    if (data.detail) {
-      return JSON.stringify(data.detail);
-    }
-  } catch {
-    // Fall through to raw text.
-  }
-
-  const text = await response.text();
-  return text || "A muvelet nem sikerult.";
-}
-
-function recommendationStatusClass(status: StylingRecommendationStatus): string {
-  if (status === "ready") {
-    return "status-approved";
-  }
-  if (status === "blocked") {
-    return "status-rejected";
-  }
-  return "status-needs_revision";
-}
-
-function sourcePageSummary(sourcePages: EyeShapeGuideSourcePage[]): string {
-  if (sourcePages.length === 0) {
-    return "";
-  }
-  const firstPages = sourcePages
-    .slice(0, 3)
-    .map((source) => `${source.source_document_name} ${source.source_page}. oldal`);
-  const suffix = sourcePages.length > 3 ? ` +${sourcePages.length - 3}` : "";
-  return `${firstPages.join(", ")}${suffix}`;
 }

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
+import { readApiError } from "@/lib/api-errors";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
 
@@ -354,21 +355,4 @@ function formatConfidence(confidence?: number | null): string {
     return "nincs bizonyossag";
   }
   return `${Math.round(confidence * 100)}%`;
-}
-
-async function readApiError(response: Response): Promise<string> {
-  try {
-    const data = (await response.clone().json()) as { detail?: unknown };
-    if (typeof data.detail === "string") {
-      return data.detail;
-    }
-    if (data.detail) {
-      return JSON.stringify(data.detail);
-    }
-  } catch {
-    // Fall through to raw text.
-  }
-
-  const text = await response.text();
-  return text || "A muvelet nem sikerult.";
 }

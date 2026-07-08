@@ -1,6 +1,7 @@
 import { ArrowLeft, Camera, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { EyePhotoAnalysisForm } from "./EyePhotoAnalysisForm";
 import { EyePhotoValidationReport } from "./EyePhotoValidationReport";
 
@@ -36,7 +37,15 @@ export default function AnalysisPage() {
         </div>
       </section>
 
-      <EyePhotoAnalysisForm />
+      <Suspense
+        fallback={
+          <div className="review-editor analysis-form" aria-live="polite">
+            Elemzes felulet betoltese...
+          </div>
+        }
+      >
+        <EyePhotoAnalysisForm />
+      </Suspense>
       <EyePhotoValidationReport />
     </main>
   );
