@@ -49,6 +49,12 @@ type LashmapTemplate = {
   map_notes: string | null;
   is_builtin: boolean;
   metadata: Record<string, unknown>;
+  zones: Array<unknown>;
+  is_asymmetric: boolean;
+  left_zones: Array<unknown> | null;
+  recommendation_tags: string[];
+  caution_tags: string[];
+  avoid_tags: string[];
 };
 
 type SavedLashmapTemplate = {
@@ -303,6 +309,11 @@ export default async function TemplateCatalogPage({
               <p>{template.description}</p>
               <div className="template-detail-band">
                 <span>{template.rationale}</span>
+                <small>
+                  {template.zones.length > 0
+                    ? `${template.zones.length} fozonas zonavaz`
+                    : "Meg nincs zonavaz"}
+                </small>
                 {template.map_notes ? <small>{template.map_notes}</small> : null}
               </div>
             </article>

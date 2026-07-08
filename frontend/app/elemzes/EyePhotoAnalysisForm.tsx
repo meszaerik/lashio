@@ -14,7 +14,7 @@ import { buildClientApiUrl } from "@/lib/client-api";
 
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
 type StylingRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
-type LashmapDraftStatus = "ready" | "caution" | "fallback" | "blocked";
+type LashmapTemplateRecommendationStatus = "ready" | "caution" | "fallback" | "blocked";
 type StylingType =
   | "doll"
   | "cat_eye"
@@ -24,7 +24,6 @@ type StylingType =
   | "anime"
   | "fox"
   | "eyeliner";
-type LashmapSource = "ai" | "template" | "manual";
 
 type EyePhotoFeatureSet = {
   ai_suggested_eye_shape: string;
@@ -136,7 +135,7 @@ type StylingRecommendationResponse = {
 };
 
 
-type LashmapDraftZone = {
+type LashmapTemplateRecommendationZone = {
   zone_index: number;
   name: string;
   start_percent: number;
@@ -144,27 +143,46 @@ type LashmapDraftZone = {
   length_mm: number;
   curl: string;
   notes?: string | null;
+  subzones?: Array<{
+    subzone_index: number;
+    length_mm: number;
+    curl: string;
+  }>;
 };
 
-type LashmapDraftResponse = {
+type LashmapTemplateRecommendationOption = {
+  rank: number;
+  score: number;
+  template_id: number;
+  template_name: string;
+  styling_type: StylingType;
+  eye_shape_type: string;
+  rationale: string;
+  guest_explanation: string;
+  warnings: string[];
+  zones: LashmapTemplateRecommendationZone[];
+  is_asymmetric: boolean;
+  left_zones: LashmapTemplateRecommendationZone[] | null;
+  recommendation_tags: string[];
+  caution_tags: string[];
+  avoid_tags: string[];
+};
+
+type LashmapTemplateRecommendationResponse = {
   analysis_id: number;
   workspace_id: number;
   client_id: number;
-  status: LashmapDraftStatus;
+  status: LashmapTemplateRecommendationStatus;
   decision_basis: string;
   effective_eye_shape?: string | null;
   guide_id?: number | null;
   guide_slug?: string | null;
   guide_name_hu?: string | null;
   selected_styling?: string | null;
-  styling_type?: StylingType | null;
-  name: string;
-  source: LashmapSource;
-  notes?: string | null;
-  zones: LashmapDraftZone[];
   warnings: string[];
   source_pages: EyeShapeGuideSourcePage[];
   linked_knowledge_items: EyeShapeGuideLinkedKnowledgeItem[];
+  recommendations: LashmapTemplateRecommendationOption[];
   requires_caution: boolean;
   fallback_reason?: string | null;
 };
@@ -198,9 +216,9 @@ const recommendationStatusLabels: Record<StylingRecommendationStatus, string> = 
 };
 
 
-const lashmapDraftStatusLabels: Record<LashmapDraftStatus, string> = {
-  ready: "Lashmap draft kesz",
-  caution: "Ovatos draft",
+const templateRecommendationStatusLabels: Record<LashmapTemplateRecommendationStatus, string> = {
+  ready: "Sablonajanlas kesz",
+  caution: "Ovatos sablonajanlas",
   fallback: "Ovatos fallback",
   blocked: "Blokkolva",
 };
@@ -251,12 +269,14 @@ export function EyePhotoAnalysisForm() {
   const [reviewerNotes, setReviewerNotes] = useState("");
   const [recommendation, setRecommendation] =
     useState<StylingRecommendationResponse | null>(null);
-  const [lashmapDraft, setLashmapDraft] = useState<LashmapDraftResponse | null>(null);
+  const [templateRecommendation, setTemplateRecommendation] =
+    useState<LashmapTemplateRecommendationResponse | null>(null);
   const [message, setMessage] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isRecommending, setIsRecommending] = useState(false);
-  const [isGeneratingLashmap, setIsGeneratingLashmap] = useState(false);
+  const [isRecommendingTemplates, setIsRecommendingTemplates] = useState(false);
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
 
   useEffect(() => {
     function handleAnalysisSelected(event: Event) {
@@ -279,7 +299,7 @@ export function EyePhotoAnalysisForm() {
       setAnalysis(null);
       setReadiness(null);
       setRecommendation(null);
-      setLashmapDraft(null);
+      setTemplateRecommendation(null);
       setCorrectedEyeShape("");
       setReviewerNotes("");
       setMessage(`#${event.detail.analysisId} elemzes torolve.`);
@@ -330,7 +350,7 @@ export function EyePhotoAnalysisForm() {
     setAnalysis(null);
     setReadiness(null);
     setRecommendation(null);
-    setLashmapDraft(null);
+    setTemplateRecommendation(null);
 
     const formData = new FormData();
     formData.set("workspace_id", workspaceId.trim());
@@ -418,7 +438,7 @@ export function EyePhotoAnalysisForm() {
       );
       setReadiness(result.styling_readiness);
       setRecommendation(null);
-      setLashmapDraft(null);
+      setTemplateRecommendation(null);
       setMessage("Review mentve.");
       notifyValidationReportChanged();
     } finally {
@@ -434,6 +454,7 @@ export function EyePhotoAnalysisForm() {
 
     setIsRecommending(true);
     setMessage("Styling ajanlas keszitese...");
+    setTemplateRecommendation(null);
 
     try {
       const response = await fetch(
@@ -472,7 +493,7 @@ export function EyePhotoAnalysisForm() {
     setIsAnalyzing(true);
     setMessage(`#${analysisId} elemzes betoltese...`);
     setRecommendation(null);
-    setLashmapDraft(null);
+    setTemplateRecommendation(null);
     try {
       const response = await fetch(
         buildClientApiUrl(
@@ -506,7 +527,7 @@ export function EyePhotoAnalysisForm() {
   }
 
 
-  async function createLashmapDraft(selectedStyling?: string) {
+  async function createTemplateRecommendations(selectedStyling?: string) {
     if (!analysis) {
       setMessage("Eloszor futtass fotoelemzest.");
       return;
@@ -518,13 +539,13 @@ export function EyePhotoAnalysisForm() {
       return;
     }
 
-    setIsGeneratingLashmap(true);
-    setMessage("Lashmap generalasa es szerkeszto megnyitasa...");
+    setIsRecommendingTemplates(true);
+    setMessage("Lashmap sablonok ajanlasa...");
 
     try {
       const response = await fetch(
         buildClientApiUrl(
-          `/ai/eye-photos/analyses/${analysis.analysis_id}/lashmap-draft`,
+          `/ai/eye-photos/analyses/${analysis.analysis_id}/lashmap-template-recommendations`,
         ),
         {
           body: JSON.stringify({
@@ -542,36 +563,57 @@ export function EyePhotoAnalysisForm() {
         return;
       }
 
-      const result = (await response.json()) as LashmapDraftResponse;
-      setLashmapDraft(result);
+      const result = (await response.json()) as LashmapTemplateRecommendationResponse;
+      setTemplateRecommendation(result);
       if (result.status !== "ready" && result.status !== "caution") {
         setMessage(
-          result.fallback_reason ?? "Lashmap draft csak ovatos fallbackkent erheto el.",
+          result.fallback_reason ?? "Sablonajanlas csak ovatos fallbackkent erheto el.",
         );
         return;
       }
-      if (!result.styling_type) {
-        setMessage(
-          "A draft elkeszult, de a styling tipusa meg nem mentheto lashmap enum.",
-        );
-        return;
-      }
-      if (result.zones.length === 0) {
-        setMessage("A draft nem tartalmaz mentheto zonakat.");
+      if (result.recommendations.length === 0) {
+        setMessage("Nincs mentheto sablonajanlat ehhez a stylinghoz.");
         return;
       }
 
+      setMessage("Sablonajanlas elkeszult. Valassz egy sablont a menteshez.");
+    } finally {
+      setIsRecommendingTemplates(false);
+    }
+  }
+
+  async function saveTemplateRecommendation(
+    option: LashmapTemplateRecommendationOption,
+  ) {
+    if (!analysis || !templateRecommendation) {
+      setMessage("Eloszor kerj sablonajanlast.");
+      return;
+    }
+    if (option.zones.length === 0) {
+      setMessage("A valasztott sablon nem tartalmaz mentheto zonakat.");
+      return;
+    }
+
+    setIsSavingTemplate(true);
+    setMessage("Sablon mentese vendeghez...");
+
+    try {
       const createResponse = await fetch("/api/lashmaps", {
         body: JSON.stringify({
-          workspace_id: result.workspace_id,
-          client_id: result.client_id,
-          name: result.name,
-          styling_type: result.styling_type,
-          source: result.source,
-          notes: result.notes ?? null,
-          zones: result.zones,
-          is_asymmetric: false,
-          left_zones: null,
+          workspace_id: templateRecommendation.workspace_id,
+          client_id: templateRecommendation.client_id,
+          name: `${option.template_name} - elemzes #${analysis.analysis_id}`,
+          styling_type: option.styling_type,
+          source: "template",
+          notes: [
+            option.rationale,
+            ...option.warnings,
+          ].join(" "),
+          zones: option.zones.map(normalizeTemplateZoneForSave),
+          is_asymmetric: option.is_asymmetric,
+          left_zones: option.left_zones?.map(normalizeTemplateZoneForSave) ?? null,
+          source_template_id: option.template_id,
+          source_analysis_id: analysis.analysis_id,
         }),
         headers: {
           "content-type": "application/json",
@@ -592,7 +634,7 @@ export function EyePhotoAnalysisForm() {
       setMessage("Lashmap mentve, szerkeszto megnyitasa...");
       router.push(`/lashmaps/${created.id}`);
     } finally {
-      setIsGeneratingLashmap(false);
+      setIsSavingTemplate(false);
     }
   }
 
@@ -870,12 +912,18 @@ export function EyePhotoAnalysisForm() {
 
           {recommendation ? (
             <StylingRecommendationPanel
-              isGeneratingLashmap={isGeneratingLashmap}
-              onCreateLashmapDraft={createLashmapDraft}
+              isRecommendingTemplates={isRecommendingTemplates}
+              onRecommendTemplates={createTemplateRecommendations}
               recommendation={recommendation}
             />
           ) : null}
-          {lashmapDraft ? <LashmapDraftPanel draft={lashmapDraft} /> : null}
+          {templateRecommendation ? (
+            <TemplateRecommendationPanel
+              isSavingTemplate={isSavingTemplate}
+              onSaveTemplate={saveTemplateRecommendation}
+              recommendation={templateRecommendation}
+            />
+          ) : null}
         </section>
       ) : null}
 
@@ -887,12 +935,12 @@ export function EyePhotoAnalysisForm() {
 }
 
 function StylingRecommendationPanel({
-  isGeneratingLashmap,
-  onCreateLashmapDraft,
+  isRecommendingTemplates,
+  onRecommendTemplates,
   recommendation,
 }: {
-  isGeneratingLashmap: boolean;
-  onCreateLashmapDraft: (selectedStyling?: string) => void;
+  isRecommendingTemplates: boolean;
+  onRecommendTemplates: (selectedStyling?: string) => void;
   recommendation: StylingRecommendationResponse;
 }) {
   const sourcePageText = sourcePageSummary(recommendation.source_pages);
@@ -935,16 +983,16 @@ function StylingRecommendationPanel({
               <div className="review-actions">
                 <button
                   className="review-action-button"
-                  disabled={isGeneratingLashmap}
-                  onClick={() => onCreateLashmapDraft(item.styling)}
+                  disabled={isRecommendingTemplates}
+                  onClick={() => onRecommendTemplates(item.styling)}
                   type="button"
                 >
-                  {isGeneratingLashmap ? (
+                  {isRecommendingTemplates ? (
                     <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
                   ) : (
                     <Sparkles aria-hidden="true" size={17} strokeWidth={2} />
                   )}
-                  Lashmap draft
+                  Sablonok ajanlasa
                 </button>
               </div>
             </article>
@@ -1011,63 +1059,121 @@ function StylingRecommendationPanel({
 }
 
 
-function LashmapDraftPanel({ draft }: { draft: LashmapDraftResponse }) {
+function TemplateRecommendationPanel({
+  isSavingTemplate,
+  onSaveTemplate,
+  recommendation,
+}: {
+  isSavingTemplate: boolean;
+  onSaveTemplate: (option: LashmapTemplateRecommendationOption) => void;
+  recommendation: LashmapTemplateRecommendationResponse;
+}) {
   return (
     <div className="lashmap-draft-result">
       <div className="review-editor-topline">
-        <span className={`knowledge-status ${recommendationStatusClass(draft.status)}`}>
-          {lashmapDraftStatusLabels[draft.status]}
+        <span
+          className={`knowledge-status ${recommendationStatusClass(
+            recommendation.status,
+          )}`}
+        >
+          {templateRecommendationStatusLabels[recommendation.status]}
         </span>
-        <span className="knowledge-type">{draft.selected_styling ?? "nincs styling"}</span>
+        <span className="knowledge-type">
+          {recommendation.selected_styling ?? "nincs styling"}
+        </span>
       </div>
 
-      {draft.zones.length > 0 ? (
-        <div className="lashmap-draft-zones">
-          {draft.zones.map((zone) => (
-            <div className="lashmap-draft-zone" key={zone.zone_index}>
-              <div>
-                <span>#{zone.zone_index}</span>
-                <strong>{zone.name}</strong>
+      {recommendation.recommendations.length > 0 ? (
+        <div className="styling-recommendation-list">
+          {recommendation.recommendations.map((option) => (
+            <article
+              className="styling-recommendation-item"
+              key={option.template_id}
+            >
+              <div className="styling-recommendation-item-header">
+                <span className="knowledge-status">#{option.rank}</span>
+                <h3>{option.template_name}</h3>
               </div>
-              <dl>
-                <div>
-                  <dt>Tartomany</dt>
-                  <dd>
-                    {zone.start_percent}-{zone.end_percent}%
-                  </dd>
-                </div>
-                <div>
-                  <dt>Hossz</dt>
-                  <dd>{zone.length_mm} mm</dd>
-                </div>
-                <div>
-                  <dt>Iv</dt>
-                  <dd>{zone.curl}</dd>
-                </div>
-              </dl>
-              {zone.notes ? <p>{zone.notes}</p> : null}
-            </div>
+              <p>{option.rationale}</p>
+              <p>{option.guest_explanation}</p>
+              <div className="styling-inline-list">
+                <span>Illeszkedes</span>
+                <strong>{option.score} pont</strong>
+              </div>
+              <div className="lashmap-draft-zones">
+                {option.zones.map((zone) => (
+                  <div className="lashmap-draft-zone" key={zone.zone_index}>
+                    <div>
+                      <span>#{zone.zone_index}</span>
+                      <strong>{zone.name}</strong>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>Tartomany</dt>
+                        <dd>
+                          {zone.start_percent}-{zone.end_percent}%
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Hossz</dt>
+                        <dd>{zone.length_mm} mm</dd>
+                      </div>
+                      <div>
+                        <dt>Iv</dt>
+                        <dd>{zone.curl}</dd>
+                      </div>
+                    </dl>
+                    {zone.notes ? <p>{zone.notes}</p> : null}
+                  </div>
+                ))}
+              </div>
+              <MessageList title="Sablon figyelmeztetesek" items={option.warnings} />
+              <div className="review-actions">
+                <button
+                  className="review-action-button review-action-primary"
+                  disabled={isSavingTemplate}
+                  onClick={() => onSaveTemplate(option)}
+                  type="button"
+                >
+                  {isSavingTemplate ? (
+                    <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
+                  ) : (
+                    <Save aria-hidden="true" size={17} strokeWidth={2} />
+                  )}
+                  Sablon mentese vendeghez
+                </button>
+              </div>
+            </article>
           ))}
         </div>
       ) : (
         <div className="analysis-message-list">
-          <strong>Nincs lashmap draft</strong>
+          <strong>Nincs ajanlhato sablon</strong>
           <ul>
-            <li>{draft.fallback_reason ?? "A draft nem keszitheto el biztonsagosan."}</li>
+            <li>
+              {recommendation.fallback_reason ??
+                "A sablonajanlas nem keszitheto el biztonsagosan."}
+            </li>
           </ul>
         </div>
       )}
 
-      {draft.notes ? (
-        <div className="analysis-result-header">
-          <strong>Szakmai jegyzet</strong>
-          <span>{draft.notes}</span>
-        </div>
-      ) : null}
-
-      <MessageList title="Lashmap figyelmeztetesek" items={draft.warnings} />
+      <MessageList title="Sablonajanlas figyelmeztetesek" items={recommendation.warnings} />
     </div>
   );
+}
+
+function normalizeTemplateZoneForSave(zone: LashmapTemplateRecommendationZone) {
+  return {
+    zone_index: zone.zone_index,
+    name: zone.name,
+    start_percent: zone.start_percent,
+    end_percent: zone.end_percent,
+    length_mm: zone.length_mm,
+    curl: zone.curl,
+    notes: zone.notes ?? null,
+    subzones: zone.subzones ?? [],
+  };
 }
 
 function InlineList({ label, values }: { label: string; values: string[] }) {

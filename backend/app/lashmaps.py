@@ -33,9 +33,11 @@ def create_lashmap(
             notes,
             zones_json,
             is_asymmetric,
-            left_zones_json
+            left_zones_json,
+            source_template_id,
+            source_analysis_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.workspace_id,
@@ -48,6 +50,8 @@ def create_lashmap(
             _zones_to_json(payload.zones),
             int(payload.is_asymmetric),
             _optional_zones_to_json(payload.left_zones if payload.is_asymmetric else None),
+            payload.source_template_id,
+            payload.source_analysis_id,
         ),
     )
     row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()
@@ -121,6 +125,14 @@ def update_lashmap(
     if "left_zones" in changes:
         assignments.append("left_zones_json = ?")
         parameters.append(_optional_zones_to_json(payload.left_zones))
+
+    if "source_template_id" in changes:
+        assignments.append("source_template_id = ?")
+        parameters.append(payload.source_template_id)
+
+    if "source_analysis_id" in changes:
+        assignments.append("source_analysis_id = ?")
+        parameters.append(payload.source_analysis_id)
 
     if not assignments:
         return get_lashmap(connection, lashmap_id)
@@ -209,6 +221,8 @@ def _lashmap_from_row(row: sqlite3.Row) -> Lashmap:
         zones=_zones_from_json(str(row["zones_json"])),
         is_asymmetric=bool(row["is_asymmetric"]),
         left_zones=_optional_zones_from_json(row["left_zones_json"]),
+        source_template_id=row["source_template_id"],
+        source_analysis_id=row["source_analysis_id"],
     )
 
 

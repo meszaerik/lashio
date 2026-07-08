@@ -119,8 +119,13 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
     assert lashmap_templates[0].is_builtin is True
     assert lashmap_templates[0].metadata == {
         "seed": "built_in_template_catalog",
-        "version": 1,
+        "version": 2,
+        "manual_review_required": True,
     }
+    assert len(lashmap_templates[0].zones) == 4
+    assert lashmap_templates[0].zones[0].start_percent == 0
+    assert lashmap_templates[0].zones[-1].end_percent == 100
+    assert "manual_review_required" in lashmap_templates[0].recommendation_tags
     assert len(demo_lashmaps) == 1
     assert demo_lashmaps[0].name == "Demo Cat Eye alap lashmap"
     assert demo_lashmaps[0].source == LashmapSource.TEMPLATE
@@ -452,27 +457,26 @@ def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> Non
         get_settings.cache_clear()
 
     assert response.status_code == 200
-    assert response.json() == [
-        {
-            "id": 95,
-            "name": "Eyeliner - rejtett szemheju",
-            "styling_type": "eyeliner",
-            "eye_shape_type": "hooded",
-            "description": "Beepitett Eyeliner kiindulo sablon rejtett szemheju szemformahoz.",
-            "rationale": (
-                "Eyeliner styling alapvaltozat rejtett szemheju szemformahoz; "
-                "a vegso hossz, iv es zona szakemberi ellenorzest igenyel."
-            ),
-            "map_notes": (
-                "Reszletes zonaadatok a 3.2 lashmap adatmodell utan kerulnek a sablonhoz."
-            ),
-            "is_builtin": True,
-            "metadata": {
-                "seed": "built_in_template_catalog",
-                "version": 1,
-            },
-        }
-    ]
+    payload = response.json()
+    assert len(payload) == 1
+    template = payload[0]
+    assert template["name"] == "Eyeliner - rejtett szemheju"
+    assert template["styling_type"] == "eyeliner"
+    assert template["eye_shape_type"] == "hooded"
+    assert template["map_notes"] == (
+        "Technikai indulo zonavaz. Kezi szakmai sablonfinomitas szukseges."
+    )
+    assert template["metadata"] == {
+        "manual_review_required": True,
+        "seed": "built_in_template_catalog",
+        "version": 2,
+    }
+    assert len(template["zones"]) == 4
+    assert template["zones"][0]["start_percent"] == 0
+    assert template["zones"][-1]["end_percent"] == 100
+    assert "manual_review_required" in template["recommendation_tags"]
+    assert template["is_asymmetric"] is False
+    assert template["left_zones"] is None
 
 
 def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> None:

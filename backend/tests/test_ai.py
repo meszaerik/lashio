@@ -62,6 +62,8 @@ from app.models import (
     KnowledgeItemType,
     LashmapDraftRequest,
     LashmapDraftStatus,
+    LashmapTemplateRecommendationRequest,
+    LashmapTemplateRecommendationStatus,
     StylingRecommendationRequest,
     StylingRecommendationStatus,
     StylingType,
@@ -70,6 +72,9 @@ from app.lashmap_drafts import create_lashmap_draft_for_analysis
 from app.routes import ai as ai_routes
 from app.styling_detail_candidates import generate_styling_detail_knowledge_candidates
 from app.styling_recommendations import create_styling_recommendations_for_analysis
+from app.template_recommendations import (
+    create_lashmap_template_recommendations_for_analysis,
+)
 
 
 class FakeResponses:
@@ -2540,6 +2545,101 @@ def test_styling_recommendation_endpoint_returns_guide_based_response(
     ]
     assert payload["source_pages"][0]["source_page"] >= 1
     assert payload["linked_knowledge_items"][0]["item_type"] == "curl_recommendation"
+
+
+def test_lashmap_template_recommendation_ranks_matching_template_first(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "wide_set")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="tavol ulo szem",
+            review_status="corrected",
+            confidence=0.72,
+        )
+
+        result = create_lashmap_template_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=LashmapTemplateRecommendationRequest(
+                workspace_id=workspace_id,
+                selected_styling="Squirrel",
+            ),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == LashmapTemplateRecommendationStatus.READY
+    assert result.decision_basis == "human_corrected"
+    assert result.recommendations
+    first = result.recommendations[0]
+    assert first.styling_type == StylingType.SQUIRREL
+    assert first.eye_shape_type == "wide_set"
+    assert first.score >= 100
+    assert len(first.zones) == 4
+    assert first.zones[0].start_percent == 0
+    assert first.zones[-1].end_percent == 100
+    assert first.warnings == [
+        "Beepitett technikai sablon: kezi szakmai finomitas szukseges."
+    ]
+
+
+def test_lashmap_template_recommendation_endpoint_blocks_unready_analysis(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "wide_set")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            review_status="pending_review",
+            confidence=0.4,
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.post(
+            f"/ai/eye-photos/analyses/{analysis_id}/lashmap-template-recommendations",
+            json={"workspace_id": workspace_id, "selected_styling": "Squirrel"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "blocked"
+    assert payload["recommendations"] == []
+    assert payload["fallback_reason"] == "Analysis is waiting for professional review."
 
 
 def test_eye_photo_validation_report_endpoint_returns_summary(

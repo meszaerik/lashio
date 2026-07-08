@@ -39,6 +39,8 @@ export type Lashmap = {
   zones: LashmapZone[];
   is_asymmetric: boolean;
   left_zones: LashmapZone[] | null;
+  source_template_id: number | null;
+  source_analysis_id: number | null;
 };
 
 export const stylingLabelByValue: Record<StylingType, string> = {

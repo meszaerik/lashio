@@ -119,10 +119,14 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         zones_json TEXT NOT NULL DEFAULT '[]',
         is_asymmetric INTEGER NOT NULL DEFAULT 0,
         left_zones_json TEXT,
+        source_template_id INTEGER,
+        source_analysis_id INTEGER,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
-        FOREIGN KEY(client_id) REFERENCES clients(id) ON DELETE CASCADE
+        FOREIGN KEY(client_id) REFERENCES clients(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_template_id) REFERENCES lashmap_templates(id) ON DELETE SET NULL,
+        FOREIGN KEY(source_analysis_id) REFERENCES analyses(id) ON DELETE SET NULL
     )
     """,
     """
@@ -136,6 +140,12 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         map_notes TEXT,
         is_builtin INTEGER NOT NULL DEFAULT 1,
         metadata_json TEXT NOT NULL DEFAULT '{}',
+        zones_json TEXT NOT NULL DEFAULT '[]',
+        is_asymmetric INTEGER NOT NULL DEFAULT 0,
+        left_zones_json TEXT,
+        recommendation_tags_json TEXT NOT NULL DEFAULT '[]',
+        caution_tags_json TEXT NOT NULL DEFAULT '[]',
+        avoid_tags_json TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(styling_type, eye_shape_type)
@@ -423,6 +433,35 @@ DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
     },
 )
 
+TEMPLATE_ZONE_LAYOUT: tuple[tuple[str, int, int], ...] = (
+    ("Belso zona", 0, 25),
+    ("Kozep-belso zona", 25, 50),
+    ("Kozep-kulso zona", 50, 75),
+    ("Kulso zona", 75, 100),
+)
+
+TEMPLATE_LENGTH_PROFILES: dict[StylingType, tuple[int, int, int, int]] = {
+    StylingType.DOLL: (7, 9, 11, 9),
+    StylingType.CAT_EYE: (7, 8, 10, 11),
+    StylingType.SQUIRREL: (7, 9, 11, 9),
+    StylingType.WET: (7, 8, 9, 10),
+    StylingType.LAMI: (7, 8, 10, 9),
+    StylingType.ANIME: (7, 10, 11, 9),
+    StylingType.FOX: (7, 8, 10, 11),
+    StylingType.EYELINER: (6, 7, 9, 10),
+}
+
+TEMPLATE_CURL_PROFILES: dict[StylingType, tuple[str, str, str, str]] = {
+    StylingType.DOLL: ("C", "CC", "CC", "C"),
+    StylingType.CAT_EYE: ("C", "C", "CC", "CC"),
+    StylingType.SQUIRREL: ("C", "C", "CC", "C"),
+    StylingType.WET: ("C", "C", "C", "C"),
+    StylingType.LAMI: ("C", "C", "CC", "C"),
+    StylingType.ANIME: ("C", "CC", "CC", "C"),
+    StylingType.FOX: ("C", "C", "CC", "CC"),
+    StylingType.EYELINER: ("C", "C", "M", "M"),
+}
+
 DEMO_EXTRACTED_PAGES: tuple[dict[str, str | int], ...] = (
     {
         "page_number": 1,
@@ -526,6 +565,7 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
     _ensure_analysis_photo_columns(connection)
     _ensure_lashmap_asymmetry_columns(connection)
+    _ensure_lashmap_template_recommendation_columns(connection)
     _ensure_extracted_knowledge_review_columns(connection)
     _seed_default_eye_shape_guides(connection)
     connection.commit()
@@ -574,6 +614,41 @@ def _ensure_lashmap_asymmetry_columns(connection: sqlite3.Connection) -> None:
         )
     if "left_zones_json" not in columns:
         connection.execute("ALTER TABLE lashmaps ADD COLUMN left_zones_json TEXT")
+    if "source_template_id" not in columns:
+        connection.execute("ALTER TABLE lashmaps ADD COLUMN source_template_id INTEGER")
+    if "source_analysis_id" not in columns:
+        connection.execute("ALTER TABLE lashmaps ADD COLUMN source_analysis_id INTEGER")
+
+
+def _ensure_lashmap_template_recommendation_columns(
+    connection: sqlite3.Connection,
+) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(lashmap_templates)").fetchall()
+    }
+    if "zones_json" not in columns:
+        connection.execute(
+            "ALTER TABLE lashmap_templates ADD COLUMN zones_json TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "is_asymmetric" not in columns:
+        connection.execute(
+            "ALTER TABLE lashmap_templates ADD COLUMN is_asymmetric INTEGER NOT NULL DEFAULT 0"
+        )
+    if "left_zones_json" not in columns:
+        connection.execute("ALTER TABLE lashmap_templates ADD COLUMN left_zones_json TEXT")
+    if "recommendation_tags_json" not in columns:
+        connection.execute(
+            "ALTER TABLE lashmap_templates ADD COLUMN recommendation_tags_json TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "caution_tags_json" not in columns:
+        connection.execute(
+            "ALTER TABLE lashmap_templates ADD COLUMN caution_tags_json TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "avoid_tags_json" not in columns:
+        connection.execute(
+            "ALTER TABLE lashmap_templates ADD COLUMN avoid_tags_json TEXT NOT NULL DEFAULT '[]'"
+        )
 
 
 def _ensure_extracted_knowledge_review_columns(connection: sqlite3.Connection) -> None:
@@ -885,8 +960,13 @@ def _upsert_builtin_lashmap_template(
 ) -> int:
     metadata = {
         "seed": "built_in_template_catalog",
-        "version": 1,
+        "version": 2,
+        "manual_review_required": True,
     }
+    zones = _template_zones_for(styling_type)
+    recommendation_tags = _template_recommendation_tags(styling_type, eye_shape_type)
+    caution_tags = _template_caution_tags(styling_type, eye_shape_type)
+    avoid_tags = _template_avoid_tags(styling_type, eye_shape_type)
     connection.execute(
         """
         INSERT INTO lashmap_templates (
@@ -897,9 +977,15 @@ def _upsert_builtin_lashmap_template(
             rationale,
             map_notes,
             is_builtin,
-            metadata_json
+            metadata_json,
+            zones_json,
+            is_asymmetric,
+            left_zones_json,
+            recommendation_tags_json,
+            caution_tags_json,
+            avoid_tags_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 0, ?, ?, ?, ?)
         ON CONFLICT(styling_type, eye_shape_type) DO UPDATE SET
             name = excluded.name,
             description = excluded.description,
@@ -907,6 +993,12 @@ def _upsert_builtin_lashmap_template(
             map_notes = excluded.map_notes,
             is_builtin = excluded.is_builtin,
             metadata_json = excluded.metadata_json,
+            zones_json = excluded.zones_json,
+            is_asymmetric = excluded.is_asymmetric,
+            left_zones_json = excluded.left_zones_json,
+            recommendation_tags_json = excluded.recommendation_tags_json,
+            caution_tags_json = excluded.caution_tags_json,
+            avoid_tags_json = excluded.avoid_tags_json,
             updated_at = datetime('now')
         """,
         (
@@ -918,8 +1010,13 @@ def _upsert_builtin_lashmap_template(
                 f"{styling_label} styling alapvaltozat {eye_shape_label} szemformahoz; "
                 "a vegso hossz, iv es zona szakemberi ellenorzest igenyel."
             ),
-            "Reszletes zonaadatok a 3.2 lashmap adatmodell utan kerulnek a sablonhoz.",
+            "Technikai indulo zonavaz. Kezi szakmai sablonfinomitas szukseges.",
             json.dumps(metadata, ensure_ascii=False, sort_keys=True),
+            json.dumps(zones, ensure_ascii=False, sort_keys=True),
+            None,
+            json.dumps(recommendation_tags, ensure_ascii=False, sort_keys=True),
+            json.dumps(caution_tags, ensure_ascii=False, sort_keys=True),
+            json.dumps(avoid_tags, ensure_ascii=False, sort_keys=True),
         ),
     )
     row = connection.execute(
@@ -931,6 +1028,73 @@ def _upsert_builtin_lashmap_template(
         (styling_type.value, eye_shape_type.value),
     ).fetchone()
     return int(row["id"])
+
+
+def _template_zones_for(styling_type: StylingType) -> list[dict[str, Any]]:
+    lengths = TEMPLATE_LENGTH_PROFILES[styling_type]
+    curls = TEMPLATE_CURL_PROFILES[styling_type]
+    zones: list[dict[str, Any]] = []
+    for index, (name, start, end) in enumerate(TEMPLATE_ZONE_LAYOUT):
+        zones.append(
+            {
+                "zone_index": index + 1,
+                "name": name,
+                "start_percent": start,
+                "end_percent": end,
+                "length_mm": lengths[index],
+                "curl": curls[index],
+                "notes": "Technikai indulo zona; kezi szakmai ellenorzes szukseges.",
+                "subzones": [],
+            }
+        )
+    return zones
+
+
+def _template_recommendation_tags(
+    styling_type: StylingType,
+    eye_shape_type: EyeShapeType,
+) -> list[str]:
+    return [
+        f"styling:{styling_type.value}",
+        f"eye_shape:{eye_shape_type.value}",
+        "manual_review_required",
+    ]
+
+
+def _template_caution_tags(
+    styling_type: StylingType,
+    eye_shape_type: EyeShapeType,
+) -> list[str]:
+    tags: list[str] = []
+    if eye_shape_type in {
+        EyeShapeType.DOWNTURNED,
+        EyeShapeType.SAGGING_LID,
+        EyeShapeType.LOW_BROW,
+    }:
+        tags.append("outer_corner_caution")
+    if eye_shape_type in {EyeShapeType.DEEP_SET, EyeShapeType.PROTRUDING}:
+        tags.append("profile_depth_caution")
+    if eye_shape_type == EyeShapeType.SMALL_NARROW:
+        tags.append("short_length_caution")
+    if styling_type in {
+        StylingType.CAT_EYE,
+        StylingType.FOX,
+        StylingType.EYELINER,
+    }:
+        tags.append("outer_emphasis_caution")
+    return tags
+
+
+def _template_avoid_tags(
+    styling_type: StylingType,
+    eye_shape_type: EyeShapeType,
+) -> list[str]:
+    if (
+        eye_shape_type in {EyeShapeType.DOWNTURNED, EyeShapeType.SAGGING_LID}
+        and styling_type in {StylingType.FOX, StylingType.EYELINER}
+    ):
+        return ["strong_outer_pull"]
+    return []
 
 
 def _seed_demo_extracted_knowledge_items(
