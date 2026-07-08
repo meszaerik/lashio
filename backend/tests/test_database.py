@@ -949,6 +949,130 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
     ]
 
 
+def test_client_photos_api_lists_photos_for_client(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO clients (workspace_id, name, email, phone, notes)
+            VALUES (?, 'Masik Fotos Vendeg', NULL, NULL, NULL)
+            """,
+            (workspace_id,),
+        )
+        other_client_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        photo_rows = [
+            (
+                client_id,
+                "data/uploads/full-face.png",
+                "full_face",
+                '{"content_type":"image/png","original_filename":"teljes-arc.png","size_bytes":321,"upload_batch_id":"batch-1"}',
+                "2026-07-06 10:00:00",
+            ),
+            (
+                client_id,
+                "data/uploads/eye-closeup.png",
+                "eye_closeup",
+                '{"content_type":"image/png","original_filename":"szemkozeli.png","size_bytes":654,"upload_batch_id":"batch-1"}',
+                "2026-07-06 10:01:00",
+            ),
+            (
+                client_id,
+                "data/uploads/profile.png",
+                "side_profile",
+                '{"content_type":"image/png","original_filename":"profil.png","size_bytes":987,"upload_batch_id":"batch-1"}',
+                "2026-07-06 10:02:00",
+            ),
+            (
+                other_client_id,
+                "data/uploads/other.png",
+                "full_face",
+                '{"original_filename":"masik.png"}',
+                "2026-07-06 10:03:00",
+            ),
+        ]
+        photo_ids: list[int] = []
+        for row in photo_rows:
+            connection.execute(
+                """
+                INSERT INTO photos (
+                    workspace_id,
+                    client_id,
+                    file_path,
+                    photo_type,
+                    metadata_json,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (workspace_id, *row),
+            )
+            photo_ids.append(
+                int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+            )
+
+        connection.execute(
+            """
+            INSERT INTO analyses (
+                workspace_id,
+                client_id,
+                full_face_photo_id,
+                eye_closeup_photo_id,
+                side_profile_photo_id,
+                status,
+                review_status,
+                eye_features_json,
+                warnings_json,
+                needs_new_photo,
+                retake_reasons_json
+            )
+            VALUES (?, ?, ?, ?, ?, 'completed', 'pending_review', '{}', '[]', 0, '[]')
+            """,
+            (workspace_id, client_id, photo_ids[0], photo_ids[1], photo_ids[2]),
+        )
+        analysis_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            f"/clients/{client_id}/photos",
+            params={"workspace_id": workspace_id, "limit": 2},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [item["id"] for item in payload] == [photo_ids[2], photo_ids[1]]
+    assert {item["client_id"] for item in payload} == {client_id}
+    assert payload[0]["photo_type"] == "side_profile"
+    assert payload[0]["original_filename"] == "profil.png"
+    assert payload[0]["content_type"] == "image/png"
+    assert payload[0]["size_bytes"] == 987
+    assert payload[0]["upload_batch_id"] == "batch-1"
+    assert payload[0]["source_analysis_id"] == analysis_id
+
+
 def test_lashmap_api_updates_and_saves_copy_as_template(
     tmp_path: Path,
     monkeypatch,

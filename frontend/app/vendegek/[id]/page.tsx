@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Camera,
   Eye,
+  Images,
   Link2,
   Mail,
   NotebookText,
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
 
 type ClientIntegrationStatus = "unlinked" | "linked" | "imported" | "conflict";
 type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
+type PhotoType = "full_face" | "eye_closeup" | "side_profile" | "before" | "after";
 
 type ClientProfile = {
   id: number;
@@ -70,6 +72,19 @@ type ClientAnalysisReport = {
   items: ClientAnalysis[];
 };
 
+type ClientPhoto = {
+  id: number;
+  workspace_id: number;
+  client_id: number;
+  photo_type: PhotoType;
+  created_at: string;
+  original_filename: string | null;
+  content_type: string | null;
+  size_bytes: number | null;
+  upload_batch_id: string | null;
+  source_analysis_id: number | null;
+};
+
 type ClientPageProps = {
   params: Promise<{
     id: string;
@@ -90,6 +105,14 @@ const reviewStatusLabels: Record<ReviewStatus, string> = {
   rejected: "Elutasitva",
 };
 
+const photoTypeLabels: Record<PhotoType, string> = {
+  full_face: "Teljes arc",
+  eye_closeup: "Szemkozeli",
+  side_profile: "Oldal/profil",
+  before: "Elotte",
+  after: "Utana",
+};
+
 const decisionBasisLabels: Record<string, string> = {
   human_approved: "AI javaslat jovahagyva",
   human_corrected: "Emberi javitas",
@@ -104,18 +127,21 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
   const { id } = await params;
   const clientId = Number(id);
   const validClientId = Number.isInteger(clientId) && clientId > 0;
-  const [clientResult, lashmapResult, analysisResult] = validClientId
+  const [clientResult, photoResult, lashmapResult, analysisResult] = validClientId
     ? await Promise.all([
         fetchClient(clientId),
+        fetchClientPhotos(clientId),
         fetchClientLashmaps(clientId),
         fetchClientAnalyses(clientId),
       ])
     : [
         { client: null, error: "Ervenytelen vendeg azonosito." },
+        { photos: [], error: null },
         { lashmaps: [], error: null },
         { analyses: [], error: null },
       ];
   const { client, error } = clientResult;
+  const { photos, error: photoError } = photoResult;
   const { lashmaps, error: lashmapError } = lashmapResult;
   const { analyses, error: analysisError } = analysisResult;
 
@@ -213,6 +239,63 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
               <Camera aria-hidden="true" size={15} strokeWidth={1.9} />
               Uj elemzes
             </Link>
+          </section>
+
+          <section className="client-photo-section" aria-labelledby="client-photos-title">
+            <div className="client-section-heading">
+              <Images aria-hidden="true" size={18} strokeWidth={1.9} />
+              <h2 id="client-photos-title">Fotok</h2>
+            </div>
+            {photoError ? (
+              <section className="admin-empty-state" aria-live="polite">
+                <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+                <h2>Foto lista nem elerheto</h2>
+                <p>{photoError}</p>
+              </section>
+            ) : photos.length === 0 ? (
+              <section className="admin-empty-state" aria-live="polite">
+                <Images aria-hidden="true" size={22} strokeWidth={1.9} />
+                <h2>Meg nincs foto</h2>
+                <p>Az elemzeshez feltoltott vendegfotok itt jelennek meg.</p>
+              </section>
+            ) : (
+              <div className="client-photo-list">
+                {photos.map((photo) => (
+                  <article className="client-photo-card" key={photo.id}>
+                    <div className="client-photo-main">
+                      <div className="client-card-topline">
+                        <span className="template-type">
+                          {photoTypeLabels[photo.photo_type]}
+                        </span>
+                        {photo.source_analysis_id ? (
+                          <Link
+                            className="knowledge-status"
+                            href={`/elemzes?client_id=${client.id}&analysis_id=${photo.source_analysis_id}`}
+                          >
+                            Elemzes #{photo.source_analysis_id}
+                          </Link>
+                        ) : null}
+                      </div>
+                      <h3>{photo.original_filename ?? `Foto #${photo.id}`}</h3>
+                      <dl className="client-photo-facts">
+                        <div>
+                          <dt>Datum</dt>
+                          <dd>{formatAnalysisDate(photo.created_at)}</dd>
+                        </div>
+                        <div>
+                          <dt>Meret</dt>
+                          <dd>{formatFileSize(photo.size_bytes)}</dd>
+                        </div>
+                        <div>
+                          <dt>Tipus</dt>
+                          <dd>{photo.content_type ?? "nincs adat"}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="client-analysis-section" aria-labelledby="client-analyses-title">
@@ -357,6 +440,25 @@ async function fetchClient(
   }
 }
 
+async function fetchClientPhotos(
+  clientId: number,
+): Promise<{ photos: ClientPhoto[]; error: string | null }> {
+  const url = new URL(`/clients/${clientId}/photos`, API_BASE_URL);
+  url.searchParams.set("workspace_id", "1");
+  url.searchParams.set("limit", "30");
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return { photos: [], error: `API valasz: ${response.status}` };
+    }
+    const photos = (await response.json()) as ClientPhoto[];
+    return { photos, error: null };
+  } catch {
+    return { photos: [], error: "A FastAPI backend jelenleg nem valaszol." };
+  }
+}
+
 async function fetchClientAnalyses(
   clientId: number,
 ): Promise<{ analyses: ClientAnalysis[]; error: string | null }> {
@@ -419,4 +521,19 @@ function formatConfidence(confidence?: number | null): string {
 function formatAnalysisDate(value: string): string {
   const [date, time] = value.replace("T", " ").split(" ");
   return time ? `${date} ${time.slice(0, 5)}` : value;
+}
+
+function formatFileSize(sizeBytes?: number | null): string {
+  if (sizeBytes === null || sizeBytes === undefined) {
+    return "nincs adat";
+  }
+  if (sizeBytes < 1024) {
+    return `${sizeBytes} B`;
+  }
+  const kiloBytes = sizeBytes / 1024;
+  if (kiloBytes < 1024) {
+    return `${kiloBytes.toFixed(kiloBytes >= 10 ? 0 : 1)} KB`;
+  }
+  const megaBytes = kiloBytes / 1024;
+  return `${megaBytes.toFixed(megaBytes >= 10 ? 0 : 1)} MB`;
 }

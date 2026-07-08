@@ -1,7 +1,15 @@
+import json
 import sqlite3
 from typing import Any
 
-from app.models import Client, ClientCreate, ClientIntegrationStatus, ClientUpdate
+from app.models import (
+    Client,
+    ClientCreate,
+    ClientIntegrationStatus,
+    ClientPhoto,
+    ClientUpdate,
+    PhotoType,
+)
 
 
 def list_clients(
@@ -51,6 +59,41 @@ def get_client(
     if row is None:
         raise ValueError(f"Client {client_id} does not exist.")
     return _client_from_row(row)
+
+
+def list_client_photos(
+    connection: sqlite3.Connection,
+    *,
+    workspace_id: int,
+    client_id: int,
+    limit: int = 60,
+) -> list[ClientPhoto]:
+    get_client(connection, client_id, workspace_id=workspace_id)
+    rows = connection.execute(
+        """
+        SELECT
+            photos.*,
+            (
+                SELECT analyses.id
+                FROM analyses
+                WHERE analyses.workspace_id = photos.workspace_id
+                    AND analyses.client_id = photos.client_id
+                    AND (
+                        analyses.full_face_photo_id = photos.id
+                        OR analyses.eye_closeup_photo_id = photos.id
+                        OR analyses.side_profile_photo_id = photos.id
+                    )
+                ORDER BY analyses.created_at DESC, analyses.id DESC
+                LIMIT 1
+            ) AS source_analysis_id
+        FROM photos
+        WHERE photos.workspace_id = ? AND photos.client_id = ?
+        ORDER BY photos.created_at DESC, photos.id DESC
+        LIMIT ?
+        """,
+        (workspace_id, client_id, limit),
+    ).fetchall()
+    return [_client_photo_from_row(row) for row in rows]
 
 
 def create_client(
@@ -187,6 +230,32 @@ def _client_from_row(row: sqlite3.Row) -> Client:
     )
 
 
+def _client_photo_from_row(row: sqlite3.Row) -> ClientPhoto:
+    metadata = _metadata_from_json(row["metadata_json"])
+    return ClientPhoto(
+        id=int(row["id"]),
+        workspace_id=int(row["workspace_id"]),
+        client_id=int(row["client_id"]),
+        photo_type=PhotoType(str(row["photo_type"])),
+        created_at=str(row["created_at"]),
+        original_filename=_optional_text(metadata.get("original_filename")),
+        content_type=_optional_text(metadata.get("content_type")),
+        size_bytes=_optional_int(metadata.get("size_bytes")),
+        upload_batch_id=_optional_text(metadata.get("upload_batch_id")),
+        source_analysis_id=_optional_int(row["source_analysis_id"]),
+    )
+
+
+def _metadata_from_json(value: Any) -> dict[str, Any]:
+    if value is None:
+        return {}
+    try:
+        parsed = json.loads(str(value))
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _optional_text(value: Any) -> str | None:
     if value is None:
         return None
@@ -197,3 +266,12 @@ def _optional_text(value: Any) -> str | None:
 def _optional_email(value: Any) -> str | None:
     text = _optional_text(value)
     return text.lower() if text else None
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None

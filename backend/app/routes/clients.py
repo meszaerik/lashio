@@ -1,8 +1,14 @@
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.clients import create_client, get_client, list_clients, update_client
+from app.clients import (
+    create_client,
+    get_client,
+    list_client_photos,
+    list_clients,
+    update_client,
+)
 from app.database import connect
-from app.models import Client, ClientCreate, ClientUpdate
+from app.models import Client, ClientCreate, ClientPhoto, ClientUpdate
 
 
 router = APIRouter(prefix="/clients", tags=["clients"])
@@ -28,6 +34,27 @@ def get_client_detail(
     try:
         try:
             return get_client(connection, client_id, workspace_id=workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        connection.close()
+
+
+@router.get("/{client_id}/photos", response_model=list[ClientPhoto])
+def get_client_photos(
+    client_id: int,
+    workspace_id: int = Query(ge=1),
+    limit: int = Query(default=60, ge=1, le=200),
+) -> list[ClientPhoto]:
+    connection = connect()
+    try:
+        try:
+            return list_client_photos(
+                connection,
+                workspace_id=workspace_id,
+                client_id=client_id,
+                limit=limit,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:

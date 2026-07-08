@@ -571,6 +571,7 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
     _ensure_client_integration_columns(connection)
     _ensure_clients_allow_duplicate_names(connection)
     _ensure_client_indexes(connection)
+    _ensure_photo_indexes(connection)
     _ensure_analysis_photo_columns(connection)
     _ensure_lashmap_asymmetry_columns(connection)
     _ensure_lashmap_template_recommendation_columns(connection)
@@ -704,6 +705,15 @@ def _ensure_client_indexes(connection: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_clients_workspace_email
         ON clients(workspace_id, email)
         WHERE email IS NOT NULL AND email != ''
+        """
+    )
+
+
+def _ensure_photo_indexes(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_photos_workspace_client_created
+        ON photos(workspace_id, client_id, created_at DESC, id DESC)
         """
     )
 

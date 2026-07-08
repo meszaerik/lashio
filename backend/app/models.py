@@ -231,6 +231,19 @@ class Photo(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ClientPhoto(BaseModel):
+    id: int = Field(ge=1)
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    photo_type: PhotoType
+    created_at: str
+    original_filename: str | None = Field(default=None, max_length=240)
+    content_type: str | None = Field(default=None, max_length=120)
+    size_bytes: int | None = Field(default=None, ge=0)
+    upload_batch_id: str | None = Field(default=None, max_length=120)
+    source_analysis_id: int | None = Field(default=None, ge=1)
+
+
 class Analysis(BaseModel):
     id: int
     workspace_id: int
