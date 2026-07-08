@@ -253,6 +253,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 **Ellenorzes**: telefon meretu nezetben a dashboard attekintheto es nem zsufolt.
 
 ### 5.3 AI Styling Elemzes kepernyo
+- [x] Vendegvalaszto es gyors vendegfelvetel a technikai Vendeg ID mezo helyett
 - [ ] Teljes arc foto feltolto
 - [ ] Szemkozeli foto feltolto
 - [ ] Foto minoseg es statusz jelzes

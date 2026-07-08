@@ -155,7 +155,7 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
           </section>
 
           <section className="client-actions-row" aria-label="Vendeg muveletek">
-            <Link className="review-action-button" href="/elemzes">
+            <Link className="review-action-button" href={`/elemzes?client_id=${client.id}`}>
               <Camera aria-hidden="true" size={15} strokeWidth={1.9} />
               Uj elemzes
             </Link>

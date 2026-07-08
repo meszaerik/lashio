@@ -2290,6 +2290,92 @@ h2 {
   gap: 10px;
 }
 
+.analysis-client-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.analysis-client-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.analysis-client-heading svg {
+  color: var(--brand);
+}
+
+.analysis-client-heading div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.analysis-client-heading strong,
+.analysis-client-heading span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.analysis-client-heading strong {
+  color: var(--text);
+  font-size: 0.96rem;
+  line-height: 1.2;
+}
+
+.analysis-client-heading span,
+.analysis-client-summary span,
+.analysis-client-message {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.analysis-client-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.analysis-client-summary span {
+  min-height: 27px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.analysis-quick-client {
+  min-width: 0;
+}
+
+.analysis-quick-client summary {
+  color: var(--brand);
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.analysis-quick-client-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 9px;
+  align-items: end;
+  margin-top: 10px;
+}
+
+.analysis-client-message {
+  margin: 0;
+  font-weight: 720;
+}
+
 .analysis-result-header {
   display: grid;
   gap: 5px;
@@ -3201,6 +3287,10 @@ h2 {
 
   .clients-layout,
   .client-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .analysis-quick-client-grid {
     grid-template-columns: 1fr;
   }
 

@@ -4,11 +4,13 @@ import {
   AlertTriangle,
   CheckCircle2,
   Loader2,
+  Plus,
   RefreshCw,
   Save,
   Sparkles,
+  UserRound,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 
@@ -191,6 +193,20 @@ type CreatedLashmapResponse = {
   id: number;
 };
 
+type ClientOption = {
+  id: number;
+  workspace_id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  external_source: string | null;
+  external_client_id: string | null;
+  external_salon_id: string | null;
+  integration_status: "unlinked" | "linked" | "imported" | "conflict";
+  last_synced_at: string | null;
+};
+
 type AnalysisSelectedEventDetail = {
   analysisId: number;
   workspaceId: number;
@@ -257,8 +273,17 @@ function isAnalysisDeletedEvent(
 
 export function EyePhotoAnalysisForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedClientIdParam = searchParams.get("client_id");
   const [workspaceId, setWorkspaceId] = useState("1");
-  const [clientId, setClientId] = useState("1");
+  const [clientId, setClientId] = useState(selectedClientIdParam ?? "1");
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [isLoadingClients, setIsLoadingClients] = useState(false);
+  const [clientMessage, setClientMessage] = useState("");
+  const [quickClientName, setQuickClientName] = useState("");
+  const [quickClientPhone, setQuickClientPhone] = useState("");
+  const [quickClientEmail, setQuickClientEmail] = useState("");
+  const [isCreatingClient, setIsCreatingClient] = useState(false);
   const [fullFacePhoto, setFullFacePhoto] = useState<File | null>(null);
   const [eyeCloseupPhoto, setEyeCloseupPhoto] = useState<File | null>(null);
   const [sideProfilePhoto, setSideProfilePhoto] = useState<File | null>(null);
@@ -277,6 +302,59 @@ export function EyePhotoAnalysisForm() {
   const [isRecommending, setIsRecommending] = useState(false);
   const [isRecommendingTemplates, setIsRecommendingTemplates] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+
+  useEffect(() => {
+    if (selectedClientIdParam) {
+      setClientId(selectedClientIdParam);
+    }
+  }, [selectedClientIdParam]);
+
+  useEffect(() => {
+    const targetWorkspaceId = workspaceId.trim();
+    if (!targetWorkspaceId) {
+      setClients([]);
+      return;
+    }
+
+    let isCancelled = false;
+    async function loadClients() {
+      setIsLoadingClients(true);
+      setClientMessage("");
+      const url = new URL("/clients", buildClientApiUrl("/"));
+      url.searchParams.set("workspace_id", targetWorkspaceId);
+
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) {
+          if (!isCancelled) {
+            setClientMessage(`Vendeglista API valasz: ${response.status}`);
+          }
+          return;
+        }
+        const result = (await response.json()) as ClientOption[];
+        if (isCancelled) {
+          return;
+        }
+        setClients(result);
+        setClientId((current) =>
+          current.trim() ? current : result[0] ? String(result[0].id) : "",
+        );
+      } catch {
+        if (!isCancelled) {
+          setClientMessage("A vendeglista nem erheto el.");
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingClients(false);
+        }
+      }
+    }
+
+    void loadClients();
+    return () => {
+      isCancelled = true;
+    };
+  }, [workspaceId]);
 
   useEffect(() => {
     function handleAnalysisSelected(event: Event) {
@@ -319,6 +397,11 @@ export function EyePhotoAnalysisForm() {
     };
   }, [analysis?.analysis_id]);
 
+  const selectedClient = useMemo(
+    () => clients.find((client) => String(client.id) === clientId.trim()) ?? null,
+    [clientId, clients],
+  );
+
   const canSubmitAnalysis = useMemo(
     () =>
       workspaceId.trim() &&
@@ -328,6 +411,55 @@ export function EyePhotoAnalysisForm() {
       sideProfilePhoto,
     [clientId, eyeCloseupPhoto, fullFacePhoto, sideProfilePhoto, workspaceId],
   );
+
+  async function createQuickClient() {
+    const name = quickClientName.trim();
+    const targetWorkspaceId = Number(workspaceId.trim());
+    if (!Number.isInteger(targetWorkspaceId) || targetWorkspaceId < 1) {
+      setClientMessage("Adj meg ervenyes workspace ID-t.");
+      return;
+    }
+    if (!name) {
+      setClientMessage("A vendeg neve kotelezo.");
+      return;
+    }
+
+    setIsCreatingClient(true);
+    setClientMessage("Vendeg mentese...");
+    try {
+      const response = await fetch(buildClientApiUrl("/clients"), {
+        body: JSON.stringify({
+          workspace_id: targetWorkspaceId,
+          name,
+          phone: quickClientPhone.trim() || null,
+          email: quickClientEmail.trim() || null,
+          notes: null,
+          integration_status: "unlinked",
+        }),
+        headers: {
+          "content-type": "application/json",
+        },
+        method: "POST",
+      });
+      if (!response.ok) {
+        setClientMessage(await readApiError(response));
+        return;
+      }
+
+      const created = (await response.json()) as ClientOption;
+      setClients((current) => [
+        created,
+        ...current.filter((client) => client.id !== created.id),
+      ]);
+      setClientId(String(created.id));
+      setQuickClientName("");
+      setQuickClientPhone("");
+      setQuickClientEmail("");
+      setClientMessage(`Kivalasztva: ${created.name}`);
+    } finally {
+      setIsCreatingClient(false);
+    }
+  }
 
   async function submitAnalysis(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -658,28 +790,114 @@ export function EyePhotoAnalysisForm() {
           <span className="knowledge-type">AI fotoelemzes</span>
         </div>
 
-        <div className="analysis-inline-fields">
-          <label className="review-field">
-            <span>Workspace ID</span>
-            <input
-              inputMode="numeric"
-              min="1"
-              onChange={(event) => setWorkspaceId(event.target.value)}
-              type="number"
-              value={workspaceId}
-            />
-          </label>
-          <label className="review-field">
-            <span>Vendeg ID</span>
-            <input
-              inputMode="numeric"
-              min="1"
-              onChange={(event) => setClientId(event.target.value)}
-              type="number"
-              value={clientId}
-            />
-          </label>
-        </div>
+        <section className="analysis-client-card" aria-label="Vendeg valasztasa">
+          <div className="analysis-client-heading">
+            <UserRound aria-hidden="true" size={18} strokeWidth={1.9} />
+            <div>
+              <strong>Vendeg</strong>
+              <span>
+                {selectedClient
+                  ? `${selectedClient.name} lesz az elemzes es a lashmap tulajdonosa`
+                  : "Valassz vagy hozz letre vendegprofilt"}
+              </span>
+            </div>
+          </div>
+
+          <div className="analysis-inline-fields">
+            <label className="review-field">
+              <span>Workspace ID</span>
+              <input
+                inputMode="numeric"
+                min="1"
+                onChange={(event) => setWorkspaceId(event.target.value)}
+                type="number"
+                value={workspaceId}
+              />
+            </label>
+            <label className="review-field">
+              <span>Vendeg</span>
+              <select
+                className="analysis-select"
+                disabled={isLoadingClients}
+                onChange={(event) => setClientId(event.target.value)}
+                value={clientId}
+              >
+                <option value="">Valassz vendegprofilt</option>
+                {clients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.name}
+                    {client.phone ? ` - ${client.phone}` : ""}
+                    {client.external_client_id
+                      ? ` - kulso ID: ${client.external_client_id}`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {selectedClient ? (
+            <div className="analysis-client-summary">
+              <span>{selectedClient.phone ?? "nincs telefon"}</span>
+              <span>{selectedClient.email ?? "nincs email"}</span>
+              <span>
+                {selectedClient.external_client_id
+                  ? `vendegkezelo ID: ${selectedClient.external_client_id}`
+                  : "nincs vendegkezelo link"}
+              </span>
+            </div>
+          ) : null}
+
+          <details className="analysis-quick-client">
+            <summary>Uj vendeg gyors felvetele</summary>
+            <div className="analysis-quick-client-grid">
+              <label className="review-field">
+                <span>Nev</span>
+                <input
+                  autoComplete="name"
+                  onChange={(event) => setQuickClientName(event.target.value)}
+                  type="text"
+                  value={quickClientName}
+                />
+              </label>
+              <label className="review-field">
+                <span>Telefon</span>
+                <input
+                  autoComplete="tel"
+                  onChange={(event) => setQuickClientPhone(event.target.value)}
+                  type="tel"
+                  value={quickClientPhone}
+                />
+              </label>
+              <label className="review-field">
+                <span>Email</span>
+                <input
+                  autoComplete="email"
+                  onChange={(event) => setQuickClientEmail(event.target.value)}
+                  type="email"
+                  value={quickClientEmail}
+                />
+              </label>
+              <button
+                className="review-action-button"
+                disabled={isCreatingClient}
+                onClick={() => void createQuickClient()}
+                type="button"
+              >
+                {isCreatingClient ? (
+                  <Loader2 aria-hidden="true" size={15} strokeWidth={2} />
+                ) : (
+                  <Plus aria-hidden="true" size={15} strokeWidth={2} />
+                )}
+                Vendeg mentese
+              </button>
+            </div>
+          </details>
+
+          {clientMessage ? (
+            <p className="analysis-client-message">{clientMessage}</p>
+          ) : null}
+        </section>
 
         <label className="review-field">
           <span>Teljes arc foto</span>
