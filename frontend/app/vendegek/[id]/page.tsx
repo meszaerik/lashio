@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Camera,
   Eye,
-  Images,
   Link2,
   Mail,
   NotebookText,
@@ -113,6 +112,14 @@ const photoTypeLabels: Record<PhotoType, string> = {
   after: "Utana",
 };
 
+const photoTypeSortOrder: Record<PhotoType, number> = {
+  full_face: 1,
+  eye_closeup: 2,
+  side_profile: 3,
+  before: 4,
+  after: 5,
+};
+
 const decisionBasisLabels: Record<string, string> = {
   human_approved: "AI javaslat jovahagyva",
   human_corrected: "Emberi javitas",
@@ -144,6 +151,7 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
   const { photos, error: photoError } = photoResult;
   const { lashmaps, error: lashmapError } = lashmapResult;
   const { analyses, error: analysisError } = analysisResult;
+  const photosByAnalysisId = groupPhotosByAnalysisId(photos);
 
   return (
     <main className="admin-shell client-detail-shell" aria-labelledby="client-title">
@@ -241,68 +249,16 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
             </Link>
           </section>
 
-          <section className="client-photo-section" aria-labelledby="client-photos-title">
-            <div className="client-section-heading">
-              <Images aria-hidden="true" size={18} strokeWidth={1.9} />
-              <h2 id="client-photos-title">Fotok</h2>
-            </div>
-            {photoError ? (
-              <section className="admin-empty-state" aria-live="polite">
-                <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-                <h2>Foto lista nem elerheto</h2>
-                <p>{photoError}</p>
-              </section>
-            ) : photos.length === 0 ? (
-              <section className="admin-empty-state" aria-live="polite">
-                <Images aria-hidden="true" size={22} strokeWidth={1.9} />
-                <h2>Meg nincs foto</h2>
-                <p>Az elemzeshez feltoltott vendegfotok itt jelennek meg.</p>
-              </section>
-            ) : (
-              <div className="client-photo-list">
-                {photos.map((photo) => (
-                  <article className="client-photo-card" key={photo.id}>
-                    <div className="client-photo-main">
-                      <div className="client-card-topline">
-                        <span className="template-type">
-                          {photoTypeLabels[photo.photo_type]}
-                        </span>
-                        {photo.source_analysis_id ? (
-                          <Link
-                            className="knowledge-status"
-                            href={`/elemzes?client_id=${client.id}&analysis_id=${photo.source_analysis_id}`}
-                          >
-                            Elemzes #{photo.source_analysis_id}
-                          </Link>
-                        ) : null}
-                      </div>
-                      <h3>{photo.original_filename ?? `Foto #${photo.id}`}</h3>
-                      <dl className="client-photo-facts">
-                        <div>
-                          <dt>Datum</dt>
-                          <dd>{formatAnalysisDate(photo.created_at)}</dd>
-                        </div>
-                        <div>
-                          <dt>Meret</dt>
-                          <dd>{formatFileSize(photo.size_bytes)}</dd>
-                        </div>
-                        <div>
-                          <dt>Tipus</dt>
-                          <dd>{photo.content_type ?? "nincs adat"}</dd>
-                        </div>
-                      </dl>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-
           <section className="client-analysis-section" aria-labelledby="client-analyses-title">
             <div className="client-section-heading">
               <Eye aria-hidden="true" size={18} strokeWidth={1.9} />
               <h2 id="client-analyses-title">AI elemzesek</h2>
             </div>
+            {photoError ? (
+              <p className="review-message error">
+                A fotok nem tolthetok be az elemzesekhez: {photoError}
+              </p>
+            ) : null}
             {analysisError ? (
               <section className="admin-empty-state" aria-live="polite">
                 <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
@@ -317,58 +273,84 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
               </section>
             ) : (
               <div className="client-analysis-list">
-                {analyses.map((analysis) => (
-                  <Link
-                    className="client-analysis-card"
-                    href={`/elemzes?client_id=${client.id}&analysis_id=${analysis.analysis_id}`}
-                    key={analysis.analysis_id}
-                  >
-                    <div className="client-analysis-card-main">
-                      <div className="client-card-topline">
-                        <span
-                          className={`knowledge-status ${reviewStatusClassName(
-                            analysis.review_status,
-                          )}`}
-                        >
-                          {reviewStatusLabels[analysis.review_status]}
-                        </span>
-                        {analysis.needs_new_photo ? (
-                          <span className="knowledge-status status-rejected">
-                            Uj foto kell
+                {analyses.map((analysis) => {
+                  const analysisPhotos =
+                    photosByAnalysisId.get(analysis.analysis_id) ?? [];
+                  return (
+                    <Link
+                      className="client-analysis-card"
+                      href={`/elemzes?client_id=${client.id}&analysis_id=${analysis.analysis_id}`}
+                      key={analysis.analysis_id}
+                    >
+                      <div className="client-analysis-card-main">
+                        <div className="client-card-topline">
+                          <span
+                            className={`knowledge-status ${reviewStatusClassName(
+                              analysis.review_status,
+                            )}`}
+                          >
+                            {reviewStatusLabels[analysis.review_status]}
                           </span>
-                        ) : null}
-                        {analysis.ai_human_mismatch ? (
-                          <span className="knowledge-status status-needs_revision">
-                            AI/ember elteres
-                          </span>
+                          {analysis.needs_new_photo ? (
+                            <span className="knowledge-status status-rejected">
+                              Uj foto kell
+                            </span>
+                          ) : null}
+                          {analysis.ai_human_mismatch ? (
+                            <span className="knowledge-status status-needs_revision">
+                              AI/ember elteres
+                            </span>
+                          ) : null}
+                        </div>
+                        <h3>Elemzes #{analysis.analysis_id}</h3>
+                        <dl className="client-analysis-facts">
+                          <div>
+                            <dt>Datum</dt>
+                            <dd>{formatAnalysisDate(analysis.created_at)}</dd>
+                          </div>
+                          <div>
+                            <dt>Dontesi szemforma</dt>
+                            <dd>{analysis.effective_eye_shape ?? "nincs dontes"}</dd>
+                          </div>
+                          <div>
+                            <dt>Bizonyossag</dt>
+                            <dd>{formatConfidence(analysis.confidence)}</dd>
+                          </div>
+                          <div>
+                            <dt>Allapot</dt>
+                            <dd>
+                              {decisionBasisLabels[analysis.decision_basis] ??
+                                analysis.decision_basis}
+                            </dd>
+                          </div>
+                        </dl>
+                        {analysisPhotos.length > 0 ? (
+                          <div
+                            className="client-analysis-photo-block"
+                            aria-label={`Elemzes #${analysis.analysis_id} fotoi`}
+                          >
+                            <span className="client-analysis-photo-title">Fotok</span>
+                            <div className="client-analysis-photo-list">
+                              {analysisPhotos.map((photo) => (
+                                <div
+                                  className="client-analysis-photo-row"
+                                  key={photo.id}
+                                >
+                                  <span>{photoTypeLabels[photo.photo_type]}</span>
+                                  <strong>
+                                    {photo.original_filename ?? `Foto #${photo.id}`}
+                                  </strong>
+                                  <small>{formatFileSize(photo.size_bytes)}</small>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
                         ) : null}
                       </div>
-                      <h3>Elemzes #{analysis.analysis_id}</h3>
-                      <dl className="client-analysis-facts">
-                        <div>
-                          <dt>Datum</dt>
-                          <dd>{formatAnalysisDate(analysis.created_at)}</dd>
-                        </div>
-                        <div>
-                          <dt>Dontesi szemforma</dt>
-                          <dd>{analysis.effective_eye_shape ?? "nincs dontes"}</dd>
-                        </div>
-                        <div>
-                          <dt>Bizonyossag</dt>
-                          <dd>{formatConfidence(analysis.confidence)}</dd>
-                        </div>
-                        <div>
-                          <dt>Allapot</dt>
-                          <dd>
-                            {decisionBasisLabels[analysis.decision_basis] ??
-                              analysis.decision_basis}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                    <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
-                  </Link>
-                ))}
+                      <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -521,6 +503,23 @@ function formatConfidence(confidence?: number | null): string {
 function formatAnalysisDate(value: string): string {
   const [date, time] = value.replace("T", " ").split(" ");
   return time ? `${date} ${time.slice(0, 5)}` : value;
+}
+
+function groupPhotosByAnalysisId(photos: ClientPhoto[]): Map<number, ClientPhoto[]> {
+  const grouped = new Map<number, ClientPhoto[]>();
+  for (const photo of photos) {
+    if (!photo.source_analysis_id) {
+      continue;
+    }
+    const existing = grouped.get(photo.source_analysis_id) ?? [];
+    existing.push(photo);
+    existing.sort(
+      (first, second) =>
+        photoTypeSortOrder[first.photo_type] - photoTypeSortOrder[second.photo_type],
+    );
+    grouped.set(photo.source_analysis_id, existing);
+  }
+  return grouped;
 }
 
 function formatFileSize(sizeBytes?: number | null): string {
