@@ -214,12 +214,22 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 **Ellenorzes**: egy styling ajanlasbol szerkesztheto lashmap lesz, amely nem kepkent, hanem strukturalt adatkent tarolodik.
 
 ### 4.6 Styling felismerobol sablonajanlo MVP osszekotes
+- [ ] Reszletes sprint terv: `docs/styling-template-recommendation-plan.md`
+- [ ] `lashmap_templates` bovites valodi zonavazzal: `zones_json`, `is_asymmetric`, `left_zones_json`
+- [ ] Sablon ajanlasi metaadatok rogzitese: `recommendation_tags_json`, `caution_tags_json`, `avoid_tags_json`
+- [ ] `lashmaps` belso nyomkovetesi mezok: `source_template_id`, `source_analysis_id`
+- [ ] Beepitett sablon seed frissitese ugy, hogy minden styling + szemforma par kapjon indulo zonakat
 - [ ] Fotoelemzes eredmenyenek normalizalasa sablonkereso bemenetre: szemforma, styling cel, szemhej, szemzug irany, orbitalis melyseg, pillaallomany, figyelmeztetesek
-- [ ] Sablontari lashmapek pontozasa styling tipus es szemforma szerint
+- [ ] Uj backend modul: `template_recommendations.py`
+- [ ] Sablontari lashmapek pontozasa styling tipus, szemforma, guide ajanlas es caution tagek szerint
 - [ ] Ovatossagi szabalyok alkalmazasa: mikor ne ajanljon cat/fox/eyeliner/lifting jellegu sablont vagy mikor kerjen szakmai ellenorzest
-- [ ] 3-5 relevans lashmap sablon ajanlasa rovid szakmai indoklassal
-- [ ] Ajanlott sablon megnyitasa szerkesztheto lashmap draftkent
-- [ ] Valasztott sablon mentese vendeghez, az elemzes es ajanlas hivatkozasaval
+- [ ] Uj API endpoint: `POST /ai/eye-photos/analyses/{analysis_id}/lashmap-template-recommendations`
+- [ ] 3-5 relevans lashmap sablon ajanlasa rovid szakmai es vendegbarat indoklassal
+- [ ] Frontend elemzes oldalon `Lashmap draft` helyett `Sablonok ajanlasa` workflow
+- [ ] Ajanlott sablonkartyak: nev, illeszkedes, indoklas, figyelmeztetes, rovid zonavaz
+- [ ] Valasztott sablon mentese vendeghez `source=template`, majd szerkeszto megnyitasa
+- [ ] Backend tesztek: exact match, avoid/caution, zonak nelkuli sablon, blocked elemzes, mentett lashmap visszanyitas
+- [ ] Manualis frontend teszt: fotoelemzes -> review -> styling ajanlas -> sablonajanlas -> mentes -> szerkeszto
 
 **Ellenorzes**: egy fotoelemzes utan a felhasznalo nem ures szerkesztobe erkezik, hanem relevans sablonajanlatokat kap, valaszt, szerkeszt, majd vendeghez ment.
 
