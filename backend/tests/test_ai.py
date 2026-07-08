@@ -1165,6 +1165,62 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
     assert corrected.ai_human_mismatch is True
 
 
+def test_eye_photo_validation_report_can_filter_by_client(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        first_client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO clients (workspace_id, name, email, phone, notes)
+            VALUES (?, 'Masik Vendeg', 'masik@example.com', '+36201111111', NULL)
+            """,
+            (workspace_id,),
+        )
+        second_client_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        first_analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=first_client_id,
+            ai_suggested_eye_shape="mandula",
+            review_status="approved",
+            confidence=0.82,
+        )
+        second_analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=second_client_id,
+            ai_suggested_eye_shape="kerek",
+            review_status="pending_review",
+            confidence=0.62,
+        )
+
+        report = get_eye_photo_validation_report(
+            connection,
+            workspace_id=workspace_id,
+            client_id=first_client_id,
+        )
+    finally:
+        connection.close()
+
+    assert [item.analysis_id for item in report.items] == [first_analysis_id]
+    assert report.items[0].client_id == first_client_id
+    assert report.summary.total_analyses == 1
+    assert report.summary.approved_count == 1
+    assert second_analysis_id not in [item.analysis_id for item in report.items]
+
+
 def test_eye_photo_analysis_detail_loads_saved_analysis(
     tmp_path: Path,
 ) -> None:
@@ -2658,6 +2714,16 @@ def test_eye_photo_validation_report_endpoint_returns_summary(
         )
         connection.execute(
             """
+            INSERT INTO clients (workspace_id, name, email, phone, notes)
+            VALUES (?, 'Endpoint Masik Vendeg', NULL, NULL, NULL)
+            """,
+            (workspace_id,),
+        )
+        other_client_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.execute(
+            """
             INSERT INTO analyses (
                 workspace_id,
                 client_id,
@@ -2674,6 +2740,24 @@ def test_eye_photo_validation_report_endpoint_returns_summary(
             """,
             (workspace_id, client_id),
         )
+        connection.execute(
+            """
+            INSERT INTO analyses (
+                workspace_id,
+                client_id,
+                status,
+                confidence,
+                ai_suggested_eye_shape,
+                review_status,
+                eye_features_json,
+                warnings_json,
+                needs_new_photo,
+                retake_reasons_json
+            )
+            VALUES (?, ?, 'completed', 0.52, 'kerek', 'pending_review', '{}', '[]', 0, '[]')
+            """,
+            (workspace_id, other_client_id),
+        )
         connection.commit()
     finally:
         connection.close()
@@ -2684,7 +2768,7 @@ def test_eye_photo_validation_report_endpoint_returns_summary(
         client = TestClient(create_app())
         response = client.get(
             "/ai/eye-photos/analyses/validation-report",
-            params={"workspace_id": workspace_id},
+            params={"workspace_id": workspace_id, "client_id": client_id},
         )
     finally:
         get_settings.cache_clear()

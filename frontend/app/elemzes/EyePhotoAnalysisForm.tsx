@@ -275,6 +275,7 @@ export function EyePhotoAnalysisForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedClientIdParam = searchParams.get("client_id");
+  const selectedAnalysisIdParam = searchParams.get("analysis_id");
   const [workspaceId, setWorkspaceId] = useState("1");
   const [clientId, setClientId] = useState(selectedClientIdParam ?? "1");
   const [clients, setClients] = useState<ClientOption[]>([]);
@@ -308,6 +309,28 @@ export function EyePhotoAnalysisForm() {
       setClientId(selectedClientIdParam);
     }
   }, [selectedClientIdParam]);
+
+  useEffect(() => {
+    if (!selectedAnalysisIdParam) {
+      return;
+    }
+
+    const analysisId = Number(selectedAnalysisIdParam);
+    const targetWorkspaceId = Number(workspaceId.trim() || "1");
+    if (!Number.isInteger(analysisId) || analysisId < 1) {
+      setMessage("Ervenytelen elemzes azonosito az URL-ben.");
+      return;
+    }
+    if (!Number.isInteger(targetWorkspaceId) || targetWorkspaceId < 1) {
+      setMessage("Adj meg ervenyes workspace ID-t az elemzes betoltesehez.");
+      return;
+    }
+    if (analysis?.analysis_id === analysisId) {
+      return;
+    }
+
+    void loadExistingAnalysis(analysisId, targetWorkspaceId);
+  }, [analysis?.analysis_id, selectedAnalysisIdParam, workspaceId]);
 
   useEffect(() => {
     const targetWorkspaceId = workspaceId.trim();

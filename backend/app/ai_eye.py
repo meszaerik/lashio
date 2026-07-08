@@ -1339,20 +1339,28 @@ def get_eye_photo_validation_report(
     connection: sqlite3.Connection,
     *,
     workspace_id: int,
+    client_id: int | None = None,
     limit: int = 50,
 ) -> EyePhotoValidationReport:
+    clauses = ["analyses.workspace_id = ?"]
+    parameters: list[int] = [workspace_id]
+    if client_id is not None:
+        clauses.append("analyses.client_id = ?")
+        parameters.append(client_id)
+    parameters.append(limit)
+
     rows = connection.execute(
-        """
+        f"""
         SELECT
             analyses.*,
             clients.name AS client_name
         FROM analyses
         JOIN clients ON clients.id = analyses.client_id
-        WHERE analyses.workspace_id = ?
+        WHERE {" AND ".join(clauses)}
         ORDER BY analyses.created_at DESC, analyses.id DESC
         LIMIT ?
         """,
-        (workspace_id, limit),
+        parameters,
     ).fetchall()
 
     items = [_validation_item_from_row(row) for row in rows]

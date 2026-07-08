@@ -2892,6 +2892,7 @@ h2 {
 
 .clients-layout,
 .client-detail-grid,
+.client-analysis-section,
 .client-lashmap-section {
   display: grid;
   gap: 14px;
@@ -2904,6 +2905,7 @@ h2 {
 
 .client-create-panel,
 .client-profile-panel,
+.client-analysis-section,
 .client-lashmap-section {
   min-width: 0;
   padding: 16px;
@@ -3019,6 +3021,7 @@ h2 {
 }
 
 .client-card,
+.client-analysis-card,
 .client-lashmap-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -3035,6 +3038,8 @@ h2 {
 
 .client-card:hover,
 .client-card:focus-visible,
+.client-analysis-card:hover,
+.client-analysis-card:focus-visible,
 .client-lashmap-card:hover,
 .client-lashmap-card:focus-visible {
   border-color: color-mix(in srgb, var(--brand) 38%, var(--border));
@@ -3042,6 +3047,7 @@ h2 {
 }
 
 .client-card > svg,
+.client-analysis-card > svg,
 .client-lashmap-card > svg {
   color: var(--brand);
 }
@@ -3054,6 +3060,7 @@ h2 {
 }
 
 .client-card h2,
+.client-analysis-card h3,
 .client-lashmap-card h3 {
   min-width: 0;
   margin: 0;
@@ -3175,13 +3182,60 @@ h2 {
   margin: 14px 0;
 }
 
+.client-analysis-section,
 .client-lashmap-section {
   margin-top: 14px;
 }
 
+.client-analysis-list,
 .client-lashmap-list {
   display: grid;
   gap: 10px;
+}
+
+.client-analysis-card-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.client-analysis-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.client-analysis-facts div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.client-analysis-facts dt,
+.client-analysis-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.client-analysis-facts dt {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.client-analysis-facts dd {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 720;
+  line-height: 1.32;
 }
 
 @media (min-width: 760px) {
@@ -3282,6 +3336,10 @@ h2 {
   }
 
   .validation-row-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .client-analysis-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

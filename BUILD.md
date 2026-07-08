@@ -277,7 +277,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Vendegkezelo integracios mezok: `external_source`, `external_client_id`, `external_salon_id`, `integration_status`, `last_synced_at`
 - [x] Azonos nevu vendegek engedese, mert a kesobbi osszemosas kulso ID / telefon / email alapjan tortenik
 - [ ] Fotok listaja
-- [ ] AI elemzesek listaja
+- [x] AI elemzesek listaja
 - [x] Lashmapek listaja
 - [x] Jegyzetek
 

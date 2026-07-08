@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  Eye,
   Link2,
   Mail,
   NotebookText,
@@ -24,6 +25,7 @@ export const metadata: Metadata = {
 };
 
 type ClientIntegrationStatus = "unlinked" | "linked" | "imported" | "conflict";
+type ReviewStatus = "pending_review" | "approved" | "corrected" | "rejected";
 
 type ClientProfile = {
   id: number;
@@ -39,6 +41,35 @@ type ClientProfile = {
   last_synced_at: string | null;
 };
 
+type ClientAnalysis = {
+  analysis_id: number;
+  workspace_id: number;
+  client_id: number;
+  client_name: string;
+  created_at: string;
+  review_status: ReviewStatus;
+  confidence?: number | null;
+  ai_suggested_eye_shape?: string | null;
+  human_corrected_eye_shape?: string | null;
+  effective_eye_shape?: string | null;
+  ai_human_mismatch: boolean;
+  needs_new_photo: boolean;
+  can_start_styling: boolean;
+  decision_basis: string;
+  requires_caution: boolean;
+  block_reason?: string | null;
+  warning_count: number;
+  retake_reason_count: number;
+  warnings: string[];
+  retake_reasons: string[];
+  reviewer_notes?: string | null;
+};
+
+type ClientAnalysisReport = {
+  workspace_id: number;
+  items: ClientAnalysis[];
+};
+
 type ClientPageProps = {
   params: Promise<{
     id: string;
@@ -52,18 +83,41 @@ const integrationStatusLabels: Record<ClientIntegrationStatus, string> = {
   conflict: "Utkuzes",
 };
 
+const reviewStatusLabels: Record<ReviewStatus, string> = {
+  pending_review: "Ellenorzesre var",
+  approved: "Jovahagyva",
+  corrected: "Javitva",
+  rejected: "Elutasitva",
+};
+
+const decisionBasisLabels: Record<string, string> = {
+  human_approved: "AI javaslat jovahagyva",
+  human_corrected: "Emberi javitas",
+  high_confidence_unreviewed: "Magas bizonyossagu, review nelkul",
+  pending_review: "Review-re var",
+  rejected: "Elutasitva",
+  needs_new_photo: "Uj foto kell",
+  missing_eye_shape: "Hianyzo szemforma",
+};
+
 export default async function ClientDetailPage({ params }: ClientPageProps) {
   const { id } = await params;
   const clientId = Number(id);
   const validClientId = Number.isInteger(clientId) && clientId > 0;
-  const [clientResult, lashmapResult] = validClientId
-    ? await Promise.all([fetchClient(clientId), fetchClientLashmaps(clientId)])
+  const [clientResult, lashmapResult, analysisResult] = validClientId
+    ? await Promise.all([
+        fetchClient(clientId),
+        fetchClientLashmaps(clientId),
+        fetchClientAnalyses(clientId),
+      ])
     : [
         { client: null, error: "Ervenytelen vendeg azonosito." },
         { lashmaps: [], error: null },
+        { analyses: [], error: null },
       ];
   const { client, error } = clientResult;
   const { lashmaps, error: lashmapError } = lashmapResult;
+  const { analyses, error: analysisError } = analysisResult;
 
   return (
     <main className="admin-shell client-detail-shell" aria-labelledby="client-title">
@@ -161,6 +215,81 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
             </Link>
           </section>
 
+          <section className="client-analysis-section" aria-labelledby="client-analyses-title">
+            <div className="client-section-heading">
+              <Eye aria-hidden="true" size={18} strokeWidth={1.9} />
+              <h2 id="client-analyses-title">AI elemzesek</h2>
+            </div>
+            {analysisError ? (
+              <section className="admin-empty-state" aria-live="polite">
+                <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+                <h2>Elemzes lista nem elerheto</h2>
+                <p>{analysisError}</p>
+              </section>
+            ) : analyses.length === 0 ? (
+              <section className="admin-empty-state" aria-live="polite">
+                <Eye aria-hidden="true" size={22} strokeWidth={1.9} />
+                <h2>Meg nincs AI elemzes</h2>
+                <p>A vendeghez inditott fotoelemzesek itt jelennek meg.</p>
+              </section>
+            ) : (
+              <div className="client-analysis-list">
+                {analyses.map((analysis) => (
+                  <Link
+                    className="client-analysis-card"
+                    href={`/elemzes?client_id=${client.id}&analysis_id=${analysis.analysis_id}`}
+                    key={analysis.analysis_id}
+                  >
+                    <div className="client-analysis-card-main">
+                      <div className="client-card-topline">
+                        <span
+                          className={`knowledge-status ${reviewStatusClassName(
+                            analysis.review_status,
+                          )}`}
+                        >
+                          {reviewStatusLabels[analysis.review_status]}
+                        </span>
+                        {analysis.needs_new_photo ? (
+                          <span className="knowledge-status status-rejected">
+                            Uj foto kell
+                          </span>
+                        ) : null}
+                        {analysis.ai_human_mismatch ? (
+                          <span className="knowledge-status status-needs_revision">
+                            AI/ember elteres
+                          </span>
+                        ) : null}
+                      </div>
+                      <h3>Elemzes #{analysis.analysis_id}</h3>
+                      <dl className="client-analysis-facts">
+                        <div>
+                          <dt>Datum</dt>
+                          <dd>{formatAnalysisDate(analysis.created_at)}</dd>
+                        </div>
+                        <div>
+                          <dt>Dontesi szemforma</dt>
+                          <dd>{analysis.effective_eye_shape ?? "nincs dontes"}</dd>
+                        </div>
+                        <div>
+                          <dt>Bizonyossag</dt>
+                          <dd>{formatConfidence(analysis.confidence)}</dd>
+                        </div>
+                        <div>
+                          <dt>Allapot</dt>
+                          <dd>
+                            {decisionBasisLabels[analysis.decision_basis] ??
+                              analysis.decision_basis}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="client-lashmap-section" aria-labelledby="client-lashmaps-title">
             <div className="client-section-heading">
               <Sparkles aria-hidden="true" size={18} strokeWidth={1.9} />
@@ -228,6 +357,26 @@ async function fetchClient(
   }
 }
 
+async function fetchClientAnalyses(
+  clientId: number,
+): Promise<{ analyses: ClientAnalysis[]; error: string | null }> {
+  const url = new URL("/ai/eye-photos/analyses/validation-report", API_BASE_URL);
+  url.searchParams.set("workspace_id", "1");
+  url.searchParams.set("client_id", String(clientId));
+  url.searchParams.set("limit", "20");
+
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      return { analyses: [], error: `API valasz: ${response.status}` };
+    }
+    const report = (await response.json()) as ClientAnalysisReport;
+    return { analyses: report.items, error: null };
+  } catch {
+    return { analyses: [], error: "A FastAPI backend jelenleg nem valaszol." };
+  }
+}
+
 async function fetchClientLashmaps(
   clientId: number,
 ): Promise<{ lashmaps: Lashmap[]; error: string | null }> {
@@ -245,4 +394,29 @@ async function fetchClientLashmaps(
   } catch {
     return { lashmaps: [], error: "A FastAPI backend jelenleg nem valaszol." };
   }
+}
+
+function reviewStatusClassName(status: ReviewStatus): string {
+  if (status === "approved") {
+    return "status-approved";
+  }
+  if (status === "corrected") {
+    return "status-needs_revision";
+  }
+  if (status === "rejected") {
+    return "status-rejected";
+  }
+  return "status-draft";
+}
+
+function formatConfidence(confidence?: number | null): string {
+  if (confidence === null || confidence === undefined) {
+    return "nincs adat";
+  }
+  return `${Math.round(confidence * 100)}%`;
+}
+
+function formatAnalysisDate(value: string): string {
+  const [date, time] = value.replace("T", " ").split(" ");
+  return time ? `${date} ${time.slice(0, 5)}` : value;
 }

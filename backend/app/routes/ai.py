@@ -187,6 +187,7 @@ def delete_eye_photo_analysis_endpoint(
 )
 def get_eye_photo_validation_report_endpoint(
     workspace_id: int = Query(ge=1),
+    client_id: int | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> EyePhotoValidationReport:
     connection = connect()
@@ -194,6 +195,7 @@ def get_eye_photo_validation_report_endpoint(
         return get_eye_photo_validation_report(
             connection,
             workspace_id=workspace_id,
+            client_id=client_id,
             limit=limit,
         )
     finally:
