@@ -21,6 +21,9 @@ def create_lashmap(
         workspace_id=payload.workspace_id,
         client_id=payload.client_id,
     )
+    is_template = payload.source == LashmapSource.TEMPLATE
+    is_asymmetric = False if is_template else payload.is_asymmetric
+    left_zones = None if is_template else payload.left_zones
     connection.execute(
         """
         INSERT INTO lashmaps (
@@ -48,8 +51,8 @@ def create_lashmap(
             payload.version,
             _optional_text(payload.notes),
             _zones_to_json(payload.zones),
-            int(payload.is_asymmetric),
-            _optional_zones_to_json(payload.left_zones if payload.is_asymmetric else None),
+            int(is_asymmetric),
+            _optional_zones_to_json(left_zones if is_asymmetric else None),
             payload.source_template_id,
             payload.source_analysis_id,
         ),
@@ -78,10 +81,21 @@ def update_lashmap(
     lashmap_id: int,
     payload: LashmapUpdate,
 ) -> Lashmap:
-    get_lashmap(connection, lashmap_id)
+    current_lashmap = get_lashmap(connection, lashmap_id)
     changes = payload.model_dump(exclude_unset=True)
     assignments: list[str] = []
     parameters: list[str | int | None] = []
+
+    if "client_id" in changes:
+        client_id = payload.client_id
+        if client_id is not None:
+            _ensure_client_belongs_to_workspace(
+                connection,
+                workspace_id=current_lashmap.workspace_id,
+                client_id=client_id,
+            )
+            assignments.append("client_id = ?")
+            parameters.append(client_id)
 
     if "name" in changes:
         assignments.append("name = ?")
@@ -148,7 +162,6 @@ def update_lashmap(
     )
     connection.commit()
     return get_lashmap(connection, lashmap_id)
-
 
 def list_lashmaps(
     connection: sqlite3.Connection,

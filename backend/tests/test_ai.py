@@ -1,3 +1,5 @@
+import base64
+from io import BytesIO
 import json
 from pathlib import Path
 from typing import Any
@@ -16,8 +18,13 @@ from app.ai import (
     create_ai_client,
 )
 from app.ai_eye import (
+    DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+    EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT,
+    EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT,
+    EYE_PHOTO_ROLE_VALIDATION_SYSTEM_PROMPT,
     EyePhotoUpload,
     analyze_eye_photos,
+    create_eye_photo_analysis_ai_client,
     delete_eye_photo_analysis,
     get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
@@ -39,6 +46,7 @@ from app.main import create_app
 from app.models import (
     AIEyePhotoAnalysisOutput,
     AIEyePhotoAnalysisRequest,
+    AIEyePhotoRoleValidationOutput,
     EyePhotoAnalysisReviewRequest,
     EyePhotoAnalysisReviewResponse,
     EyePhotoAnalysisStylingReadiness,
@@ -58,6 +66,9 @@ from app.models import (
     EyePhotoReviewStatus,
     EyePhotoFeatureSet,
     EyePhotoOuterCornerValidationOutput,
+    EyePhotoRoleAssessment,
+    EyeDistanceType,
+    EyeShapeType,
     KnowledgeItemStatus,
     KnowledgeItemType,
     LashmapDraftRequest,
@@ -75,6 +86,14 @@ from app.styling_recommendations import create_styling_recommendations_for_analy
 from app.template_recommendations import (
     create_lashmap_template_recommendations_for_analysis,
 )
+
+
+def _test_image_bytes() -> bytes:
+    from PIL import Image
+
+    output = BytesIO()
+    Image.new("RGB", (12, 10), color=(85, 148, 66)).save(output, format="PNG")
+    return output.getvalue()
 
 
 class FakeResponses:
@@ -96,17 +115,18 @@ class FakeResponses:
     def parse(self, **kwargs):
         self.last_request = kwargs
         self.requests.append(kwargs)
-        if self.parsed_responses:
+        response_model = kwargs["text_format"]
+        if self.parsed_responses and isinstance(self.parsed_responses[0], response_model):
             parsed_response = self.parsed_responses.pop(0)
         else:
-            parsed_response = self._default_response_for(kwargs["text_format"])
+            parsed_response = self._default_response_for(response_model)
         return SimpleNamespace(output_parsed=parsed_response, usage=self.usage)
 
     def _default_response_for(self, response_model):
         if response_model is AISmokeTestResult:
             return AISmokeTestResult(
                 answer="Az AI integracio mukodik.",
-                checklist=["strukturalt valasz", "backend-only kulcs"],
+                checklist=["strukturalt válasz", "backend-only kulcs"],
                 confidence=0.92,
             )
         if response_model is EyePhotoOuterCornerValidationOutput:
@@ -114,7 +134,33 @@ class FakeResponses:
                 validated_outer_corner_direction="egyezik az alap elemzessel",
                 confidence=0.4,
                 should_override_current=False,
-                rationale="A fake validator alapertelmezett valasza.",
+                rationale="A fake validator alapertelmezett válasza.",
+            )
+        if response_model is AIEyePhotoRoleValidationOutput:
+            return AIEyePhotoRoleValidationOutput(
+                assessments=[
+                    EyePhotoRoleAssessment(
+                        submitted_slot="full_face",
+                        detected_role="full_face",
+                        confidence=0.94,
+                        rationale="A teljes arc és mindkét szem látszik.",
+                    ),
+                    EyePhotoRoleAssessment(
+                        submitted_slot="eye_closeup",
+                        detected_role="eye_closeup",
+                        confidence=0.94,
+                        rationale="Közeli szemkörnyéki fotó.",
+                    ),
+                    EyePhotoRoleAssessment(
+                        submitted_slot="side_profile",
+                        detected_role="side_profile",
+                        confidence=0.94,
+                        rationale="Oldalnézeti/profil jellegű fotó.",
+                    ),
+                ],
+                can_auto_reorder=False,
+                should_request_new_photo=False,
+                warnings=[],
             )
         raise AssertionError(f"No fake response configured for {response_model!r}")
 
@@ -122,6 +168,53 @@ class FakeResponses:
 class FakeOpenAIClient:
     def __init__(self, responses: FakeResponses | None = None) -> None:
         self.responses = responses or FakeResponses()
+
+
+def test_eye_photo_prompt_is_clean_and_scope_complete() -> None:
+    fallback_slugs = {option.slug for option in DEFAULT_EYE_SHAPE_GUIDE_OPTIONS}
+
+    assert {"hooded", "low_brow"}.issubset(fallback_slugs)
+    assert (
+        EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT.count(
+            "Az outer_corner_direction mezot styling-szempontbol ertelmezd"
+        )
+        == 1
+    )
+    assert (
+        EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT.count(
+            "A szomorú / lefelé ívelő szem alapfelismeresenel"
+        )
+        == 1
+    )
+    assert (
+        EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT.count(
+            "A teljes arcos fotó legyen a fő kontroll"
+        )
+        == 1
+    )
+    assert "szerepellenőrző modulja" in EYE_PHOTO_ROLE_VALIDATION_SYSTEM_PROMPT
+    for prompt in (
+        EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT,
+        EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT,
+    ):
+        assert "ellenőrizhető.A" not in prompt
+        assert "kitoltse ki.Az" not in prompt
+        assert "töltse ki.Az" not in prompt
+
+
+def test_eye_photo_ai_client_uses_dedicated_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", "20")
+    monkeypatch.setenv("OPENAI_EYE_PHOTO_TIMEOUT_SECONDS", "123")
+    get_settings.cache_clear()
+    try:
+        client = create_eye_photo_analysis_ai_client()
+    finally:
+        get_settings.cache_clear()
+
+    assert client.timeout_seconds == 123
 
 
 def _insert_analysis_row(
@@ -203,11 +296,11 @@ def _approve_guide_for_styling_recommendation(
                 ["C", "CC"] if recommended_curls is None else recommended_curls
             ),
             avoid_curls=["D"] if avoid_curls is None else avoid_curls,
-            length_logic="A leghosszabb pont ne fusson ki tul erosen a kulso sarokra.",
-            mapping_direction="A kozepso zona kapjon stabil hangsulyt.",
-            preferred_effect="nyitottabb, de nem tulsagosan szelesito hatas",
+            length_logic="A leghosszabb pont ne fusson ki túl erosen a külső sarokra.",
+            mapping_direction="A középso zóna kapjön stabil hangsulyt.",
+            preferred_effect="nyitóttabb, de nem túlsagosan szélesítő hatás",
             warnings=(
-                ["Keruld a tul eros kulso huzast."] if warnings is None else warnings
+                ["Kerüld a túl eros külső huzast."] if warnings is None else warnings
             ),
             status=EyeShapeGuideStatus.APPROVED,
         ),
@@ -283,7 +376,7 @@ def test_ai_client_accepts_multimodal_user_content() -> None:
         openai_client=fake_client,
     )
     user_content = [
-        {"type": "input_text", "text": "PDF oldal szovege"},
+        {"type": "input_text", "text": "PDF oldal szovége"},
         {
             "type": "input_image",
             "image_url": "data:image/png;base64,ZmFrZQ==",
@@ -301,7 +394,7 @@ def test_ai_client_accepts_multimodal_user_content() -> None:
     assert fake_client.responses.last_request["input"][1]["content"] == user_content
 
 
-def test_ai_client_logs_usage_event_when_context_is_provided(
+def test_ai_client_logs_usage_event_when_context_is_prövided(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -367,20 +460,20 @@ def test_pdf_page_analysis_creates_review_items_and_logs_usage(
     analysis_output = AIPDFPageAnalysisOutput(
         summary="Az oldal Cat Eye stylinghez ad szakmai szabalyokat.",
         has_lashmap_diagram=True,
-        diagram_notes="A renderelt kepen zonas lashmap abra latszik.",
+        diagram_notes="A renderelt kepen zónas lashmap abra látszik.",
         findings=[
             AIPDFPageFinding(
                 item_type=KnowledgeItemType.STYLING_RULE,
-                title="Cat Eye kerek szemnel ovatosan hasznalando",
+                title="Cat Eye kerek szemnel óvatosan használandó",
                 body=(
-                    "Kerek szemnel a Cat Eye kulso hangsulya csak akkor jo, "
+                    "Kerek szemnel a Cat Eye külső hangsulya csak akkor jo, "
                     "ha nem huzza le optikailag a tekintetet."
                 ),
                 source_quote="Cat Eye es kerek szem",
                 confidence=0.84,
             )
         ],
-        warnings=["Az oldalt szakembernek kell jovahagynia."],
+        warnings=["Az oldalt szakembernek kell jóváhagynia."],
     )
     usage = SimpleNamespace(
         input_tokens=4_000,
@@ -431,7 +524,7 @@ def test_pdf_page_analysis_creates_review_items_and_logs_usage(
 
     user_content = fake_client.responses.last_request["input"][1]["content"]
     assert user_content[0]["type"] == "input_text"
-    assert "Forras oldalszam: 1" in user_content[0]["text"]
+    assert "Forrás oldalszam: 1" in user_content[0]["text"]
     assert user_content[1]["type"] == "input_image"
     assert user_content[1]["detail"] == "high"
     assert user_content[1]["image_url"].startswith("data:image/png;base64,")
@@ -454,26 +547,26 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
     analysis_output = AIEyePhotoAnalysisOutput(
-        photo_quality="A szemkozeli foto enyhen eletlen, de a fo iranyok latszanak.",
+        photo_quality="A szemközeli fotó enyhen életlen, de a fő irányok latszanak.",
         is_photo_suitable=False,
         needs_new_photo=True,
-        retake_reasons=["Keszits elesebb szemkozeli fotot nyitott szemmel."],
+        retake_reasons=["Keszits élesebb szemközeli fotót nyitótt szemmel."],
         confidence=0.46,
         features=EyePhotoFeatureSet(
             ai_suggested_eye_shape="kerekebb mandula",
-            eye_spacing="atlagos tavolsag",
-            outer_corner_direction="enyhen lefele ivelo",
-            eyelid_state="reszben rejtett szemhej",
-            orbital_depth="oldalnezeti foto alapjan enyhen melyebben ulo",
-            profile_depth_notes="A szemoldokcsont enyhen elorebb van, de nem extrem melyen ulo.",
-            brow_position="kozepes magassagu szemoldok",
-            natural_lash_density="kozepes suruseg",
-            natural_lash_direction="vegyes pillairany",
-            natural_lash_load_capacity="kozepes becsult teherbiras",
-            asymmetry_notes="Bal es jobb oldal kozott enyhe kulso szemzug kulonbseg latszik.",
-            visible_constraints=["A szemkozeli foto eletlensege csokkenti a bizonyossagot."],
+            eye_spacing="átlagos távolság",
+            outer_corner_direction="enyhen lefelé ívelő",
+            eyelid_state="reszben rejtett szemhéj",
+            orbital_depth="oldalnezeti fotó alapjan enyhen mélyebben ülő",
+            profile_depth_notes="A szemöldökcsont enyhen előrébb van, de nem extrem mélyen ülő.",
+            brow_position="középes magassagu szemöldök",
+            natural_lash_density="középes sűrűseg",
+            natural_lash_direction="vegyes pilláirány",
+            natural_lash_load_capacity="középes becsult teherbiras",
+            asymmetry_notes="Bal es jobb oldal kozott enyhe külső szemzug különbseg látszik.",
+            visible_constraints=["A szemközeli fotó életlensege csokkenti a bizonyosságot."],
         ),
-        warnings=["Alacsony bizonyossag miatt szakmai ellenorzes szukseges."],
+        warnings=["Alacsony bizonyosság miatt szakmai ellenőrzés szükséges."],
     )
     usage = SimpleNamespace(
         input_tokens=3_200,
@@ -484,6 +577,7 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     fake_client = FakeOpenAIClient(
         FakeResponses(parsed_response=analysis_output, usage=usage)
     )
+    image_bytes = _test_image_bytes()
 
     monkeypatch.setenv("DATABASE_URL", database_url)
     get_settings.cache_clear()
@@ -505,17 +599,17 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
             EyePhotoUpload(
                 filename="teljes-arc.png",
                 content_type="image/png",
-                content=b"full-face-image",
+                content=image_bytes,
             ),
             EyePhotoUpload(
-                filename="szemkozeli.jpg",
+                filename="szemközeli.jpg",
                 content_type="image/jpeg",
-                content=b"eye-closeup-image",
+                content=image_bytes,
             ),
             EyePhotoUpload(
                 filename="profil.webp",
                 content_type="image/webp",
-                content=b"side-profile-image",
+                content=image_bytes,
             ),
             client_factory=lambda: AIClient(
                 model="gpt-5.4-mini",
@@ -531,7 +625,9 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
             "SELECT * FROM analyses WHERE id = ?",
             (result.analysis_id,),
         ).fetchone()
-        usage_event = connection.execute("SELECT * FROM ai_usage_events").fetchone()
+        usage_event = connection.execute(
+            "SELECT * FROM ai_usage_events WHERE feature = 'eye_photo_analysis'"
+        ).fetchone()
         readiness = get_eye_photo_analysis_styling_readiness(
             connection,
             analysis_id=result.analysis_id,
@@ -549,21 +645,40 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
         result.eye_closeup_photo_id,
     }
     assert result.needs_new_photo is True
-    assert result.retake_reasons == ["Keszits elesebb szemkozeli fotot nyitott szemmel."]
+    assert result.retake_reasons == ["Keszits élesebb szemközeli fotót nyitótt szemmel."]
     assert result.ai_suggested_eye_shape == "mandula szem"
     assert result.human_corrected_eye_shape is None
     assert result.review_status == EyePhotoReviewStatus.PENDING_REVIEW
     assert result.features.ai_suggested_eye_shape == "mandula szem"
-    assert result.features.orbital_depth == "oldalnezeti foto alapjan enyhen melyebben ulo"
+    assert result.features.primary_eye_shape == "mandula szem"
+    assert result.features.eye_shape_category == "mandula szem"
+    assert result.features.almond_variant == "kerekebb mandula"
+    assert result.features.eye_distance_category == "normál szemköz"
+    assert result.features.eyelid_category == "rejtett szemhéjú"
+    assert result.features.eye_depth_category == "mélyen ülő szem"
+    assert result.features.orbital_depth == "oldalnezeti fotó alapjan enyhen mélyebben ülő"
 
     assert len(photo_rows) == 3
     assert photo_rows[0]["photo_type"] == "full_face"
     assert photo_rows[1]["photo_type"] == "eye_closeup"
     assert photo_rows[2]["photo_type"] == "side_profile"
-    assert (tmp_path / photo_rows[0]["file_path"]).read_bytes() == b"full-face-image"
-    assert (tmp_path / photo_rows[1]["file_path"]).read_bytes() == b"eye-closeup-image"
-    assert (tmp_path / photo_rows[2]["file_path"]).read_bytes() == b"side-profile-image"
-    assert json.loads(photo_rows[0]["metadata_json"])["original_filename"] == "teljes-arc.png"
+    for photo_row in photo_rows:
+        photo_metadata = json.loads(photo_row["metadata_json"])
+        assert photo_metadata["retained_file_kind"] == "thumbnail"
+        assert photo_metadata["content_type"] in {"image/webp", "image/jpeg"}
+        assert photo_metadata["thumbnail_path"] == photo_row["file_path"]
+        assert photo_metadata["thumbnail_size_bytes"] > 0
+        assert photo_metadata["original_file_deleted"] is True
+        assert "original_filename" not in photo_metadata
+        assert "original_file_path" not in photo_metadata
+        assert (tmp_path / photo_row["file_path"]).exists()
+    retained_upload_files = [
+        path
+        for path in (tmp_path / "data" / "uploads").rglob("*")
+        if path.is_file()
+    ]
+    assert retained_upload_files
+    assert all("-thumbnail." in path.name for path in retained_upload_files)
 
     assert analysis_row["full_face_photo_id"] == result.full_face_photo_id
     assert analysis_row["eye_closeup_photo_id"] == result.eye_closeup_photo_id
@@ -579,14 +694,30 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     stored_features = json.loads(analysis_row["eye_features_json"])
     assert stored_features["feature"] == "eye_photo_analysis"
     assert stored_features["ai_suggested_eye_shape"] == "mandula szem"
-    assert stored_features["features"]["ai_suggested_eye_shape"] == "mandula szem"
-    assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele ivelo"
+    assert stored_features["primary_eye_shape"] == "mandula szem"
+    assert stored_features["eye_shape_category"] == "mandula szem"
+    assert stored_features["almond_variant"] == "kerekebb mandula"
+    assert stored_features["eye_distance_category"] == "normál szemköz"
+    assert stored_features["eyelid_category"] == "rejtett szemhéjú"
+    assert stored_features["eye_depth_category"] == "mélyen ülő szem"
+    assert stored_features["features"]["ai_suggested_eye_shape"] == (
+        "mandula szem"
+    )
+    assert stored_features["features"]["primary_eye_shape"] == (
+        "mandula szem"
+    )
+    assert stored_features["features"]["eye_shape_category"] == "mandula szem"
+    assert stored_features["features"]["almond_variant"] == "kerekebb mandula"
+    assert stored_features["features"]["eye_distance_category"] == "normál szemköz"
+    assert stored_features["features"]["eyelid_category"] == "rejtett szemhéjú"
+    assert stored_features["features"]["eye_depth_category"] == "mélyen ülő szem"
+    assert stored_features["features"]["outer_corner_direction"] == "enyhen lefelé ívelő"
     assert (
         stored_features["features"]["profile_depth_notes"]
-        == "A szemoldokcsont enyhen elorebb van, de nem extrem melyen ulo."
+        == "A szemöldökcsont enyhen előrébb van, de nem extrem mélyen ülő."
     )
     assert json.loads(analysis_row["warnings_json"]) == [
-        "Alacsony bizonyossag miatt szakmai ellenorzes szukseges.",
+        "Alacsony bizonyosság miatt szakmai ellenőrzés szükséges.",
         "Szemforma cimke fix EyeShapeGuide opciohoz igazitva.",
     ]
 
@@ -594,35 +725,43 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert readiness.decision_basis == "needs_new_photo"
     assert readiness.block_reason == "Photo analysis requested a new photo."
 
-    assert len(fake_client.responses.requests) == 2
-    user_content = fake_client.responses.requests[0]["input"][1]["content"]
+    assert len(fake_client.responses.requests) == 3
+    role_content = fake_client.responses.requests[0]["input"][1]["content"]
+    assert role_content[0]["type"] == "input_text"
+    assert "megfelelő feltöltési mezőbe" in role_content[0]["text"]
+    assert role_content[1]["type"] == "input_text"
+    assert "submitted_slot=full_face" in role_content[1]["text"]
+    user_content = fake_client.responses.requests[1]["input"][1]["content"]
     assert user_content[0]["type"] == "input_text"
-    assert "Teljes arc foto ID" in user_content[0]["text"]
-    assert "fix EyeShapeGuide" in user_content[0]["text"]
+    assert "Teljes arc fotó ID" in user_content[0]["text"]
+    assert "fix elsődleges" in user_content[0]["text"]
+    assert "mandula altípus" in user_content[0]["text"]
     assert "mandula szem" in user_content[0]["text"]
-    assert "szomoru/lefele ivelo szem" in user_content[0]["text"]
-    assert "ovatos kategorias dontest" in user_content[0]["text"]
-    assert "belso es kulso szemzug" in user_content[0]["text"]
+    assert "szomorú/lefelé ívelő szem" in user_content[0]["text"]
+    assert "nem megállapítható" in user_content[0]["text"]
+    assert "confidence ne legyen magasabb 0.65" in user_content[0]["text"]
+    assert "óvatos kategóriás döntést" in user_content[0]["text"]
+    assert "belső es külső szemzug" in user_content[0]["text"]
     assert user_content[1]["type"] == "input_text"
-    assert "KEP 1 - teljes arc foto" in user_content[1]["text"]
+    assert "KEP 1 - teljes arc fotó" in user_content[1]["text"]
     assert user_content[2]["type"] == "input_image"
     assert user_content[2]["image_url"].startswith("data:image/png;base64,")
     assert user_content[3]["type"] == "input_text"
-    assert "KEP 2 - szemkozeli foto" in user_content[3]["text"]
+    assert "KEP 2 - szemközeli fotó" in user_content[3]["text"]
     assert "lateralis szemzug" in user_content[3]["text"]
     assert user_content[4]["type"] == "input_image"
     assert user_content[4]["image_url"].startswith("data:image/jpeg;base64,")
     assert user_content[5]["type"] == "input_text"
-    assert "KEP 3 - oldal/profil foto" in user_content[5]["text"]
+    assert "KEP 3 - oldal/profil fotó" in user_content[5]["text"]
     assert "orbital_depth" in user_content[5]["text"]
     assert "profile_depth_notes" in user_content[5]["text"]
     assert user_content[6]["type"] == "input_image"
     assert user_content[6]["image_url"].startswith("data:image/webp;base64,")
-    validator_content = fake_client.responses.requests[1]["input"][1]["content"]
+    validator_content = fake_client.responses.requests[2]["input"][1]["content"]
     assert validator_content[0]["type"] == "input_text"
-    assert "kulso szemzug iranyat" in validator_content[0]["text"]
+    assert "külső szemzug irányat" in validator_content[0]["text"]
     assert validator_content[3]["type"] == "input_text"
-    assert "szemkozeli fo validacios kep" in validator_content[3]["text"]
+    assert "szemközeli fő validacios kep" in validator_content[3]["text"]
 
     assert usage_event["workspace_id"] == workspace_id
     assert usage_event["user_id"] == 1
@@ -635,32 +774,620 @@ def test_eye_photo_analysis_stores_photos_analysis_and_logs_usage(
     assert usage_event["credits_charged"] == 2
 
 
-def test_eye_photo_analysis_calibrates_neutral_depth_from_profile_notes(
+def test_eye_photo_analysis_discards_photos_when_analysis_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    class ErrorResponses:
+        def parse(self, **kwargs):
+            raise RuntimeError("analysis failed")
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        image_bytes = _test_image_bytes()
+        with pytest.raises(RuntimeError, match="analysis failed"):
+            analyze_eye_photos(
+                connection,
+                AIEyePhotoAnalysisRequest(
+                    workspace_id=workspace_id,
+                    client_id=client_id,
+                ),
+                EyePhotoUpload(
+                    filename="teljes-arc.png",
+                    content_type="image/png",
+                    content=image_bytes,
+                ),
+                EyePhotoUpload(
+                    filename="szemközeli.jpg",
+                    content_type="image/jpeg",
+                    content=image_bytes,
+                ),
+                client_factory=lambda: AIClient(
+                    model="gpt-5.5",
+                    openai_client=SimpleNamespace(responses=ErrorResponses()),
+                ),
+                project_root=tmp_path,
+                uploads_dir=tmp_path / "data" / "uploads",
+            )
+        photo_count = int(
+            connection.execute("SELECT COUNT(*) AS count FROM photos").fetchone()[
+                "count"
+            ]
+        )
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    upload_files = [
+        path
+        for path in (tmp_path / "data" / "uploads").rglob("*")
+        if path.is_file()
+    ]
+    assert photo_count == 0
+    assert upload_files == []
+
+
+def test_eye_photo_analysis_converts_heic_uploads_for_openai_payload(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
     analysis_output = AIEyePhotoAnalysisOutput(
-        photo_quality="A profilfoto ertelmezheto, a szem latszik.",
+        photo_quality="A fotók elemzesre alkalmasak.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.84,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandula",
+            eye_spacing="átlagos",
+            outer_corner_direction="egyeneshez kozeli",
+            eyelid_state="nyitott szemhéj",
+            orbital_depth="semleges/nem feltuno",
+            profile_depth_notes="A profilfotó értelmezhető.",
+            brow_position="középes",
+            natural_lash_density="középes",
+            natural_lash_direction="egyeneshez kozeli",
+            natural_lash_load_capacity="középes",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    def fake_heic_converter(upload: EyePhotoUpload) -> EyePhotoUpload:
+        return EyePhotoUpload(
+            filename=f"{Path(upload.filename).stem}.jpg",
+            content_type="image/jpeg",
+            content=b"converted-jpeg-for-openai",
+        )
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setattr("app.ai_eye._convert_heic_to_jpeg_upload", fake_heic_converter)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.HEIC",
+                content_type="application/octet-stream",
+                content=b"original-heic-bytes",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        photo_row = connection.execute(
+            "SELECT * FROM photos WHERE id = ?",
+            (result.full_face_photo_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    photo_metadata = json.loads(photo_row["metadata_json"])
+    assert photo_metadata["retained_file_kind"] == "none"
+    assert photo_metadata["content_type"] is None
+    assert photo_metadata["size_bytes"] == 0
+    assert photo_metadata["original_content_type"] == "image/heic"
+    assert photo_metadata["original_file_deleted"] is True
+    assert "original_filename" not in photo_metadata
+    assert "original_file_path" not in photo_metadata
+    assert not (tmp_path / photo_row["file_path"]).exists()
+
+    role_content = fake_client.responses.requests[0]["input"][1]["content"]
+    assert role_content[2]["type"] == "input_image"
+    assert role_content[2]["image_url"] == (
+        "data:image/jpeg;base64,"
+        + base64.b64encode(b"converted-jpeg-for-openai").decode("ascii")
+    )
+    user_content = fake_client.responses.requests[1]["input"][1]["content"]
+    assert user_content[2]["type"] == "input_image"
+    assert user_content[2]["image_url"] == (
+        "data:image/jpeg;base64,"
+        + base64.b64encode(b"converted-jpeg-for-openai").decode("ascii")
+    )
+    validation_content = fake_client.responses.requests[2]["input"][1]["content"]
+    assert validation_content[2]["image_url"].startswith("data:image/jpeg;base64,")
+
+
+def test_eye_photo_analysis_auto_reorders_misplaced_photo_roles(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    role_validation = AIEyePhotoRoleValidationOutput(
+        assessments=[
+            EyePhotoRoleAssessment(
+                submitted_slot="full_face",
+                detected_role="full_face",
+                confidence=0.94,
+                rationale="Frontális teljes arc.",
+            ),
+            EyePhotoRoleAssessment(
+                submitted_slot="eye_closeup",
+                detected_role="side_profile",
+                confidence=0.91,
+                rationale="Oldalnézeti profil látszik.",
+            ),
+            EyePhotoRoleAssessment(
+                submitted_slot="side_profile",
+                detected_role="eye_closeup",
+                confidence=0.9,
+                rationale="Közeli szemkörnyéki fotó.",
+            ),
+        ],
+        can_auto_reorder=True,
+        should_request_new_photo=False,
+        warnings=["A szemközeli és oldal/profil mező fel volt cserélve."],
+    )
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A korrigált fotósorrend elemzesre alkalmas.",
         is_photo_suitable=True,
         needs_new_photo=False,
         retake_reasons=[],
         confidence=0.82,
         features=EyePhotoFeatureSet(
-            ai_suggested_eye_shape="enyhen kapucnis, mandula hatasu",
-            eye_spacing="nagyjabol atlagos",
+            ai_suggested_eye_shape="mandula",
+            eye_spacing="átlagos",
+            outer_corner_direction="egyeneshez kozeli",
+            eyelid_state="nyitott szemhéj",
+            orbital_depth="semleges/nem feltuno",
+            profile_depth_notes="A profilfotó értelmezhető.",
+            brow_position="középes",
+            natural_lash_density="középes",
+            natural_lash_direction="egyeneshez kozeli",
+            natural_lash_load_capacity="középes",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(
+        FakeResponses(parsed_response=[role_validation, analysis_output])
+    )
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="rossz-szemkozeli.jpg",
+                content_type="image/jpeg",
+                content=b"actually-side-profile",
+            ),
+            EyePhotoUpload(
+                filename="rossz-profil.webp",
+                content_type="image/webp",
+                content=b"actually-eye-closeup",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        photo_rows = connection.execute(
+            "SELECT * FROM photos ORDER BY id"
+        ).fetchall()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.needs_new_photo is False
+    assert any("automatikusan átrendezve" in warning for warning in result.warnings)
+    assert photo_rows[1]["photo_type"] == "eye_closeup"
+    assert photo_rows[2]["photo_type"] == "side_profile"
+    eye_closeup_metadata = json.loads(photo_rows[1]["metadata_json"])
+    side_profile_metadata = json.loads(photo_rows[2]["metadata_json"])
+    assert eye_closeup_metadata["retained_file_kind"] == "none"
+    assert side_profile_metadata["retained_file_kind"] == "none"
+    assert eye_closeup_metadata["original_file_deleted"] is True
+    assert side_profile_metadata["original_file_deleted"] is True
+    assert "original_filename" not in eye_closeup_metadata
+    assert "original_filename" not in side_profile_metadata
+    assert "original_file_path" not in eye_closeup_metadata
+    assert "original_file_path" not in side_profile_metadata
+    assert not (tmp_path / photo_rows[1]["file_path"]).exists()
+    assert not (tmp_path / photo_rows[2]["file_path"]).exists()
+
+    analysis_content = fake_client.responses.requests[1]["input"][1]["content"]
+    assert analysis_content[4]["image_url"] == (
+        "data:image/webp;base64,"
+        + base64.b64encode(b"actually-eye-closeup").decode("ascii")
+    )
+    assert analysis_content[6]["image_url"] == (
+        "data:image/jpeg;base64,"
+        + base64.b64encode(b"actually-side-profile").decode("ascii")
+    )
+
+
+def test_eye_photo_analysis_blocks_when_photo_roles_are_ambiguous(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    role_validation = AIEyePhotoRoleValidationOutput(
+        assessments=[
+            EyePhotoRoleAssessment(
+                submitted_slot="full_face",
+                detected_role="full_face",
+                confidence=0.94,
+                rationale="Teljes arc látszik.",
+            ),
+            EyePhotoRoleAssessment(
+                submitted_slot="eye_closeup",
+                detected_role="side_profile",
+                confidence=0.89,
+                rationale="Profil jellegű fotó.",
+            ),
+            EyePhotoRoleAssessment(
+                submitted_slot="side_profile",
+                detected_role="side_profile",
+                confidence=0.88,
+                rationale="Szintén profil jellegű fotó.",
+            ),
+        ],
+        can_auto_reorder=False,
+        should_request_new_photo=True,
+        warnings=["Nem látszik külön szemközeli fotó."],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=role_validation))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="profil-1.jpg",
+                content_type="image/jpeg",
+                content=b"profile-one",
+            ),
+            EyePhotoUpload(
+                filename="profil-2.webp",
+                content_type="image/webp",
+                content=b"profile-two",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert len(fake_client.responses.requests) == 1
+    assert result.needs_new_photo is True
+    assert result.is_photo_suitable is False
+    assert result.ai_suggested_eye_shape == "nem megállapítható"
+    assert any("automatikus csere nem biztonságos" in warning for warning in result.warnings)
+    assert result.retake_reasons == [
+        "A feltöltött képek szerepe nem egyértelmű; tölts fel külön teljes arc, szemközeli és oldal/profil fotót."
+    ]
+    assert analysis_row["needs_new_photo"] == 1
+    assert analysis_row["confidence"] == 0
+
+
+def test_eye_photo_analysis_does_not_default_uncertain_categories_to_normal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A szemforma alapja látszik, de több kategória bizonytalan.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.78,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandula",
+            primary_eye_shape="mandula szem",
+            eye_spacing="nem megállapítható a teljes arcos fotóból",
+            outer_corner_direction="egyeneshez közeli",
+            eyelid_state="nem megállapítható a szemközeli fotóból",
+            orbital_depth="nem megállapítható",
+            profile_depth_notes=(
+                "Az oldal/profil kép nem elég értékelhető a mélységhez."
+            ),
+            brow_position="nem megállapítható",
+            natural_lash_density="közepes",
+            natural_lash_direction="vegyes",
+            natural_lash_load_capacity="közepes",
+            asymmetry_notes="Nem látszik jelentős eltérés.",
+            visible_constraints=[
+                "A szemköz és szemhéj kategória nem dönthető el biztonságosan."
+            ],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.needs_new_photo is False
+    assert result.confidence == 0.65
+    assert result.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.eye_shape_category == "mandula szem"
+    assert result.features.eye_distance_category == "nem megállapítható"
+    assert result.features.eyelid_category == "nem megállapítható"
+    assert result.features.eye_depth_category == "nem megállapítható"
+    assert "normál szemköz" not in {
+        result.features.eye_distance_category,
+        result.features.eyelid_category,
+        result.features.eye_depth_category,
+    }
+    assert any("Több alap kategória" in warning for warning in result.warnings)
+    stored_features = json.loads(analysis_row["eye_features_json"])
+    assert stored_features["features"]["eye_distance_category"] == (
+        "nem megállapítható"
+    )
+    assert stored_features["features"]["eyelid_category"] == "nem megállapítható"
+    assert stored_features["features"]["eye_depth_category"] == "nem megállapítható"
+
+
+def test_eye_photo_analysis_blocks_when_eye_shape_is_uncertain(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A fotók túl bizonytalanok a szemforma döntéshez.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.78,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="nem megállapítható",
+            primary_eye_shape="nem megállapítható",
+            eye_spacing="nem megállapítható",
+            outer_corner_direction="nem megállapítható",
+            eyelid_state="nem megállapítható",
+            orbital_depth="nem megállapítható",
+            profile_depth_notes="A szemek nem látszanak elég tisztán.",
+            brow_position="nem megállapítható",
+            natural_lash_density="nem megállapítható",
+            natural_lash_direction="nem megállapítható",
+            natural_lash_load_capacity="nem megállapítható",
+            asymmetry_notes=None,
+            visible_constraints=["A szemforma nem dönthető el a feltöltött képekből."],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=result.analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.needs_new_photo is True
+    assert result.is_photo_suitable is False
+    assert result.confidence == 0.45
+    assert result.ai_suggested_eye_shape == "nem megállapítható"
+    assert result.features.eye_shape_category == "nem megállapítható"
+    assert result.features.eye_distance_category == "nem megállapítható"
+    assert result.features.eyelid_category == "nem megállapítható"
+    assert result.features.eye_depth_category == "nem megállapítható"
+    assert any("szemforma nem állapítható" in reason for reason in result.retake_reasons)
+    assert readiness.can_start_styling is False
+    assert readiness.decision_basis == "needs_new_photo"
+
+
+def test_eye_photo_analysis_does_not_promote_neutral_profile_from_weak_rim_notes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A profilfotó értelmezhető, a szem látszik.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.82,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="enyhen kapucnis, mandula hatásu",
+            eye_spacing="nagyjabol átlagos",
             outer_corner_direction="enyhen egyeneshez kozeli",
-            eyelid_state="felso szemhej reszben takart",
+            eyelid_state="felső szemhéj reszben takart",
             orbital_depth="semleges/nem feltuno",
             profile_depth_notes=(
                 "Oldalnezeten a szemgolyo es az orbitalis perem viszonya "
-                "kiegyensulyozott; a kontur mersekelten elore allo, de nem dominans."
+                "kiegyensulyozott; a kontur mersekelten előre allo, de nem dominans."
             ),
-            brow_position="kozepes",
-            natural_lash_density="kozepes",
+            brow_position="középes",
+            natural_lash_density="középes",
             natural_lash_direction="vegyes",
-            natural_lash_load_capacity="kozepes",
+            natural_lash_load_capacity="középes",
             asymmetry_notes=None,
             visible_constraints=[],
         ),
@@ -690,7 +1417,7 @@ def test_eye_photo_analysis_calibrates_neutral_depth_from_profile_notes(
                 content=b"full-face-image",
             ),
             EyePhotoUpload(
-                filename="szemkozeli.jpg",
+                filename="szemközeli.jpg",
                 content_type="image/jpeg",
                 content=b"eye-closeup-image",
             ),
@@ -714,20 +1441,19 @@ def test_eye_photo_analysis_calibrates_neutral_depth_from_profile_notes(
         connection.close()
         get_settings.cache_clear()
 
-    assert (
-        result.features.orbital_depth
-        == "enyhen melyebben ulo / melyen ulo irany (profilfoto alapjan)"
+    assert result.features.orbital_depth == "semleges/nem feltuno"
+    assert result.features.eye_depth_category == "normál mélységű szem"
+    assert result.features.almond_variant == "szabályos/normál mandula"
+    assert result.features.secondary_traits == [
+        "mandula altípus: szabályos/normál mandula",
+    ]
+    assert result.features.profile_depth_notes == (
+        "Oldalnezeten a szemgolyo es az orbitalis perem viszonya "
+        "kiegyensulyozott; a kontur mersekelten előre allo, de nem dominans."
     )
-    assert result.features.profile_depth_notes is not None
-    assert "Profilkalibracio" in result.features.profile_depth_notes
-    assert any(
-        "Profil melyseg kalibralva" in warning for warning in result.warnings
-    )
+    assert not any("Profil melyseg kalibralva" in warning for warning in result.warnings)
     stored_features = json.loads(analysis_row["eye_features_json"])
-    assert (
-        stored_features["features"]["orbital_depth"]
-        == "enyhen melyebben ulo / melyen ulo irany (profilfoto alapjan)"
-    )
+    assert stored_features["features"]["orbital_depth"] == "semleges/nem feltuno"
 
 
 def test_eye_photo_analysis_validates_outer_corner_direction(
@@ -737,34 +1463,34 @@ def test_eye_photo_analysis_validates_outer_corner_direction(
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
     analysis_output = AIEyePhotoAnalysisOutput(
-        photo_quality="A fotok elemzesre alkalmasak.",
+        photo_quality="A fotók elemzesre alkalmasak.",
         is_photo_suitable=True,
         needs_new_photo=False,
         retake_reasons=[],
         confidence=0.82,
         features=EyePhotoFeatureSet(
             ai_suggested_eye_shape="mandulavagasu",
-            eye_spacing="nagyjabol atlagos",
-            outer_corner_direction="enyhen felfele tarto",
-            eyelid_state="enyhen takart felso szemhej",
-            orbital_depth="melyebben ulo",
-            profile_depth_notes="A profilfoto ertelmezheto.",
-            brow_position="kozepes",
-            natural_lash_density="kozepes",
+            eye_spacing="nagyjabol átlagos",
+            outer_corner_direction="enyhen felfelé tartó",
+            eyelid_state="enyhen takart felső szemhéj",
+            orbital_depth="mélyebben ülő",
+            profile_depth_notes="A profilfotó értelmezhető.",
+            brow_position="középes",
+            natural_lash_density="középes",
             natural_lash_direction="vegyes",
-            natural_lash_load_capacity="kozepes",
+            natural_lash_load_capacity="középes",
             asymmetry_notes=None,
             visible_constraints=[],
         ),
         warnings=[],
     )
     outer_corner_validation = EyePhotoOuterCornerValidationOutput(
-        validated_outer_corner_direction="enyhen lefele tarto",
+        validated_outer_corner_direction="enyhen lefelé tartó",
         confidence=0.88,
         should_override_current=True,
         rationale=(
-            "A kulso szemzug a belso szemzughoz kepest lejjebb latszik, "
-            "a szemoldok ivet nem szamitottam szemzugnak."
+            "A külső szemzug a belső szemzughoz kepest lejjebb látszik, "
+            "a szemöldök ívet nem szamitottam szemzugnak."
         ),
     )
     fake_client = FakeOpenAIClient(
@@ -793,7 +1519,7 @@ def test_eye_photo_analysis_validates_outer_corner_direction(
                 content=b"full-face-image",
             ),
             EyePhotoUpload(
-                filename="szemkozeli.jpg",
+                filename="szemközeli.jpg",
                 content_type="image/jpeg",
                 content=b"eye-closeup-image",
             ),
@@ -820,28 +1546,372 @@ def test_eye_photo_analysis_validates_outer_corner_direction(
         connection.close()
         get_settings.cache_clear()
 
-    expected_eye_shape = "szomoru/lefele ivelo szem + mandula szem"
-    assert result.features.outer_corner_direction == "enyhen lefele tarto"
-    assert result.ai_suggested_eye_shape == expected_eye_shape
-    assert result.features.ai_suggested_eye_shape == expected_eye_shape
-    assert any("Kulso szemzug validalva" in warning for warning in result.warnings)
-    assert any("Szemforma cimke kalibralva" in warning for warning in result.warnings)
+    assert result.features.outer_corner_direction == "enyhen lefelé tartó"
+    assert result.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.primary_eye_shape == "mandula szem"
+    assert result.features.almond_variant == "szabályos/normál mandula"
+    assert result.features.secondary_traits == [
+        "enyhe lefelé záródó külső harmad",
+        "enyhén mélyebb profiljel",
+        "mandula altípus: szabályos/normál mandula",
+    ]
+    assert any("Külső szemzug validalva" in warning for warning in result.warnings)
+    assert not any(
+        "Szemforma cimke kalibralva" in warning for warning in result.warnings
+    )
     stored_features = json.loads(analysis_row["eye_features_json"])
-    assert analysis_row["ai_suggested_eye_shape"] == expected_eye_shape
-    assert stored_features["ai_suggested_eye_shape"] == expected_eye_shape
-    assert stored_features["features"]["ai_suggested_eye_shape"] == expected_eye_shape
-    assert stored_features["features"]["outer_corner_direction"] == "enyhen lefele tarto"
-    assert len(fake_client.responses.requests) == 2
+    assert analysis_row["ai_suggested_eye_shape"] == "mandula szem"
+    assert stored_features["ai_suggested_eye_shape"] == "mandula szem"
+    assert stored_features["features"]["ai_suggested_eye_shape"] == "mandula szem"
+    assert stored_features["features"]["outer_corner_direction"] == "enyhen lefelé tartó"
+    assert len(fake_client.responses.requests) == 3
     assert (
-        fake_client.responses.requests[1]["text_format"]
+        fake_client.responses.requests[2]["text_format"]
         is EyePhotoOuterCornerValidationOutput
     )
-    assert len(usage_events) == 2
+    assert len(usage_events) == 3
     assert usage_events[0]["model"] == "gpt-5.5"
     assert usage_events[1]["model"] == "gpt-5.5"
-    assert json.loads(usage_events[1]["metadata_json"])["validator"] == (
+    assert usage_events[0]["feature"] == "eye_photo_role_validation"
+    assert usage_events[0]["credits_charged"] == 0
+    assert usage_events[1]["feature"] == "eye_photo_analysis"
+    assert usage_events[2]["feature"] == "eye_photo_analysis"
+    assert json.loads(usage_events[2]["metadata_json"])["validator"] == (
         "outer_corner_direction"
     )
+
+
+def test_eye_photo_analysis_demotes_near_straight_mild_downturn(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="jó, mindhárom fotó értelmezhető",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.83,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape=(
+                "szomorú/lefelé ívelő szem + mandula szem"
+            ),
+            primary_eye_shape="szomorú/lefelé ívelő szem + mandula szem",
+            secondary_traits=[
+                "enyhén kerekebb/nyitottabb szemrés hatás",
+                "külső szemzug iránya inkább egyeneshez közeli",
+                "enyhén mélyebb profiljel",
+            ],
+            eye_spacing="normálhoz közeli, enyhén közel ülő benyomással",
+            outer_corner_direction=(
+                "egyeneshez közeli, kicsit lefelé záróbb külső harmad"
+            ),
+            eyelid_state="látható mobil szemhéj és enyhe külső szemhéjráülés",
+            orbital_depth="profilból enyhén mélyebb ülés benyomása",
+            profile_depth_notes="A profilfotó értelmezhető.",
+            brow_position="középes",
+            natural_lash_density="középes természetes pillaállomány",
+            natural_lash_direction="vegyes",
+            natural_lash_load_capacity="középes",
+            asymmetry_notes=(
+                "Enyhe bal-jobb különbség, de fő címkét igénylő "
+                "aszimmetria nem látható."
+            ),
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.primary_eye_shape == "mandula szem"
+    assert result.features.almond_variant == "kerekebb mandula"
+    assert "enyhe lefelé záródó külső harmad" in result.features.secondary_traits
+    assert "mandula altípus: kerekebb mandula" in result.features.secondary_traits
+    assert not result.ai_suggested_eye_shape.startswith("szomorú")
+    assert any(
+        "Szemforma döntési réteg" in warning
+        for warning in result.warnings
+    )
+    stored_features = json.loads(analysis_row["eye_features_json"])
+    assert analysis_row["ai_suggested_eye_shape"] == "mandula szem"
+    assert stored_features["features"]["primary_eye_shape"] == (
+        "mandula szem"
+    )
+    assert stored_features["features"]["almond_variant"] == "kerekebb mandula"
+
+
+def test_eye_photo_analysis_refines_soft_round_eye_to_round_almond(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="jó, éles és több szögből értelmezhető",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.84,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="kerek szem",
+            primary_eye_shape="kerek szem",
+            secondary_traits=[
+                "enyhén felfelé tartó, de nem domináns külső szemzug",
+                "enyhe szemhéj-ráülés a külső harmadban",
+                "enyhén mélyebb profiljegy oldalnézetből",
+                "enyhe bal-jobb nyitottsági eltérés",
+                "enyhe lefelé záródó külső harmad",
+            ],
+            eye_spacing="normálhoz közeli",
+            outer_corner_direction=(
+                "enyhén felfelé tartó, egyeneshez közeli; nem lefelé záródó"
+            ),
+            eyelid_state=(
+                "látható szemhéjredő, részben látható mozgó szemhéj; "
+                "enyhe külső szemhéj-ráülés"
+            ),
+            orbital_depth="enyhén mélyebb profiljegy oldalnézetből",
+            profile_depth_notes="A profilfotó értelmezhető.",
+            brow_position="középes",
+            natural_lash_density="középes",
+            natural_lash_direction="vegyes",
+            natural_lash_load_capacity="középes",
+            asymmetry_notes="enyhe bal-jobb nyitottsági eltérés",
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert result.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.primary_eye_shape == "mandula szem"
+    assert result.features.almond_variant == "kerekebb mandula"
+    assert "enyhe lefelé záródó külső harmad" not in result.features.secondary_traits
+    assert "mandula altípus: kerekebb mandula" in result.features.secondary_traits
+    assert any(
+        "Szemforma döntési réteg" in warning
+        for warning in result.warnings
+    )
+    stored_features = json.loads(analysis_row["eye_features_json"])
+    assert analysis_row["ai_suggested_eye_shape"] == "mandula szem"
+    assert stored_features["features"]["primary_eye_shape"] == (
+        "mandula szem"
+    )
+    assert stored_features["features"]["almond_variant"] == "kerekebb mandula"
+    assert (
+        "enyhe lefelé záródó külső harmad"
+        not in stored_features["features"]["secondary_traits"]
+    )
+
+
+def test_eye_photo_analysis_keeps_depth_dominant_elongated_almond(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality=(
+            "Jó, alapvetően alkalmas elemzésre; a természetes pillaállomány "
+            "pontos megítélését a szempillaspirál korlátozza."
+        ),
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.78,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandula szem",
+            primary_eye_shape="kerekebb mandula szem",
+            secondary_traits=[
+                (
+                    "enyhén kerekebb/nyitottabb szemrés, de az alap forma "
+                    "nyújtott-mandulás"
+                ),
+                "enyhe külső felsőhéj-ráülés látszik",
+                "enyhén mélyebb profiljegy oldalnézetből",
+                "szemhez viszonylag közeli, közepesen alacsony szemöldökpozíció",
+            ],
+            eye_spacing="arányos/átlagos szemköz",
+            outer_corner_direction=(
+                "egyeneshez közeli / semleges; nem látszik egyértelmű "
+                "tartós lefelé ívelés"
+            ),
+            eyelid_state=(
+                "látható szemhéjredő, nem teljesen rejtett; "
+                "enyhe külső szemhéj-ráüléssel"
+            ),
+            orbital_depth="enyhén mélyebb profiljegy",
+            profile_depth_notes=(
+                "Oldalnézetben a szemöldökcsont enyhén előrébb áll, a szem "
+                "kissé a felső perem alatt/mögött hat; kidülledő jel nem látszik."
+            ),
+            brow_position="közepesen alacsony, a szemhez viszonylag közel futó szemöldök",
+            natural_lash_density="közepes-jó sűrűségűnek tűnik",
+            natural_lash_direction="felső pillák többnyire felfelé/enyhén ívelten állnak",
+            natural_lash_load_capacity="közepesnek becsülhető",
+            asymmetry_notes=(
+                "Enyhe bal-jobb különbség látszik, erős aszimmetria nem látható."
+            ),
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.jpg",
+                content_type="image/jpeg",
+                content=b"eye-closeup-image",
+            ),
+            EyePhotoUpload(
+                filename="profil.webp",
+                content_type="image/webp",
+                content=b"side-profile-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.5",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        analysis_row = connection.execute(
+            "SELECT * FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    expected_eye_shape = "mélyen ülő szem + mandula szem"
+    assert result.ai_suggested_eye_shape == expected_eye_shape
+    assert result.features.ai_suggested_eye_shape == expected_eye_shape
+    assert result.features.primary_eye_shape == expected_eye_shape
+    assert any(
+        "Szemforma döntési réteg" in warning
+        for warning in result.warnings
+    )
+    stored_features = json.loads(analysis_row["eye_features_json"])
+    assert analysis_row["ai_suggested_eye_shape"] == expected_eye_shape
+    assert stored_features["features"]["primary_eye_shape"] == expected_eye_shape
 
 
 def test_eye_photo_analysis_blocks_sad_eye_upturn_override(
@@ -851,34 +1921,34 @@ def test_eye_photo_analysis_blocks_sad_eye_upturn_override(
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
     analysis_output = AIEyePhotoAnalysisOutput(
-        photo_quality="A fotok elemzesre alkalmasak.",
+        photo_quality="A fotók elemzesre alkalmasak.",
         is_photo_suitable=True,
         needs_new_photo=False,
         retake_reasons=[],
         confidence=0.78,
         features=EyePhotoFeatureSet(
             ai_suggested_eye_shape="mandulas-kerekitett",
-            eye_spacing="atlagos",
-            outer_corner_direction="lefele zaro / szomoru hatasu",
-            eyelid_state="enyhen fedett lateralis szemhej",
-            orbital_depth="enyhen melyen ulo",
-            profile_depth_notes="A profilfoto ertelmezheto.",
-            brow_position="kozepes",
-            natural_lash_density="kozepes",
+            eye_spacing="átlagos",
+            outer_corner_direction="lefelé záró / szomorú hatásu",
+            eyelid_state="enyhen fedett lateralis szemhéj",
+            orbital_depth="enyhen mélyen ülő",
+            profile_depth_notes="A profilfotó értelmezhető.",
+            brow_position="középes",
+            natural_lash_density="középes",
             natural_lash_direction="vegyes",
-            natural_lash_load_capacity="kozepes",
+            natural_lash_load_capacity="középes",
             asymmetry_notes=None,
             visible_constraints=[],
         ),
         warnings=[],
     )
     outer_corner_validation = EyePhotoOuterCornerValidationOutput(
-        validated_outer_corner_direction="enyhen felfele tarto",
+        validated_outer_corner_direction="enyhen felfelé tartó",
         confidence=0.88,
         should_override_current=True,
         rationale=(
-            "A kulso szemzugpont kisse magasabban latszik, de a kulso harmad "
-            "szomoru/lefele zaro benyomasa a kozeli vaku miatt bizonytalan."
+            "A külső szemzugpont kisse magasabban látszik, de a külső harmad "
+            "szomorú/lefelé záró benyomasa a kozeli vaku miatt bizonytalan."
         ),
     )
     fake_client = FakeOpenAIClient(
@@ -907,7 +1977,7 @@ def test_eye_photo_analysis_blocks_sad_eye_upturn_override(
                 content=b"full-face-image",
             ),
             EyePhotoUpload(
-                filename="szemkozeli.jpg",
+                filename="szemközeli.jpg",
                 content_type="image/jpeg",
                 content=b"eye-closeup-image",
             ),
@@ -931,12 +2001,17 @@ def test_eye_photo_analysis_blocks_sad_eye_upturn_override(
         connection.close()
         get_settings.cache_clear()
 
-    expected_eye_shape = "szomoru/lefele ivelo szem + mandula szem + kerek szem"
-    assert result.features.outer_corner_direction == "lefele zaro / szomoru hatasu"
+    expected_eye_shape = "szomorú/lefelé ívelő szem + mandula szem"
+    assert result.features.outer_corner_direction == "lefelé záró / szomorú hatásu"
     assert result.ai_suggested_eye_shape == expected_eye_shape
     assert result.features.ai_suggested_eye_shape == expected_eye_shape
+    assert result.features.almond_variant == "kerekebb mandula"
+    assert result.features.secondary_traits == [
+        "enyhén mélyebb profiljel",
+        "mandula altípus: kerekebb mandula",
+    ]
     assert any("validalas elutasitva" in warning for warning in result.warnings)
-    assert any("Szemforma cimke kalibralva" in warning for warning in result.warnings)
+    assert any("Szemforma döntési réteg" in warning for warning in result.warnings)
     stored_features = json.loads(analysis_row["eye_features_json"])
     assert stored_features["ai_suggested_eye_shape"] == expected_eye_shape
     assert stored_features["features"]["ai_suggested_eye_shape"] == expected_eye_shape
@@ -949,20 +2024,20 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
     analysis_output = AIEyePhotoAnalysisOutput(
-        photo_quality="A fotok elesek es megfelelo szogbol keszultek.",
+        photo_quality="A fotók elesek es megfelélo szögből készültek.",
         is_photo_suitable=True,
         needs_new_photo=False,
         retake_reasons=[],
         confidence=0.78,
         features=EyePhotoFeatureSet(
             ai_suggested_eye_shape="mandula",
-            eye_spacing="atlagos tavolsag",
+            eye_spacing="átlagos távolság",
             outer_corner_direction="egyenes",
-            eyelid_state="reszben takart szemhej",
-            brow_position="alacsonyabb szemoldok",
-            natural_lash_density="kozepes suruseg",
-            natural_lash_direction="felfele tarto pillairany",
-            natural_lash_load_capacity="kozepes becsult teherbiras",
+            eyelid_state="reszben takart szemhéj",
+            brow_position="alacsonyabb szemöldök",
+            natural_lash_density="középes sűrűseg",
+            natural_lash_direction="felfelé tartó pilláirány",
+            natural_lash_load_capacity="középes becsult teherbiras",
             asymmetry_notes=None,
             visible_constraints=[],
         ),
@@ -992,7 +2067,7 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
                 content=b"full-face-image",
             ),
             EyePhotoUpload(
-                filename="szemkozeli.png",
+                filename="szemközeli.png",
                 content_type="image/png",
                 content=b"eye-closeup-image",
             ),
@@ -1009,8 +2084,8 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
             EyePhotoAnalysisReviewRequest(
                 workspace_id=workspace_id,
                 review_status=EyePhotoReviewStatus.CORRECTED,
-                human_corrected_eye_shape="rejtett szemheju",
-                reviewer_notes="A szemhej takarasa miatt nem sima mandula.",
+                human_corrected_eye_shape="rejtett szemhéjú",
+                reviewer_notes="A szemhéj takarasa miatt nem sima mandula.",
             ),
         )
         readiness = get_eye_photo_analysis_styling_readiness(
@@ -1030,23 +2105,23 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     assert result.ai_suggested_eye_shape == "mandula szem"
     assert review.review_status == EyePhotoReviewStatus.CORRECTED
     assert review.ai_suggested_eye_shape == "mandula szem"
-    assert review.human_corrected_eye_shape == "rejtett szemheju"
-    assert review.reviewer_notes == "A szemhej takarasa miatt nem sima mandula."
+    assert review.human_corrected_eye_shape == "rejtett szemhéjú"
+    assert review.reviewer_notes == "A szemhéj takarasa miatt nem sima mandula."
     assert review.styling_readiness.can_start_styling is True
     assert review.styling_readiness.decision_basis == "human_corrected"
-    assert review.styling_readiness.effective_eye_shape == "rejtett szemheju"
-    assert readiness.effective_eye_shape == "rejtett szemheju"
+    assert review.styling_readiness.effective_eye_shape == "rejtett szemhéjú"
+    assert readiness.effective_eye_shape == "rejtett szemhéjú"
     assert analysis_row["review_status"] == "corrected"
-    assert analysis_row["human_corrected_eye_shape"] == "rejtett szemheju"
+    assert analysis_row["human_corrected_eye_shape"] == "rejtett szemhéjú"
 
     user_content = fake_client.responses.requests[0]["input"][1]["content"]
-    assert "Oldal/profil foto: nincs feltoltve" in user_content[0]["text"]
+    assert "Oldal/profil fotó: nincs feltöltve" in user_content[0]["text"]
     assert len(user_content) == 5
     assert user_content[1]["type"] == "input_text"
-    assert "KEP 1 - teljes arc foto" in user_content[1]["text"]
+    assert "KEP 1 - teljes arc fotó" in user_content[1]["text"]
     assert user_content[2]["type"] == "input_image"
     assert user_content[3]["type"] == "input_text"
-    assert "KEP 2 - szemkozeli foto" in user_content[3]["text"]
+    assert "KEP 2 - szemközeli fotó" in user_content[3]["text"]
     assert user_content[4]["type"] == "input_image"
 
 
@@ -1106,9 +2181,9 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
                     client_id,
                     0.78,
                     "mandula",
-                    "rejtett szemheju",
+                    "rejtett szemhéjú",
                     "corrected",
-                    "A szemhej takarasa miatt javitva.",
+                    "A szemhéj takarasa miatt javitva.",
                     '{"features": {"ai_suggested_eye_shape": "mandula"}}',
                     "[]",
                     0,
@@ -1122,11 +2197,11 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
                     "kerekebb mandula",
                     None,
                     "rejected",
-                    "Nem hasznalhato foto.",
+                    "Nem használható fotó.",
                     '{"features": {"ai_suggested_eye_shape": "kerekebb mandula"}}',
-                    '["Alacsony bizonyossag"]',
+                    '["Alacsony bizonyosság"]',
                     1,
-                    '["Uj szemkozeli foto kell"]',
+                    '["Uj szemközeli fotó kell"]',
                     "2026-07-01 23:00:00",
                 ),
             ],
@@ -1160,8 +2235,8 @@ def test_eye_photo_validation_report_summarizes_review_outcomes(
     ]
     corrected = report.items[1]
     assert corrected.ai_suggested_eye_shape == "mandula szem"
-    assert corrected.human_corrected_eye_shape == "rejtett szemheju"
-    assert corrected.effective_eye_shape == "rejtett szemheju"
+    assert corrected.human_corrected_eye_shape == "rejtett szemhéjú"
+    assert corrected.effective_eye_shape == "rejtett szemhéjú"
     assert corrected.ai_human_mismatch is True
 
 
@@ -1182,7 +2257,7 @@ def test_eye_photo_validation_report_can_filter_by_client(
         connection.execute(
             """
             INSERT INTO clients (workspace_id, name, email, phone, notes)
-            VALUES (?, 'Masik Vendeg', 'masik@example.com', '+36201111111', NULL)
+            VALUES (?, 'Masik Vendég', 'masik@example.com', '+36201111111', NULL)
             """,
             (workspace_id,),
         )
@@ -1239,7 +2314,7 @@ def test_eye_photo_analysis_detail_loads_saved_analysis(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="mandulas-kerekhez kozelito",
+            ai_suggested_eye_shape="mandulas-kerekhez közelítő",
             review_status="approved",
             confidence=0.78,
         )
@@ -1255,14 +2330,16 @@ def test_eye_photo_analysis_detail_loads_saved_analysis(
     assert detail.analysis_id == analysis_id
     assert detail.workspace_id == workspace_id
     assert detail.client_id == client_id
-    assert detail.ai_suggested_eye_shape == "mandula szem + kerek szem"
+    assert detail.ai_suggested_eye_shape == "mandula szem"
     assert detail.review_status == EyePhotoReviewStatus.APPROVED
-    assert detail.features.ai_suggested_eye_shape == "mandula szem + kerek szem"
+    assert detail.features.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.primary_eye_shape == "mandula szem"
+    assert detail.features.almond_variant == "kerekebb mandula"
     assert detail.features.eye_spacing == "nincs adat"
     assert detail.photo_quality.startswith("Nincs mentett")
 
 
-def test_eye_photo_analysis_detail_calibrates_saved_downturned_analysis(
+def test_eye_photo_analysis_detail_keeps_mild_downturn_as_round_almond(
     tmp_path: Path,
 ) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
@@ -1280,15 +2357,15 @@ def test_eye_photo_analysis_detail_calibrates_saved_downturned_analysis(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="mandulas-kerekhez kozelito",
+            ai_suggested_eye_shape="mandulas-kerekhez közelítő",
             review_status="approved",
             confidence=0.78,
             eye_features_json=json.dumps(
                 {
                     "features": {
-                        "ai_suggested_eye_shape": "mandulas-kerekhez kozelito",
+                        "ai_suggested_eye_shape": "mandulas-kerekhez közelítő",
                         "outer_corner_direction": (
-                            "enyhen lefele ivelo, szomoru hatasu kulso harmad"
+                            "enyhen lefelé ívelő, szomorú hatásu külső harmad"
                         ),
                     }
                 },
@@ -1309,22 +2386,247 @@ def test_eye_photo_analysis_detail_calibrates_saved_downturned_analysis(
     finally:
         connection.close()
 
-    assert (
-        detail.ai_suggested_eye_shape
-        == "szomoru/lefele ivelo szem + mandula szem + kerek szem"
-    )
-    assert (
-        detail.features.ai_suggested_eye_shape
-        == "szomoru/lefele ivelo szem + mandula szem + kerek szem"
-    )
+    assert detail.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.primary_eye_shape == "mandula szem"
+    assert detail.features.almond_variant == "kerekebb mandula"
     assert (
         detail.features.outer_corner_direction
-        == "enyhen lefele ivelo, szomoru hatasu kulso harmad"
+        == "enyhen lefelé ívelő, szomorú hatásu külső harmad"
     )
-    assert (
-        readiness.effective_eye_shape
-        == "szomoru/lefele ivelo szem + mandula szem + kerek szem"
+    assert readiness.effective_eye_shape == "mandula szem"
+
+
+def test_eye_photo_analysis_detail_demotes_saved_near_straight_downturn(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="szomorú/lefelé ívelő szem + mandula szem",
+            review_status="approved",
+            confidence=0.83,
+            warnings_json=json.dumps(
+                [
+                    (
+                        "Szemforma cimke kalibralva: erős lefelé ívelő/szomorú "
+                        "külső szemzug jel miatt."
+                    )
+                ],
+                ensure_ascii=False,
+            ),
+            eye_features_json=json.dumps(
+                {
+                    "features": {
+                        "ai_suggested_eye_shape": (
+                            "szomorú/lefelé ívelő szem + mandula szem"
+                        ),
+                        "primary_eye_shape": (
+                            "szomorú/lefelé ívelő szem + mandula szem"
+                        ),
+                        "secondary_traits": [
+                            "enyhén kerekebb/nyitottabb szemrés hatás",
+                            "külső szemzug iránya inkább egyeneshez közeli",
+                            "enyhén mélyebb profiljel",
+                        ],
+                        "outer_corner_direction": (
+                            "egyeneshez közeli, kicsit lefelé záróbb külső harmad"
+                        ),
+                    }
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+        detail = get_eye_photo_analysis_detail(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+
+    assert detail.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.primary_eye_shape == "mandula szem"
+    assert detail.features.almond_variant == "kerekebb mandula"
+    assert not detail.ai_suggested_eye_shape.startswith("szomorú")
+    assert not any("erős lefelé ívelő" in warning for warning in detail.warnings)
+    assert any(
+        "enyhe lefelé záródás másodlagos" in warning
+        for warning in detail.warnings
     )
+    assert readiness.effective_eye_shape == "mandula szem"
+
+
+def test_eye_photo_analysis_detail_refines_saved_soft_round_to_round_almond(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="kerek szem",
+            review_status="approved",
+            confidence=0.84,
+            eye_features_json=json.dumps(
+                {
+                    "features": {
+                        "ai_suggested_eye_shape": "kerek szem",
+                        "primary_eye_shape": "kerek szem",
+                        "secondary_traits": [
+                            "enyhén felfelé tartó, de nem domináns külső szemzug",
+                            "enyhe szemhéj-ráülés a külső harmadban",
+                            "enyhén mélyebb profiljegy oldalnézetből",
+                            "enyhe bal-jobb nyitottsági eltérés",
+                            "enyhe lefelé záródó külső harmad",
+                        ],
+                        "outer_corner_direction": (
+                            "enyhén felfelé tartó, egyeneshez közeli; "
+                            "nem lefelé záródó"
+                        ),
+                        "eyelid_state": (
+                            "látható szemhéjredő, részben látható mozgó szemhéj; "
+                            "enyhe külső szemhéj-ráülés"
+                        ),
+                        "orbital_depth": "enyhén mélyebb profiljegy oldalnézetből",
+                        "asymmetry_notes": "enyhe bal-jobb nyitottsági eltérés",
+                    }
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+        detail = get_eye_photo_analysis_detail(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+
+    assert detail.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.ai_suggested_eye_shape == "mandula szem"
+    assert detail.features.primary_eye_shape == "mandula szem"
+    assert detail.features.almond_variant == "kerekebb mandula"
+    assert "enyhe lefelé záródó külső harmad" not in detail.features.secondary_traits
+    assert "mandula altípus: kerekebb mandula" in detail.features.secondary_traits
+    assert readiness.effective_eye_shape == "mandula szem"
+
+
+def test_eye_photo_analysis_detail_keeps_saved_depth_dominant_almond(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula szem",
+            review_status="approved",
+            confidence=0.78,
+            eye_features_json=json.dumps(
+                {
+                    "features": {
+                        "ai_suggested_eye_shape": "mandula szem",
+                        "primary_eye_shape": "kerekebb mandula szem",
+                        "secondary_traits": [
+                            (
+                                "enyhén kerekebb/nyitottabb szemrés, de az alap "
+                                "forma nyújtott-mandulás"
+                            ),
+                            "enyhe külső felsőhéj-ráülés látszik",
+                            "enyhén mélyebb profiljegy oldalnézetből",
+                            (
+                                "szemhez viszonylag közeli, közepesen alacsony "
+                                "szemöldökpozíció"
+                            ),
+                        ],
+                        "outer_corner_direction": (
+                            "egyeneshez közeli / semleges; nem látszik "
+                            "egyértelmű tartós lefelé ívelés"
+                        ),
+                        "eyelid_state": (
+                            "látható szemhéjredő, nem teljesen rejtett; "
+                            "enyhe külső szemhéj-ráüléssel"
+                        ),
+                        "orbital_depth": "enyhén mélyebb profiljegy",
+                        "profile_depth_notes": (
+                            "Oldalnézetben a szemöldökcsont enyhén előrébb áll, "
+                            "a szem kissé a felső perem alatt/mögött hat; "
+                            "kidülledő jel nem látszik."
+                        ),
+                        "brow_position": (
+                            "közepesen alacsony, a szemhez viszonylag közel futó "
+                            "szemöldök"
+                        ),
+                    }
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+        detail = get_eye_photo_analysis_detail(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+
+    expected_eye_shape = "mélyen ülő szem + mandula szem"
+    assert detail.ai_suggested_eye_shape == expected_eye_shape
+    assert detail.features.ai_suggested_eye_shape == expected_eye_shape
+    assert detail.features.primary_eye_shape == expected_eye_shape
+    assert readiness.effective_eye_shape == expected_eye_shape
 
 
 def test_eye_photo_analysis_detail_normalizes_natural_combined_eye_shape(
@@ -1345,7 +2647,7 @@ def test_eye_photo_analysis_detail_normalizes_natural_combined_eye_shape(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="szomoru mandula szem",
+            ai_suggested_eye_shape="szomorú mandula szem",
             review_status="approved",
             confidence=0.78,
         )
@@ -1359,10 +2661,10 @@ def test_eye_photo_analysis_detail_normalizes_natural_combined_eye_shape(
         connection.close()
 
     assert detail.ai_suggested_eye_shape == (
-        "szomoru/lefele ivelo szem + mandula szem"
+        "szomorú/lefelé ívelő szem + mandula szem"
     )
     assert detail.features.ai_suggested_eye_shape == (
-        "szomoru/lefele ivelo szem + mandula szem"
+        "szomorú/lefelé ívelő szem + mandula szem"
     )
 
 
@@ -1384,14 +2686,14 @@ def test_refresh_eye_photo_analysis_labels_persists_fixed_guide_labels(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="mandulas-kerekhez kozelito",
+            ai_suggested_eye_shape="mandulas-kerekhez közelítő",
             review_status="approved",
             confidence=0.78,
             eye_features_json=json.dumps(
                 {
                     "features": {
-                        "ai_suggested_eye_shape": "mandulas-kerekhez kozelito",
-                        "outer_corner_direction": "lefele zaro / szomoru hatasu",
+                        "ai_suggested_eye_shape": "mandulas-kerekhez közelítő",
+                        "outer_corner_direction": "lefelé záró / szomorú hatásu",
                     }
                 },
                 ensure_ascii=False,
@@ -1409,7 +2711,7 @@ def test_refresh_eye_photo_analysis_labels_persists_fixed_guide_labels(
     finally:
         connection.close()
 
-    expected_eye_shape = "szomoru/lefele ivelo szem + mandula szem + kerek szem"
+    expected_eye_shape = "szomorú/lefelé ívelő szem + mandula szem"
     stored_features = json.loads(row["eye_features_json"])
     assert result.scanned_count == 1
     assert result.updated_count == 1
@@ -1417,9 +2719,11 @@ def test_refresh_eye_photo_analysis_labels_persists_fixed_guide_labels(
     assert result.updated_analysis_ids == (analysis_id,)
     assert row["ai_suggested_eye_shape"] == expected_eye_shape
     assert stored_features["ai_suggested_eye_shape"] == expected_eye_shape
+    assert stored_features["almond_variant"] == "kerekebb mandula"
     assert stored_features["features"]["ai_suggested_eye_shape"] == expected_eye_shape
+    assert stored_features["features"]["almond_variant"] == "kerekebb mandula"
     assert stored_features["features"]["outer_corner_direction"] == (
-        "lefele zaro / szomoru hatasu"
+        "lefelé záró / szomorú hatásu"
     )
 
 
@@ -1439,21 +2743,21 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
         )
         squirrel_item = _create_approved_styling_knowledge_item(
             connection,
-            title="Squirrel styling kontrollalt kulso zarassal",
+            title="Squirrel styling kontrollalt külső zarassal",
             body=(
-                "Squirrel stylingnal a hosszcsucs a kozepso-kulso zonaba kerul; "
-                "C iv ajanlott, hogy a kulso zaras ne huzza le a tekintetet."
+                "Squirrel stylingnal a hosszcsucs a középso-külső zónaba kerul; "
+                "C ív ajánlótt, hogy a külső zaras ne huzza le a tekintetet."
             ),
-            source_quote="Squirrel styling: C iv es kontrollalt kulso zaras.",
+            source_quote="Squirrel styling: C ív es kontrollalt külső zaras.",
         )
         doll_item = _create_approved_styling_knowledge_item(
             connection,
-            title="Doll styling kozepso nyitassal",
+            title="Doll styling középso nyitassal",
             body=(
-                "Doll stylingnal a kozepso zona kapja a nyitast; "
-                "CC iv ajanlott a kerekebb, nyitottabb hatashoz."
+                "Doll stylingnal a középso zóna kapja a nyitast; "
+                "CC ív ajánlótt a kerekebb, nyitóttabb hatáshoz."
             ),
-            source_quote="Doll styling: CC iv es kozepso nyitas.",
+            source_quote="Doll styling: CC ív es középso nyitas.",
         )
         guide = _approve_guide_for_styling_recommendation(
             connection,
@@ -1465,7 +2769,7 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
             workspace_id=workspace_id,
             client_id=client_id,
             ai_suggested_eye_shape="mandula",
-            human_corrected_eye_shape="tavol ulo szem",
+            human_corrected_eye_shape="távol ülő szem",
             review_status="corrected",
             confidence=0.52,
         )
@@ -1485,7 +2789,7 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
     stored_payload = json.loads(stored_recommendations)
     assert result.status == StylingRecommendationStatus.READY
     assert result.decision_basis == "human_corrected"
-    assert result.effective_eye_shape == "tavol ulo szem"
+    assert result.effective_eye_shape == "távol ülő szem"
     assert result.guide_id == guide.id
     assert result.recommended_stylings == ["Squirrel", "Doll"]
     assert result.avoid_stylings == ["Cat Eye"]
@@ -1521,21 +2825,21 @@ def test_generate_styling_detail_candidates_creates_review_items(
     try:
         squirrel_item = _create_approved_styling_knowledge_item(
             connection,
-            title="Squirrel styling kontrollalt kulso zarassal",
+            title="Squirrel styling kontrollalt külső zarassal",
             body=(
-                "Squirrel stylingnal a hosszcsucs a kozepso-kulso zonaba kerul; "
-                "C iv ajanlott, hogy a kulso zaras ne huzza le a tekintetet."
+                "Squirrel stylingnal a hosszcsucs a középso-külső zónaba kerul; "
+                "C ív ajánlótt, hogy a külső zaras ne huzza le a tekintetet."
             ),
-            source_quote="Squirrel styling: C iv es kontrollalt kulso zaras.",
+            source_quote="Squirrel styling: C ív es kontrollalt külső zaras.",
         )
         doll_item = _create_approved_styling_knowledge_item(
             connection,
-            title="Doll styling kozepso nyitassal",
+            title="Doll styling középso nyitassal",
             body=(
-                "Doll stylingnal a kozepso zona kapja a nyitast; "
-                "CC iv ajanlott a kerekebb, nyitottabb hatashoz."
+                "Doll stylingnal a középso zóna kapja a nyitast; "
+                "CC ív ajánlótt a kerekebb, nyitóttabb hatáshoz."
             ),
-            source_quote="Doll styling: CC iv es kozepso nyitas.",
+            source_quote="Doll styling: CC ív es középso nyitas.",
         )
         _approve_guide_for_styling_recommendation(
             connection,
@@ -1569,26 +2873,26 @@ def test_generate_styling_detail_candidates_creates_review_items(
     assert len(generated_rows) == 2
     bodies = {str(row["title"]): str(row["body"]) for row in generated_rows}
     assert "Squirrel stylingnal" in bodies[
-        "Styling detail jelolt: tavol ulo szem / Squirrel"
+        "Styling detail jelolt: távol ülő szem / Squirrel"
     ]
     assert "Doll stylingnal" in bodies[
-        "Styling detail jelolt: tavol ulo szem / Doll"
+        "Styling detail jelolt: távol ülő szem / Doll"
     ]
     metadata_by_title = {
         str(row["title"]): json.loads(str(row["metadata_json"]))
         for row in generated_rows
     }
     assert metadata_by_title[
-        "Styling detail jelolt: tavol ulo szem / Squirrel"
+        "Styling detail jelolt: távol ülő szem / Squirrel"
     ]["suggested_curls"] == ["C"]
     assert metadata_by_title[
-        "Styling detail jelolt: tavol ulo szem / Doll"
+        "Styling detail jelolt: távol ülő szem / Doll"
     ]["suggested_curls"] == ["CC"]
     assert metadata_by_title[
-        "Styling detail jelolt: tavol ulo szem / Squirrel"
+        "Styling detail jelolt: távol ülő szem / Squirrel"
     ]["evidence_item_ids"] == [squirrel_item.id]
     assert metadata_by_title[
-        "Styling detail jelolt: tavol ulo szem / Doll"
+        "Styling detail jelolt: távol ülő szem / Doll"
     ]["evidence_item_ids"] == [doll_item.id]
 
 
@@ -1613,7 +2917,7 @@ def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guid
             workspace_id=workspace_id,
             client_id=client_id,
             ai_suggested_eye_shape=(
-                "feltetelezhetoen mandulas-kerekhez kozelito, nyitottabb szemres"
+                "feltetelezhetoen mandulas-kerekhez közelítő, nyitóttabb szemres"
             ),
             review_status="approved",
             confidence=0.78,
@@ -1629,9 +2933,138 @@ def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guid
 
     assert result.status == StylingRecommendationStatus.READY
     assert result.guide_id == guide.id
-    assert result.guide_slug == "almond+round"
-    assert result.guide_name_hu == "mandula szem + kerek szem"
+    assert result.guide_slug == "almond"
+    assert result.guide_name_hu == "mandula szem"
     assert result.recommendations[0].styling == "Squirrel"
+
+
+def test_styling_recommendation_maps_normal_almond_variant_to_almond_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        guide = _approve_guide_for_styling_recommendation(connection, "almond")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="szabályos/normál mandula szem",
+            review_status="approved",
+            confidence=0.82,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.READY
+    assert result.effective_eye_shape == "mandula szem"
+    assert result.guide_id == guide.id
+    assert result.guide_slug == "almond"
+    assert result.guide_name_hu == "mandula szem"
+
+
+def test_styling_recommendation_maps_visible_eyelid_to_normal_eyelid_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        guide = _approve_guide_for_styling_recommendation(
+            connection,
+            "normal_eyelid",
+            recommended_stylings=["Doll"],
+            avoid_stylings=[],
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="látszó szemhéj",
+            review_status="corrected",
+            confidence=0.78,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.READY
+    assert result.guide_id == guide.id
+    assert result.guide_slug == "normal_eyelid"
+    assert result.guide_name_hu == "normál/látszó szemhéj"
+    assert result.recommended_stylings == ["Doll"]
+
+
+def test_styling_recommendation_maps_normal_depth_to_normal_depth_guide(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        guide = _approve_guide_for_styling_recommendation(
+            connection,
+            "normal_depth",
+            recommended_stylings=["Squirrel"],
+            avoid_stylings=[],
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="normál mélységű szem",
+            review_status="corrected",
+            confidence=0.78,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.READY
+    assert result.guide_id == guide.id
+    assert result.guide_slug == "normal_depth"
+    assert result.guide_name_hu == "normál mélységű szem"
+    assert result.recommended_stylings == ["Squirrel"]
 
 
 def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide(
@@ -1655,14 +3088,14 @@ def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="mandulas-kerekhez kozelito",
+            ai_suggested_eye_shape="mandulas-kerekhez közelítő",
             review_status="approved",
             confidence=0.78,
             eye_features_json=json.dumps(
                 {
                     "features": {
-                        "ai_suggested_eye_shape": "mandulas-kerekhez kozelito",
-                        "outer_corner_direction": "lefele zaro / szomoru hatasu",
+                        "ai_suggested_eye_shape": "mandulas-kerekhez közelítő",
+                        "outer_corner_direction": "lefelé záró / szomorú hatásu",
                     }
                 },
                 ensure_ascii=False,
@@ -1680,10 +3113,10 @@ def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide
     assert result.status == StylingRecommendationStatus.READY
     assert (
         result.effective_eye_shape
-        == "szomoru/lefele ivelo szem + mandula szem + kerek szem"
+        == "szomorú/lefelé ívelő szem + mandula szem"
     )
     assert result.guide_id == guide.id
-    assert result.guide_slug == "downturned+almond+round"
+    assert result.guide_slug == "downturned+almond"
 
 
 def test_styling_recommendation_intersects_fixed_guides_in_combination(
@@ -1735,7 +3168,7 @@ def test_styling_recommendation_intersects_fixed_guides_in_combination(
     finally:
         connection.close()
 
-    assert result.status == StylingRecommendationStatus.READY
+    assert result.status == StylingRecommendationStatus.CAUTION
     assert result.effective_eye_shape == "kerek szem + mandula szem"
     assert result.guide_id == round_guide.id
     assert result.guide_slug == "round+almond"
@@ -1747,9 +3180,19 @@ def test_styling_recommendation_intersects_fixed_guides_in_combination(
     ]
     assert result.avoid_stylings == ["Fox", "Cat Eye"]
     assert result.recommended_curls == ["CC"]
+    assert result.conditional_curls == ["C"]
     assert result.avoid_curls == ["L", "D"]
-    assert any("Kombinalt szemforma" in warning for warning in result.warnings)
-    assert "kozos ajanlott styling metszetebol" in result.recommendations[0].rationale
+    assert any("Kombinált szemforma" in warning for warning in result.warnings)
+    assert "közös ajánlott styling metszetéből" in result.recommendations[0].rationale
+    assert all(
+        recommendation.recommended_curls == ["CC"]
+        for recommendation in result.recommendations
+    )
+    assert all(
+        recommendation.conditional_curls == ["C"]
+        for recommendation in result.recommendations
+    )
+    assert "approved" not in result.recommendations[0].guest_explanation.casefold()
 
 
 def test_styling_recommendation_falls_back_when_combination_component_lacks_guide(
@@ -1789,10 +3232,10 @@ def test_styling_recommendation_falls_back_when_combination_component_lacks_guid
     assert result.guide_id is None
     assert result.recommendations == []
     assert result.fallback_reason is not None
-    assert "minden komponensehez approved EyeShapeGuide" in result.fallback_reason
+    assert "minden komponenséhez approved EyeShapeGuide" in result.fallback_reason
 
 
-def test_styling_recommendation_falls_back_without_common_combined_styling(
+def test_styling_recommendation_uses_component_fallback_without_common_combined_styling(
     tmp_path: Path,
 ) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
@@ -1835,14 +3278,122 @@ def test_styling_recommendation_falls_back_without_common_combined_styling(
     finally:
         connection.close()
 
-    assert result.status == StylingRecommendationStatus.FALLBACK
+    assert result.status == StylingRecommendationStatus.CAUTION
     assert result.requires_caution is True
     assert result.guide_id == round_guide.id
     assert result.guide_slug == "round+almond"
-    assert result.recommended_stylings == []
-    assert result.recommendations == []
-    assert result.fallback_reason is not None
-    assert "nincs kozos ajanlott styling" in result.fallback_reason
+    assert result.recommended_stylings == ["Doll", "Squirrel"]
+    assert [recommendation.styling for recommendation in result.recommendations] == [
+        "Doll",
+        "Squirrel",
+    ]
+    assert result.fallback_reason is None
+    assert any("Nincs teljes közös styling metszet" in warning for warning in result.warnings)
+    assert "kompatibilis komponens-ajánlásából" in result.recommendations[0].rationale
+
+
+def test_styling_recommendation_keeps_safe_component_styling_and_curls_for_strict_combination(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        downturned_guide = _approve_guide_for_styling_recommendation(
+            connection,
+            "downturned",
+            recommended_stylings=[
+                "Doll",
+                "Squirrel",
+                "Wet",
+                "Lami",
+                "Fox",
+                "Sugaras / spiky",
+            ],
+            avoid_stylings=["Cat Eye", "Anime", "Eyeliner"],
+            recommended_curls=["C", "CC", "D", "M"],
+            avoid_curls=[],
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "round",
+            recommended_stylings=["Cat Eye", "Fox", "Eyeliner"],
+            avoid_stylings=["Doll", "Squirrel", "Lami", "Anime"],
+            recommended_curls=["J", "B", "C", "L", "L+"],
+            avoid_curls=["CC", "D", "M"],
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "deep_set",
+            recommended_stylings=[
+                "Doll",
+                "Squirrel",
+                "Wet",
+                "Lami",
+                "Anime",
+                "Sugaras / spiky",
+            ],
+            avoid_stylings=["Cat Eye", "Fox", "Eyeliner"],
+            recommended_curls=["CC", "M", "L+"],
+            avoid_curls=["J", "B", "C", "D", "L"],
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape=(
+                "szomorú/lefelé ívelő szem + kerek szem + mélyen ülő szem"
+            ),
+            review_status="approved",
+            confidence=0.82,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.CAUTION
+    assert result.requires_caution is True
+    assert result.guide_id == downturned_guide.id
+    assert result.guide_slug == "downturned+round+deep_set"
+    assert result.recommended_stylings == ["Wet", "Sugaras / spiky"]
+    assert result.recommended_curls == []
+    assert result.conditional_curls == ["C", "CC", "D", "M", "J", "B", "L", "L+"]
+    assert [recommendation.styling for recommendation in result.recommendations] == [
+        "Wet",
+        "Sugaras / spiky",
+    ]
+    assert all(
+        recommendation.recommended_curls == []
+        for recommendation in result.recommendations
+    )
+    assert all(
+        recommendation.conditional_curls == [
+            "C",
+            "CC",
+            "D",
+            "M",
+            "J",
+            "B",
+            "L",
+            "L+",
+        ]
+        for recommendation in result.recommendations
+    )
+    assert result.fallback_reason is None
+    assert any("Nincs teljes közös styling metszet" in warning for warning in result.warnings)
+    assert any("feltételes ívek" in warning for warning in result.warnings)
 
 
 def test_styling_recommendation_falls_back_without_approved_guide(
@@ -1863,7 +3414,7 @@ def test_styling_recommendation_falls_back_without_approved_guide(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="rejtett szemheju",
+            ai_suggested_eye_shape="rejtett szemhéjú",
             review_status="approved",
             confidence=0.88,
         )
@@ -1943,7 +3494,7 @@ def test_lashmap_draft_uses_selected_guide_recommendation(
             workspace_id=workspace_id,
             client_id=client_id,
             ai_suggested_eye_shape="mandula",
-            human_corrected_eye_shape="tavol ulo szem",
+            human_corrected_eye_shape="távol ülő szem",
             review_status="corrected",
             confidence=0.72,
         )
@@ -1991,7 +3542,7 @@ def test_lashmap_draft_returns_fallback_without_approved_guide(
             connection,
             workspace_id=workspace_id,
             client_id=client_id,
-            ai_suggested_eye_shape="rejtett szemheju",
+            ai_suggested_eye_shape="rejtett szemhéjú",
             review_status="approved",
             confidence=0.91,
         )
@@ -2031,7 +3582,7 @@ def test_lashmap_draft_endpoint_returns_structured_zones(
             workspace_id=workspace_id,
             client_id=client_id,
             ai_suggested_eye_shape="mandula",
-            human_corrected_eye_shape="tavol ulo szem",
+            human_corrected_eye_shape="távol ülő szem",
             review_status="corrected",
             confidence=0.74,
         )
@@ -2163,7 +3714,7 @@ def test_ai_smoke_test_endpoint_returns_structured_response(
         assert prompt == "Teszt"
         return AISmokeTestResult(
             answer="Rendben",
-            checklist=["Pydantic valasz"],
+            checklist=["Pydantic válasz"],
             confidence=0.88,
         )
 
@@ -2175,7 +3726,7 @@ def test_ai_smoke_test_endpoint_returns_structured_response(
     assert response.status_code == 200
     assert response.json() == {
         "answer": "Rendben",
-        "checklist": ["Pydantic valasz"],
+        "checklist": ["Pydantic válasz"],
         "confidence": 0.88,
     }
 
@@ -2199,7 +3750,7 @@ def test_pdf_page_analysis_endpoint_returns_structured_response(
             image_detail=payload.image_detail,
             summary="Strukturalt PDF oldal elemzes.",
             has_lashmap_diagram=True,
-            diagram_notes="Zonas abra latszik.",
+            diagram_notes="Zónas abra látszik.",
             extracted_items=[],
             warnings=[],
         )
@@ -2250,7 +3801,7 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
             side_profile_photo_id=22,
             status=AnalysisStatus.COMPLETED,
             image_detail=payload.image_detail,
-            photo_quality="A fotok elemzesre alkalmasak.",
+            photo_quality="A fotók elemzesre alkalmasak.",
             is_photo_suitable=True,
             needs_new_photo=False,
             retake_reasons=[],
@@ -2261,11 +3812,11 @@ def test_eye_photo_analysis_endpoint_accepts_multipart_uploads(
             reviewer_notes=None,
             features=EyePhotoFeatureSet(
                 ai_suggested_eye_shape="mandula",
-                eye_spacing="atlagos",
+                eye_spacing="átlagos",
                 outer_corner_direction="egyenes",
-                eyelid_state="nyitott szemhej",
-                orbital_depth="profil alapjan nem melyen ulo",
-                profile_depth_notes="Az oldalnezeti foto ertelmezheto.",
+                eyelid_state="nyitótt szemhéj",
+                orbital_depth="profil alapjan nem mélyen ülő",
+                profile_depth_notes="Az oldalnezeti fotó értelmezhető.",
             ),
             warnings=[],
         )
@@ -2328,9 +3879,9 @@ def test_eye_photo_analysis_detail_endpoint_returns_saved_analysis(
             reviewer_notes=None,
             features=EyePhotoFeatureSet(
                 ai_suggested_eye_shape="mandula",
-                eye_spacing="atlagos",
+                eye_spacing="átlagos",
                 outer_corner_direction="egyenes",
-                eyelid_state="nyitott szemhej",
+                eyelid_state="nyitótt szemhéj",
             ),
             warnings=[],
         )
@@ -2504,8 +4055,8 @@ def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(
         assert analysis_id == 12
         assert payload.workspace_id == 3
         assert payload.review_status == EyePhotoReviewStatus.CORRECTED
-        assert payload.human_corrected_eye_shape == "rejtett szemheju"
-        assert payload.reviewer_notes == "Szakmai javitas."
+        assert payload.human_corrected_eye_shape == "rejtett szemhéjú"
+        assert payload.reviewer_notes == "Szakmai javítás."
         readiness = EyePhotoAnalysisStylingReadiness(
             analysis_id=analysis_id,
             workspace_id=payload.workspace_id,
@@ -2539,17 +4090,17 @@ def test_eye_photo_analysis_review_endpoint_accepts_professional_correction(
         json={
             "workspace_id": 3,
             "review_status": "corrected",
-            "human_corrected_eye_shape": "rejtett szemheju",
-            "reviewer_notes": "Szakmai javitas.",
+            "human_corrected_eye_shape": "rejtett szemhéjú",
+            "reviewer_notes": "Szakmai javítás.",
         },
     )
 
     assert response.status_code == 200
     assert response.json()["review_status"] == "corrected"
-    assert response.json()["human_corrected_eye_shape"] == "rejtett szemheju"
+    assert response.json()["human_corrected_eye_shape"] == "rejtett szemhéjú"
     assert response.json()["styling_readiness"]["can_start_styling"] is True
     assert response.json()["styling_readiness"]["decision_basis"] == "human_corrected"
-    assert response.json()["styling_readiness"]["effective_eye_shape"] == "rejtett szemheju"
+    assert response.json()["styling_readiness"]["effective_eye_shape"] == "rejtett szemhéjú"
 
 
 def test_styling_recommendation_endpoint_returns_guide_based_response(
@@ -2572,7 +4123,7 @@ def test_styling_recommendation_endpoint_returns_guide_based_response(
             workspace_id=workspace_id,
             client_id=client_id,
             ai_suggested_eye_shape="mandula",
-            human_corrected_eye_shape="tavol ulo szem",
+            human_corrected_eye_shape="távol ülő szem",
             review_status="corrected",
             confidence=0.7,
         )
@@ -2587,6 +4138,9 @@ def test_styling_recommendation_endpoint_returns_guide_based_response(
             f"/ai/eye-photos/analyses/{analysis_id}/styling-recommendations",
             json={"workspace_id": workspace_id},
         )
+        detail_response = client.get(
+            f"/ai/eye-photos/analyses/{analysis_id}?workspace_id={workspace_id}",
+        )
     finally:
         get_settings.cache_clear()
 
@@ -2594,13 +4148,21 @@ def test_styling_recommendation_endpoint_returns_guide_based_response(
     payload = response.json()
     assert payload["status"] == "ready"
     assert payload["decision_basis"] == "human_corrected"
-    assert payload["effective_eye_shape"] == "tavol ulo szem"
+    assert payload["effective_eye_shape"] == "távol ülő szem"
     assert [item["styling"] for item in payload["recommendations"]] == [
         "Squirrel",
         "Doll",
     ]
     assert payload["source_pages"][0]["source_page"] >= 1
     assert payload["linked_knowledge_items"][0]["item_type"] == "curl_recommendation"
+    assert detail_response.status_code == 200
+    detail_payload = detail_response.json()
+    assert detail_payload["styling_recommendation"]["status"] == "ready"
+    assert detail_payload["styling_recommendation"]["effective_eye_shape"] == "távol ülő szem"
+    assert [
+        item["styling"]
+        for item in detail_payload["styling_recommendation"]["recommendations"]
+    ] == ["Squirrel", "Doll"]
 
 
 def test_lashmap_template_recommendation_ranks_matching_template_first(
@@ -2623,7 +4185,7 @@ def test_lashmap_template_recommendation_ranks_matching_template_first(
             workspace_id=workspace_id,
             client_id=client_id,
             ai_suggested_eye_shape="mandula",
-            human_corrected_eye_shape="tavol ulo szem",
+            human_corrected_eye_shape="távol ülő szem",
             review_status="corrected",
             confidence=0.72,
         )
@@ -2644,14 +4206,123 @@ def test_lashmap_template_recommendation_ranks_matching_template_first(
     assert result.recommendations
     first = result.recommendations[0]
     assert first.styling_type == StylingType.SQUIRREL
-    assert first.eye_shape_type == "wide_set"
+    assert first.eye_shape_type not in {"wide_set", "close_set"}
+    assert first.eye_distance_type == EyeDistanceType.WIDE_SET
     assert first.score >= 100
     assert len(first.zones) == 4
     assert first.zones[0].start_percent == 0
     assert first.zones[-1].end_percent == 100
+    assert first.is_asymmetric is False
+    assert first.left_zones is None
     assert first.warnings == [
-        "Beepitett technikai sablon: kezi szakmai finomitas szukseges."
+        "Beépített szimmetrikus kiinduló sablon: vendéghez kell finomítani."
     ]
+
+
+def test_lashmap_template_recommendation_uses_normal_eye_distance(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "almond",
+            recommended_stylings=["Squirrel", "Doll"],
+            avoid_stylings=[],
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "normal",
+            recommended_stylings=["Squirrel", "Doll"],
+            avoid_stylings=[],
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="mandula szem + normál szemköz",
+            review_status="corrected",
+            confidence=0.74,
+        )
+
+        result = create_lashmap_template_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=LashmapTemplateRecommendationRequest(
+                workspace_id=workspace_id,
+                selected_styling="Squirrel",
+            ),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == LashmapTemplateRecommendationStatus.READY
+    assert result.decision_basis == "human_corrected"
+    assert result.recommendations
+    first = result.recommendations[0]
+    assert first.styling_type == StylingType.SQUIRREL
+    assert first.eye_shape_type == EyeShapeType.ALMOND
+    assert first.eye_distance_type == EyeDistanceType.NORMAL
+    assert first.score >= 170
+
+
+def test_lashmap_template_recommendation_skips_asymmetric_eye_shape(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(
+            connection,
+            "asymmetric",
+            recommended_stylings=["Doll"],
+            avoid_stylings=[],
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="aszimmetrikus szem",
+            human_corrected_eye_shape=None,
+            review_status="approved",
+            confidence=0.82,
+        )
+
+        result = create_lashmap_template_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=LashmapTemplateRecommendationRequest(
+                workspace_id=workspace_id,
+                selected_styling="Doll",
+            ),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == LashmapTemplateRecommendationStatus.FALLBACK
+    assert result.recommendations == []
+    assert result.fallback_reason == (
+        "Aszimmetrikus szemformahoz nincs automatikus sablon. "
+        "Szerkessz vendégspecifikus lashmapet."
+    )
 
 
 def test_lashmap_template_recommendation_endpoint_blocks_unready_analysis(
@@ -2715,7 +4386,7 @@ def test_eye_photo_validation_report_endpoint_returns_summary(
         connection.execute(
             """
             INSERT INTO clients (workspace_id, name, email, phone, notes)
-            VALUES (?, 'Endpoint Masik Vendeg', NULL, NULL, NULL)
+            VALUES (?, 'Endpoint Masik Vendég', NULL, NULL, NULL)
             """,
             (workspace_id,),
         )

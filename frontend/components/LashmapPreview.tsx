@@ -1,6 +1,7 @@
 import type { Lashmap, LashmapZone } from "@/lib/lashmaps";
 
 type LashmapPreviewProps = {
+  eyeSide?: "right" | "left";
   lashmap: Lashmap;
 };
 
@@ -24,9 +25,10 @@ const ARC_WIDTH = 604;
 const ARC_BASE_Y = 246;
 const ARC_HEIGHT = 108;
 
-export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
+export function LashmapPreview({ eyeSide = "right", lashmap }: LashmapPreviewProps) {
   const zones = [...lashmap.zones].sort((a, b) => a.zone_index - b.zone_index);
   const baselinePath = buildArcPath();
+  const isMirrored = eyeSide === "left";
 
   return (
     <figure className="lashmap-preview" aria-label={`${lashmap.name} lashmap rajz`}>
@@ -39,7 +41,7 @@ export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
         >
           <title id={`lashmap-${lashmap.id}-title`}>{lashmap.name}</title>
           <desc id={`lashmap-${lashmap.id}-desc`}>
-            Strukturalt lashmap rajz zonavonalakkal, hosszakkal es ivekkel.
+            Strukturált lashmap rajz zónavonalakkal, hosszakkal és ívekkel.
           </desc>
 
           <rect className="lashmap-canvas" x="0" y="0" width="720" height="360" rx="18" />
@@ -48,7 +50,11 @@ export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
           <path className="lashmap-baseline" d={baselinePath} />
 
           {zones.map((zone) => (
-            <ZoneSegment key={zone.zone_index} zone={zone} />
+            <ZoneSegment
+              isMirrored={isMirrored}
+              key={zone.zone_index}
+              zone={zone}
+            />
           ))}
         </svg>
       </div>
@@ -57,21 +63,36 @@ export function LashmapPreview({ lashmap }: LashmapPreviewProps) {
   );
 }
 
-function ZoneSegment({ zone }: { zone: LashmapZone }) {
+function ZoneSegment({
+  isMirrored,
+  zone,
+}: {
+  isMirrored: boolean;
+  zone: LashmapZone;
+}) {
   const segments = buildLashSegments(zone);
   const hasSubzones = segments.length > 1;
 
   return (
     <g className="lashmap-zone-segment">
       {zone.zone_index === 1 ? (
-        <BoundaryLine className="lashmap-zone-boundary" percent={zone.start_percent} />
+        <BoundaryLine
+          className="lashmap-zone-boundary"
+          isMirrored={isMirrored}
+          percent={zone.start_percent}
+        />
       ) : null}
-      <BoundaryLine className="lashmap-zone-boundary" percent={zone.end_percent} />
+      <BoundaryLine
+        className="lashmap-zone-boundary"
+        isMirrored={isMirrored}
+        percent={zone.end_percent}
+      />
 
       {hasSubzones
         ? segments.slice(1).map((segment) => (
             <BoundaryLine
               className="lashmap-subzone-boundary"
+              isMirrored={isMirrored}
               key={`${zone.zone_index}-subzone-boundary-${segment.segment_index}`}
               percent={segment.start_percent}
             />
@@ -82,6 +103,7 @@ function ZoneSegment({ zone }: { zone: LashmapZone }) {
         <SegmentLabel
           curl={segment.curl}
           className={hasSubzones ? "lashmap-subzone-length-label" : "lashmap-zone-label"}
+          isMirrored={isMirrored}
           length={segment.length_mm}
           key={`${zone.zone_index}-length-${segment.segment_index}`}
           percent={(segment.start_percent + segment.end_percent) / 2}
@@ -93,12 +115,14 @@ function ZoneSegment({ zone }: { zone: LashmapZone }) {
 
 function BoundaryLine({
   className,
+  isMirrored,
   percent,
 }: {
   className: string;
+  isMirrored: boolean;
   percent: number;
 }) {
-  const { bottom, top } = guideLineAt(percent);
+  const { bottom, top } = guideLineAt(percent, isMirrored);
 
   return (
     <line
@@ -114,16 +138,18 @@ function BoundaryLine({
 function SegmentLabel({
   className,
   curl,
+  isMirrored,
   length,
   percent,
 }: {
   className: string;
   curl: string;
+  isMirrored: boolean;
   length: number;
   percent: number;
 }) {
-  const position = labelPointAt(percent);
-  const rotation = guideAngleAt(percent);
+  const position = labelPointAt(percent, isMirrored);
+  const rotation = guideAngleAt(percent, isMirrored);
 
   return (
     <text
@@ -177,8 +203,8 @@ function buildLashSegments(zone: LashmapZone): LashSegment[] {
   });
 }
 
-function pointAt(percent: number): Point {
-  const normalized = clamp(percent, 0, 100) / 100;
+function pointAt(percent: number, isMirrored: boolean): Point {
+  const normalized = visualPercent(percent, isMirrored) / 100;
   const x = ARC_LEFT + normalized * ARC_WIDTH;
   const y = ARC_BASE_Y - Math.sin(normalized * Math.PI) * ARC_HEIGHT;
   return {
@@ -187,9 +213,12 @@ function pointAt(percent: number): Point {
   };
 }
 
-function guideLineAt(percent: number): { bottom: Point; root: Point; top: Point } {
-  const root = pointAt(percent);
-  const radians = (guideAngleAt(percent) * Math.PI) / 180;
+function guideLineAt(
+  percent: number,
+  isMirrored: boolean,
+): { bottom: Point; root: Point; top: Point } {
+  const root = pointAt(percent, isMirrored);
+  const radians = (guideAngleAt(percent, isMirrored) * Math.PI) / 180;
   const topLength = 116;
   const bottomLength = 12;
   return {
@@ -205,16 +234,21 @@ function guideLineAt(percent: number): { bottom: Point; root: Point; top: Point 
   };
 }
 
-function labelPointAt(percent: number): Point {
-  const { root, top } = guideLineAt(percent);
+function labelPointAt(percent: number, isMirrored: boolean): Point {
+  const { root, top } = guideLineAt(percent, isMirrored);
   return {
     x: Number((root.x + (top.x - root.x) * 0.76).toFixed(1)),
     y: Number((root.y + (top.y - root.y) * 0.76).toFixed(1)),
   };
 }
 
-function guideAngleAt(percent: number) {
-  return ((clamp(percent, 0, 100) - 50) / 50) * 26;
+function guideAngleAt(percent: number, isMirrored: boolean) {
+  return ((visualPercent(percent, isMirrored) - 50) / 50) * 26;
+}
+
+function visualPercent(percent: number, isMirrored: boolean) {
+  const clamped = clamp(percent, 0, 100);
+  return isMirrored ? 100 - clamped : clamped;
 }
 
 function buildArcPath() {

@@ -19,9 +19,10 @@ import {
   stylingLabelByValue,
   type Lashmap,
 } from "@/lib/lashmaps";
+import { ClientLashmapActions } from "./ClientLashmapActions";
 
 export const metadata: Metadata = {
-  title: "Vendeg adatlap",
+  title: "Vendég adatlap",
 };
 
 type ClientIntegrationStatus = "unlinked" | "linked" | "imported" | "conflict";
@@ -99,16 +100,16 @@ const integrationStatusLabels: Record<ClientIntegrationStatus, string> = {
 
 const reviewStatusLabels: Record<ReviewStatus, string> = {
   pending_review: "Ellenorzesre var",
-  approved: "Jovahagyva",
-  corrected: "Javitva",
+  approved: "Jóváhagyva",
+  corrected: "Javítva",
   rejected: "Elutasitva",
 };
 
 const photoTypeLabels: Record<PhotoType, string> = {
   full_face: "Teljes arc",
-  eye_closeup: "Szemkozeli",
+  eye_closeup: "Szemközeli",
   side_profile: "Oldal/profil",
-  before: "Elotte",
+  before: "Előtte",
   after: "Utana",
 };
 
@@ -121,13 +122,13 @@ const photoTypeSortOrder: Record<PhotoType, number> = {
 };
 
 const decisionBasisLabels: Record<string, string> = {
-  human_approved: "AI javaslat jovahagyva",
-  human_corrected: "Emberi javitas",
-  high_confidence_unreviewed: "Magas bizonyossagu, review nelkul",
+  human_approved: "AI javaslat jóváhagyva",
+  human_corrected: "Emberi javítás",
+  high_confidence_unreviewed: "Magas bizonyosságu, review nelkul",
   pending_review: "Review-re var",
   rejected: "Elutasitva",
-  needs_new_photo: "Uj foto kell",
-  missing_eye_shape: "Hianyzo szemforma",
+  needs_new_photo: "Új fotó kell",
+  missing_eye_shape: "Hiányzó szemforma",
 };
 
 export default async function ClientDetailPage({ params }: ClientPageProps) {
@@ -142,7 +143,7 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
         fetchClientAnalyses(clientId),
       ])
     : [
-        { client: null, error: "Ervenytelen vendeg azonosito." },
+        { client: null, error: "Ervenytelen vendég azonosító." },
         { photos: [], error: null },
         { lashmaps: [], error: null },
         { analyses: [], error: null },
@@ -156,12 +157,12 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
   return (
     <main className="admin-shell client-detail-shell" aria-labelledby="client-title">
       <header className="admin-header">
-        <Link className="admin-back-link" href="/vendegek" aria-label="Vissza a vendegekhez">
+        <Link className="admin-back-link" href="/vendegek" aria-label="Vissza a vendégekhez">
           <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
         </Link>
         <div>
-          <p className="eyebrow">Vendeg adatlap</p>
-          <h1 id="client-title">{client?.name ?? "Vendeg"}</h1>
+          <p className="eyebrow">Vendég adatlap</p>
+          <h1 id="client-title">{client?.name ?? "Vendég"}</h1>
         </div>
         <div className="admin-count" aria-label="Lashmapek">
           <strong>{lashmaps.length}</strong>
@@ -172,7 +173,7 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
       {error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Vendeg nem elerheto</h2>
+          <h2>Vendég nem elérhető</h2>
           <p>{error}</p>
         </section>
       ) : client ? (
@@ -211,11 +212,11 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
             <section className="client-profile-panel" aria-labelledby="client-link-title">
               <div className="client-section-heading">
                 <Link2 aria-hidden="true" size={18} strokeWidth={1.9} />
-                <h2 id="client-link-title">Vendegkezelo kapcsolat</h2>
+                <h2 id="client-link-title">Vendégkezelő kapcsolat</h2>
               </div>
               <dl className="client-data-list">
                 <div>
-                  <dt>Statusz</dt>
+                  <dt>Státusz</dt>
                   <dd>
                     <span className={`client-link-status status-${client.integration_status}`}>
                       {integrationStatusLabels[client.integration_status]}
@@ -223,11 +224,11 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
                   </dd>
                 </div>
                 <div>
-                  <dt>Forras</dt>
+                  <dt>Forrás</dt>
                   <dd>{client.external_source ?? "-"}</dd>
                 </div>
                 <div>
-                  <dt>Vendeg ID</dt>
+                  <dt>Vendég ID</dt>
                   <dd>{client.external_client_id ?? "-"}</dd>
                 </div>
                 <div>
@@ -242,34 +243,34 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
             </section>
           </section>
 
-          <section className="client-actions-row" aria-label="Vendeg muveletek">
+          <section className="client-actions-row" aria-label="Vendég műveletek">
             <Link className="review-action-button" href={`/elemzes?client_id=${client.id}`}>
               <Camera aria-hidden="true" size={15} strokeWidth={1.9} />
-              Uj elemzes
+              Új elemzés
             </Link>
           </section>
 
           <section className="client-analysis-section" aria-labelledby="client-analyses-title">
             <div className="client-section-heading">
               <Eye aria-hidden="true" size={18} strokeWidth={1.9} />
-              <h2 id="client-analyses-title">AI elemzesek</h2>
+              <h2 id="client-analyses-title">AI elemzések</h2>
             </div>
             {photoError ? (
               <p className="review-message error">
-                A fotok nem tolthetok be az elemzesekhez: {photoError}
+                A fotók nem tolthetok be az elemzésekhez: {photoError}
               </p>
             ) : null}
             {analysisError ? (
               <section className="admin-empty-state" aria-live="polite">
                 <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-                <h2>Elemzes lista nem elerheto</h2>
+                <h2>Elemzés lista nem elérhető</h2>
                 <p>{analysisError}</p>
               </section>
             ) : analyses.length === 0 ? (
               <section className="admin-empty-state" aria-live="polite">
                 <Eye aria-hidden="true" size={22} strokeWidth={1.9} />
-                <h2>Meg nincs AI elemzes</h2>
-                <p>A vendeghez inditott fotoelemzesek itt jelennek meg.</p>
+                <h2>Meg nincs AI elemzés</h2>
+                <p>A vendéghez inditott fotóelemzések itt jelennek meg.</p>
               </section>
             ) : (
               <div className="client-analysis-list">
@@ -277,9 +278,8 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
                   const analysisPhotos =
                     photosByAnalysisId.get(analysis.analysis_id) ?? [];
                   return (
-                    <Link
+                    <article
                       className="client-analysis-card"
-                      href={`/elemzes?client_id=${client.id}&analysis_id=${analysis.analysis_id}`}
                       key={analysis.analysis_id}
                     >
                       <div className="client-analysis-card-main">
@@ -293,31 +293,38 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
                           </span>
                           {analysis.needs_new_photo ? (
                             <span className="knowledge-status status-rejected">
-                              Uj foto kell
+                              Új fotó kell
                             </span>
                           ) : null}
                           {analysis.ai_human_mismatch ? (
                             <span className="knowledge-status status-needs_revision">
-                              AI/ember elteres
+                              AI/ember eltérés
                             </span>
                           ) : null}
                         </div>
-                        <h3>Elemzes #{analysis.analysis_id}</h3>
+                        <h3>
+                          <Link
+                            className="client-analysis-title-link"
+                            href={`/elemzes?client_id=${client.id}&analysis_id=${analysis.analysis_id}`}
+                          >
+                            Elemzés #{analysis.analysis_id}
+                          </Link>
+                        </h3>
                         <dl className="client-analysis-facts">
                           <div>
                             <dt>Datum</dt>
                             <dd>{formatAnalysisDate(analysis.created_at)}</dd>
                           </div>
                           <div>
-                            <dt>Dontesi szemforma</dt>
-                            <dd>{analysis.effective_eye_shape ?? "nincs dontes"}</dd>
+                            <dt>Döntési szemforma</dt>
+                            <dd>{analysis.effective_eye_shape ?? "nincs döntés"}</dd>
                           </div>
                           <div>
-                            <dt>Bizonyossag</dt>
+                            <dt>Bizonyosság</dt>
                             <dd>{formatConfidence(analysis.confidence)}</dd>
                           </div>
                           <div>
-                            <dt>Allapot</dt>
+                            <dt>Állapot</dt>
                             <dd>
                               {decisionBasisLabels[analysis.decision_basis] ??
                                 analysis.decision_basis}
@@ -327,28 +334,46 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
                         {analysisPhotos.length > 0 ? (
                           <div
                             className="client-analysis-photo-block"
-                            aria-label={`Elemzes #${analysis.analysis_id} fotoi`}
+                            aria-label={`Elemzés #${analysis.analysis_id} fotói`}
                           >
-                            <span className="client-analysis-photo-title">Fotok</span>
+                            <span className="client-analysis-photo-title">Fotók</span>
                             <div className="client-analysis-photo-list">
                               {analysisPhotos.map((photo) => (
-                                <div
+                                <a
                                   className="client-analysis-photo-row"
+                                  href={clientPhotoImageUrl(client, photo)}
                                   key={photo.id}
+                                  rel="noreferrer"
+                                  target="_blank"
                                 >
-                                  <span>{photoTypeLabels[photo.photo_type]}</span>
-                                  <strong>
-                                    {photo.original_filename ?? `Foto #${photo.id}`}
-                                  </strong>
+                                  <span className="client-analysis-photo-thumb">
+                                    <img
+                                      alt={`${photoTypeLabels[photo.photo_type]} előnézet`}
+                                      loading="lazy"
+                                      src={clientPhotoImageUrl(client, photo)}
+                                    />
+                                  </span>
+                                  <span className="client-analysis-photo-copy">
+                                    <span>{photoTypeLabels[photo.photo_type]}</span>
+                                    <strong>
+                                      {photo.original_filename ?? "Előnézet"}
+                                    </strong>
+                                  </span>
                                   <small>{formatFileSize(photo.size_bytes)}</small>
-                                </div>
+                                </a>
                               ))}
                             </div>
                           </div>
                         ) : null}
                       </div>
-                      <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
-                    </Link>
+                      <Link
+                        className="client-analysis-open-link"
+                        href={`/elemzes?client_id=${client.id}&analysis_id=${analysis.analysis_id}`}
+                        aria-label={`Elemzés #${analysis.analysis_id} megnyitása`}
+                      >
+                        <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
+                      </Link>
+                    </article>
                   );
                 })}
               </div>
@@ -360,17 +385,28 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
               <Sparkles aria-hidden="true" size={18} strokeWidth={1.9} />
               <h2 id="client-lashmaps-title">Mentett lashmapek</h2>
             </div>
+            <ClientLashmapActions
+              analyses={analyses.map((analysis) => ({
+                analysis_id: analysis.analysis_id,
+                can_start_styling: analysis.can_start_styling,
+                created_at: analysis.created_at,
+                effective_eye_shape: analysis.effective_eye_shape,
+                review_status: analysis.review_status,
+              }))}
+              clientId={client.id}
+              workspaceId={client.workspace_id}
+            />
             {lashmapError ? (
               <section className="admin-empty-state" aria-live="polite">
                 <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-                <h2>Lashmap lista nem elerheto</h2>
+                <h2>Lashmap lista nem elérhető</h2>
                 <p>{lashmapError}</p>
               </section>
             ) : lashmaps.length === 0 ? (
               <section className="admin-empty-state" aria-live="polite">
                 <Sparkles aria-hidden="true" size={22} strokeWidth={1.9} />
                 <h2>Meg nincs lashmap</h2>
-                <p>Az elemzesbol vagy a sablontarbol mentett lashmapek itt jelennek meg.</p>
+                <p>Az elemzésbol vagy a sablontárbol mentett lashmapek itt jelennek meg.</p>
               </section>
             ) : (
               <div className="client-lashmap-list">
@@ -390,7 +426,7 @@ export default async function ClientDetailPage({ params }: ClientPageProps) {
                         </span>
                       </div>
                       <h3>{lashmap.name}</h3>
-                      <p>{lashmap.notes ?? `${lashmap.zones.length} fozona`}</p>
+                      <p>{lashmap.notes ?? `${lashmap.zones.length} főzóna`}</p>
                     </div>
                     <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
                   </Link>
@@ -413,12 +449,12 @@ async function fetchClient(
   try {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) {
-      return { client: null, error: `API valasz: ${response.status}` };
+      return { client: null, error: `API válasz: ${response.status}` };
     }
     const client = (await response.json()) as ClientProfile;
     return { client, error: null };
   } catch {
-    return { client: null, error: "A FastAPI backend jelenleg nem valaszol." };
+    return { client: null, error: "A FastAPI backend jelenleg nem válaszol." };
   }
 }
 
@@ -432,12 +468,12 @@ async function fetchClientPhotos(
   try {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) {
-      return { photos: [], error: `API valasz: ${response.status}` };
+      return { photos: [], error: `API válasz: ${response.status}` };
     }
     const photos = (await response.json()) as ClientPhoto[];
     return { photos, error: null };
   } catch {
-    return { photos: [], error: "A FastAPI backend jelenleg nem valaszol." };
+    return { photos: [], error: "A FastAPI backend jelenleg nem válaszol." };
   }
 }
 
@@ -452,12 +488,12 @@ async function fetchClientAnalyses(
   try {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) {
-      return { analyses: [], error: `API valasz: ${response.status}` };
+      return { analyses: [], error: `API válasz: ${response.status}` };
     }
     const report = (await response.json()) as ClientAnalysisReport;
     return { analyses: report.items, error: null };
   } catch {
-    return { analyses: [], error: "A FastAPI backend jelenleg nem valaszol." };
+    return { analyses: [], error: "A FastAPI backend jelenleg nem válaszol." };
   }
 }
 
@@ -471,12 +507,12 @@ async function fetchClientLashmaps(
   try {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) {
-      return { lashmaps: [], error: `API valasz: ${response.status}` };
+      return { lashmaps: [], error: `API válasz: ${response.status}` };
     }
     const lashmaps = (await response.json()) as Lashmap[];
     return { lashmaps, error: null };
   } catch {
-    return { lashmaps: [], error: "A FastAPI backend jelenleg nem valaszol." };
+    return { lashmaps: [], error: "A FastAPI backend jelenleg nem válaszol." };
   }
 }
 
@@ -520,6 +556,12 @@ function groupPhotosByAnalysisId(photos: ClientPhoto[]): Map<number, ClientPhoto
     grouped.set(photo.source_analysis_id, existing);
   }
   return grouped;
+}
+
+function clientPhotoImageUrl(client: ClientProfile, photo: ClientPhoto): string {
+  const url = new URL(`/clients/${client.id}/photos/${photo.id}/image`, API_BASE_URL);
+  url.searchParams.set("workspace_id", String(client.workspace_id));
+  return url.toString();
 }
 
 function formatFileSize(sizeBytes?: number | null): string {

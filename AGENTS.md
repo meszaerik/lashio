@@ -1,7 +1,7 @@
-# Dreamlashes ONE - Agent Utmutato
+# Lashio - Agent Utmutato
 
 ## Projekt
-Dreamlashes ONE egy mobilra optimalizalt webapp/PWA muszempilla szakembereknek es szalonoknak. A rendszer fotoelemzesbol, sajat oktatasi anyagokra epulo szakmai tudasbazisbol, styling ajanlasbol es szerkesztheto lashmapekbol all.
+Lashio egy mobilra optimalizalt webapp/PWA muszempilla szakembereknek es szalonoknak. A rendszer fotoelemzesbol, sajat oktatasi anyagokra epulo szakmai tudasbazisbol, styling ajanlasbol es szerkesztheto lashmapekbol all. A Dreamlashes ONE a korabbi munkanev / lokalis projektnev.
 
 ## Forrasdokumentumok
 Munka elott olvasd el ezeket:
@@ -16,12 +16,17 @@ Munka elott olvasd el ezeket:
 Ezek a projekt donteseinek forrasai. Ha a beszélgetes es a dokumentumok elternek, kerj pontosítast vagy frissitsd a megfelelo dokumentumot.
 
 ## Fontos Termekdontesek
+- Publikus appnev: Lashio.
+- Regisztralt domainek: `lashio.hu`, `lashio.eu`, `lashio.app`.
 - Eloszor lokalis szakmai prototipust epitunk.
 - A PDF-ek es abrak mely elemzese az MVP magja.
 - Az AI nem talalgathat altalanos tudasbol: csak strukturalt, jovahagyott szakmai tudasra tamaszkodhat.
 - Minden PDF-bol kinyert szabaly alapbol `ellenorzesre var` statuszu.
 - Eles ajanlas csak emberileg jovahagyott tudasbol keszulhet.
 - Lashmapet nem szabadkezes AI-kepkent tarolunk, hanem strukturalt adatknt: zonak, hosszak, ivek, jegyzetek.
+- Eredeti vendegfoto csak atmeneti feldolgozasi fajl: az elemzesi folyamat lezarasakor automatikusan torlodik.
+- Tartosan strukturalt elemzes, dontesi szemforma, lashmap, jegyzet es legfeljebb kis thumbnail maradhat.
+- Vendegfoto nem hasznalhato AI trainingre, sajat modell tanitasara vagy termekfejlesztesre; erre csak szemelyhez nem kotheto, aggregalt vagy anonimizalt strukturalt elemzesi/lashmap adatok hasznalhatok.
 - Eloszor mobil webapp/PWA keszul, nem natív iOS/Android app.
 - Eles infrastruktura iranya: Hetzner Cloud VPS, self-hosted PostgreSQL, Caddy, Cloudflare.
 
@@ -29,6 +34,7 @@ Ezek a projekt donteseinek forrasai. Ha a beszélgetes es a dokumentumok elterne
 - API kulcs, token, jelszo es barmilyen secret nem kerulhet gitbe.
 - A valodi `.env` fajl lokalis marad.
 - Vendegfotok, szemkozeli kepek, PDF-ek, renderelt PDF-oldalak es lokalis adatbazisok nem kerulhetnek gitbe.
+- Eredeti vendegfotok nem kerulhetnek tartos backupba vagy fejlesztesi/training adatkeszletbe.
 - Az oktatasi PDF-ek sajat szakmai anyagok, alapbol lokalisan kezelendok.
 - OpenAI API kulcs csak backend oldalon hasznalhato.
 

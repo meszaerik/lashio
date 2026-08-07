@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Dreamlashes ONE",
-    short_name: "Dreamlashes",
+    name: "Lashio",
+    short_name: "Lashio",
     description: "Mobil webapp muszempilla styling szakmai munkafolyamatokhoz.",
     start_url: "/",
     scope: "/",

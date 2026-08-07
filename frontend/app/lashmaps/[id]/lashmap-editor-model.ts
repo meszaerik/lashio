@@ -46,7 +46,7 @@ export function validateDraft(draft: Lashmap): ValidationResult {
   if (!name) {
     return {
       ok: false,
-      message: "A lashmap neve nem lehet ures.",
+      message: "A lashmap neve nem lehet üres.",
     };
   }
 
@@ -106,36 +106,36 @@ export function validateZones(
   sideLabel: string,
 ): string | null {
   if (zones.length !== MAIN_ZONE_COUNT) {
-    return `A ${sideLabel} lashmap pontosan 4 fozonabol all.`;
+    return `A ${sideLabel} lashmap pontosan 4 főzónából áll.`;
   }
 
   for (const zone of zones) {
     if (!zone.curl) {
-      return `A ${sideLabel} minden fozonajahoz iv szukseges.`;
+      return `A ${sideLabel} minden főzónájához ív szükséges.`;
     }
     if (zone.start_percent < 0 || zone.end_percent > 100) {
-      return `A ${sideLabel} zonahatarainak 0 es 100 kozott kell maradniuk.`;
+      return `A ${sideLabel} zónahatárainak 0 és 100 között kell maradniuk.`;
     }
     if (zone.end_percent <= zone.start_percent) {
-      return `A ${sideLabel} minden zonajanak vege nagyobb legyen a kezdetenel.`;
+      return `A ${sideLabel} minden zónájának vége nagyobb legyen a kezdeténél.`;
     }
     if (zone.length_mm <= 0 || zone.length_mm > 25) {
-      return `A ${sideLabel} hossza 0 es 25 mm kozott lehet.`;
+      return `A ${sideLabel} hossza 0 és 25 mm között lehet.`;
     }
 
     if (zone.subzones.length > MAX_SUBZONES_PER_ZONE) {
-      return `A ${sideLabel} egy fozonajaban maximum 10 alzona lehet.`;
+      return `A ${sideLabel} egy főzónájában maximum 10 alzóna lehet.`;
     }
     if (zone.subzones.length === 1) {
-      return `A ${sideLabel} alzonazasanal legalabb 2 alzona szukseges.`;
+      return `A ${sideLabel} alzónázásánál legalább 2 alzóna szükséges.`;
     }
 
     for (const subzone of zone.subzones) {
       if (!subzone.curl) {
-        return `A ${sideLabel} minden alzonajahoz iv szukseges.`;
+        return `A ${sideLabel} minden alzónájához ív szükséges.`;
       }
       if (subzone.length_mm <= 0 || subzone.length_mm > 25) {
-        return `A ${sideLabel} alzona hossza 0 es 25 mm kozott lehet.`;
+        return `A ${sideLabel} alzóna hossza 0 és 25 mm között lehet.`;
       }
     }
   }
@@ -215,7 +215,7 @@ export function cloneZones(zones: LashmapZone[]): LashmapZone[] {
 }
 
 export function formatZoneLabel(zoneIndex: number) {
-  return `${zoneIndex}. zona`;
+  return `${zoneIndex}. zóna`;
 }
 
 export function formatSubzoneLabel(zoneIndex: number, subzoneIndex: number) {

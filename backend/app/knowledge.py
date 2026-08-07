@@ -616,8 +616,8 @@ def get_knowledge_admin_review_report(
             KnowledgeReviewIssue(
                 issue_type=KnowledgeReviewIssueType.MISSING_REQUIRED_TYPE,
                 severity=KnowledgeReviewIssueSeverity.ACTION,
-                title=f"Hianyzo minimum tipus: {item_type.value}",
-                message="A 4.4 styling ajanlas elott ebbol a tipusbol kell legalabb egy jovahagyott elem.",
+                title=f"Hiányzó minimum tipus: {item_type.value}",
+                message="A 4.4 styling ajánlás elott ebbol a tipusbol kell legalabb egy jóváhagyott elem.",
                 item_type=item_type,
             )
         )
@@ -634,8 +634,8 @@ def get_knowledge_admin_review_report(
                     item,
                     issue_type=KnowledgeReviewIssueType.MISSING_SOURCE_QUOTE,
                     severity=KnowledgeReviewIssueSeverity.ACTION,
-                    title="Hianyzo forras idezet",
-                    message="Approved elemnel legyen ellenorizheto source_quote a forrasoldalrol.",
+                    title="Hiányzó forrás idézet",
+                    message="Approved elemnel legyen ellenőrizhető source_quote a forrásoldalrol.",
                 )
             )
         elif len(source_quote) < 18:
@@ -644,8 +644,8 @@ def get_knowledge_admin_review_report(
                     item,
                     issue_type=KnowledgeReviewIssueType.WEAK_SOURCE_QUOTE,
                     severity=KnowledgeReviewIssueSeverity.WARNING,
-                    title="Tul rovid forras idezet",
-                    message="Az idezet tul rovid ahhoz, hogy kenyelmesen visszaellenorizheto legyen.",
+                    title="Túl rövid forrás idézet",
+                    message="Az idézet túl rövid ahhoz, hogy kényelmesen visszaellenőrizhető legyen.",
                 )
             )
         if len(body) < 70:
@@ -654,8 +654,8 @@ def get_knowledge_admin_review_report(
                     item,
                     issue_type=KnowledgeReviewIssueType.APPROVED_TOO_SHORT,
                     severity=KnowledgeReviewIssueSeverity.WARNING,
-                    title="Tul rovid approved tartalom",
-                    message="A szabaly valoszinuleg pontositasra szorul: legyen benne dontesi feltetel vagy szakmai kontextus.",
+                    title="Túl rövid approved tartalom",
+                    message="A szabaly valoszinuleg pontosításra szorul: legyen benne döntési feltetel vagy szakmai kontextus.",
                 )
             )
 
@@ -667,7 +667,7 @@ def get_knowledge_admin_review_report(
                 issue_type=KnowledgeReviewIssueType.DUPLICATE_APPROVED_TITLE,
                 severity=KnowledgeReviewIssueSeverity.WARNING,
                 title="Duplikacio gyanus approved cim",
-                message=f"{len(duplicate_items)} jovahagyott elem azonos vagy nagyon hasonlo cimmel szerepel.",
+                message=f"{len(duplicate_items)} jóváhagyott elem azonos vagy nagyon hasonlo cimmel szerepel.",
                 related_item_ids=[item.id for item in duplicate_items],
             )
         )
@@ -689,7 +689,7 @@ def get_knowledge_admin_review_report(
                 issue_type=KnowledgeReviewIssueType.PENDING_REVIEW,
                 severity=KnowledgeReviewIssueSeverity.ACTION,
                 title="Ellenorzesre var",
-                message="Szakmai/admin dontes kell: approved, needs_revision vagy rejected.",
+                message="Szakmai/admin döntés kell: approved, needs_revision vagy rejected.",
             )
         )
     for item in needs_revision_items:
@@ -698,8 +698,8 @@ def get_knowledge_admin_review_report(
                 item,
                 issue_type=KnowledgeReviewIssueType.NEEDS_REVISION,
                 severity=KnowledgeReviewIssueSeverity.ACTION,
-                title="Javitando tudaselem",
-                message="At kell irni, szet kell bontani, vagy pontosabb forrasidezetet kell adni.",
+                title="Javítandó tudáselem",
+                message="At kell irni, szet kell bontani, vagy pontosabb forrásidézetet kell adni.",
             )
         )
     for item in rejected_items:
@@ -708,8 +708,8 @@ def get_knowledge_admin_review_report(
                 item,
                 issue_type=KnowledgeReviewIssueType.REJECTED,
                 severity=KnowledgeReviewIssueSeverity.INFO,
-                title="Elutasitott tudaselem",
-                message="Nem hasznalhato 4.4 dontesi alapnak; csak audit miatt latszik a riportban.",
+                title="Elutasitott tudáselem",
+                message="Nem használható 4.4 döntési alapnak; csak audit miatt látszik a riportban.",
             )
         )
 
@@ -840,7 +840,7 @@ def _read_page_count_with_pymupdf(pdf_path: Path) -> int | None:
 def _read_page_count_with_pdfinfo(pdf_path: Path) -> int:
     pdfinfo_path = shutil.which("pdfinfo")
     if pdfinfo_path is None:
-        raise RuntimeError("Install PyMuPDF or Poppler pdfinfo to read PDF page counts.")
+        raise RuntimeError("Install PyMuPDF or Poppler pdfinfő to read PDF page counts.")
 
     completed = subprocess.run(
         [pdfinfo_path, str(pdf_path)],
@@ -855,7 +855,7 @@ def _read_page_count_with_pdfinfo(pdf_path: Path) -> int:
         if line.startswith("Pages:"):
             return int(line.removeprefix("Pages:").strip())
 
-    raise RuntimeError(f"Could not find page count in pdfinfo output for {pdf_path}.")
+    raise RuntimeError(f"Could not find page count in pdfinfő output for {pdf_path}.")
 
 
 def _extract_with_page_text_extractor(

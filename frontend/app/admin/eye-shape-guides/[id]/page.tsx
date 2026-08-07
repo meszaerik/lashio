@@ -8,11 +8,12 @@ import {
   ApprovedKnowledgeItem,
   EyeShapeGuide,
   buildApiUrl,
+  guideCategoryLabelForEyeShapeType,
 } from "@/lib/eye-shape-guides";
 import { EyeShapeGuideEditor } from "./EyeShapeGuideEditor";
 
 export const metadata: Metadata = {
-  title: "Szemforma utmutato",
+  title: "Útmutató szerkesztése",
 };
 
 type EyeShapeGuideDetailPageProps = {
@@ -36,24 +37,27 @@ export default async function EyeShapeGuideDetailPage({
     fetchEyeShapeGuide(guideId),
     fetchApprovedKnowledgeItems(knowledgeQuery),
   ]);
+  const guideCategoryLabel = guideResult.guide
+    ? guideCategoryLabelForEyeShapeType(guideResult.guide.eye_shape_type)
+    : "Útmutató";
 
   return (
     <main className="admin-shell guide-shell" aria-labelledby="eye-shape-guide-detail-title">
       <header className="admin-header">
         <Link
-          aria-label="Vissza a szemforma utmutatokhoz"
+          aria-label="Vissza az útmutatókhoz"
           className="admin-back-link"
           href="/admin/eye-shape-guides"
         >
           <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
         </Link>
         <div>
-          <p className="eyebrow">Szemforma utmutato</p>
+          <p className="eyebrow">{guideCategoryLabel}</p>
           <h1 id="eye-shape-guide-detail-title">
             {guideResult.guide?.name_hu ?? "Guide"}
           </h1>
         </div>
-        <div className="admin-count" aria-label="Azonosito">
+        <div className="admin-count" aria-label="Azonosító">
           <strong>#{guideId}</strong>
           <span>ID</span>
         </div>
@@ -62,7 +66,7 @@ export default async function EyeShapeGuideDetailPage({
       {guideResult.error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Szemforma utmutato nem elerheto</h2>
+          <h2>Útmutató nem elérhető</h2>
           <p>{guideResult.error}</p>
         </section>
       ) : guideResult.guide ? (
@@ -72,13 +76,13 @@ export default async function EyeShapeGuideDetailPage({
               <div className="knowledge-next-task-copy">
                 <AlertTriangle aria-hidden="true" size={19} strokeWidth={1.9} />
                 <div>
-                  <span>Approved tudastar</span>
-                  <strong>Kereses nem elerheto</strong>
+                  <span>Approved tudástár</span>
+                  <strong>Keresés nem elérhető</strong>
                   <p>{approvedKnowledgeResult.error}</p>
                 </div>
               </div>
               <Link className="review-action-button" href="/admin/knowledge">
-                Tudastar
+                Tudástár
               </Link>
             </section>
           ) : approvedKnowledgeResult.items.length === 0 ? (
@@ -86,22 +90,22 @@ export default async function EyeShapeGuideDetailPage({
               <div className="knowledge-next-task-copy">
                 <FileText aria-hidden="true" size={19} strokeWidth={1.9} />
                 <div>
-                  <span>Approved tudastar</span>
-                  <strong>Nincs valaszthato approved elem</strong>
+                  <span>Approved tudástár</span>
+                  <strong>Nincs választható approved elem</strong>
                   <p>
                     {knowledgeQuery
-                      ? "A keresesi kifejezesre nincs approved talalat."
-                      : "A kapcsolashoz eloszor approved tudaselem kell."}
+                      ? "A keresési kifejezésre nincs approved találat."
+                      : "A kapcsoláshoz először approved tudáselem kell."}
                   </p>
                 </div>
               </div>
               <Link className="review-action-button" href="/admin/knowledge">
-                Tudastar
+                Tudástár
               </Link>
             </section>
           ) : null}
 
-          <section className="guide-detail-grid" aria-label="Szemforma utmutato szerkesztes">
+          <section className="guide-detail-grid" aria-label="Útmutató szerkesztése">
             <EyeShapeGuideEditor
               apiBaseUrl={API_BASE_URL}
               approvedKnowledgeItems={approvedKnowledgeResult.items}
@@ -125,13 +129,13 @@ async function fetchEyeShapeGuide(
     if (response.status === 404) {
       return {
         guide: null,
-        error: "Ez a szemforma utmutato nem talalhato.",
+        error: "Ez az útmutató nem található.",
       };
     }
     if (!response.ok) {
       return {
         guide: null,
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const guide = (await response.json()) as EyeShapeGuide;
@@ -139,7 +143,7 @@ async function fetchEyeShapeGuide(
   } catch {
     return {
       guide: null,
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -158,7 +162,7 @@ async function fetchApprovedKnowledgeItems(
     if (!response.ok) {
       return {
         items: [],
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const items = (await response.json()) as ApprovedKnowledgeItem[];
@@ -166,7 +170,7 @@ async function fetchApprovedKnowledgeItems(
   } catch {
     return {
       items: [],
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }

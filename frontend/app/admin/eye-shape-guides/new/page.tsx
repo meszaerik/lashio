@@ -6,7 +6,7 @@ import { API_BASE_URL } from "@/lib/eye-shape-guides";
 import { EyeShapeGuideCreateForm } from "./EyeShapeGuideCreateForm";
 
 export const metadata: Metadata = {
-  title: "Uj szemforma utmutato",
+  title: "Új útmutató",
 };
 
 export default function NewEyeShapeGuidePage() {
@@ -14,19 +14,19 @@ export default function NewEyeShapeGuidePage() {
     <main className="admin-shell guide-shell" aria-labelledby="new-eye-shape-guide-title">
       <header className="admin-header">
         <Link
-          aria-label="Vissza a szemforma utmutatokhoz"
+          aria-label="Vissza az útmutatókhoz"
           className="admin-back-link"
           href="/admin/eye-shape-guides"
         >
           <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
         </Link>
         <div>
-          <p className="eyebrow">Szemforma utmutato</p>
-          <h1 id="new-eye-shape-guide-title">Uj guide</h1>
+          <p className="eyebrow">Szakmai útmutató</p>
+          <h1 id="new-eye-shape-guide-title">Új útmutató</h1>
         </div>
-        <div className="admin-count" aria-label="Muvelet">
+        <div className="admin-count" aria-label="Művelet">
           <Plus aria-hidden="true" size={21} strokeWidth={1.9} />
-          <span>uj</span>
+          <span>új</span>
         </div>
       </header>
 

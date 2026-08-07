@@ -49,7 +49,9 @@ class StylingType(StrEnum):
 
 
 class EyeShapeType(StrEnum):
+    ALMOND = "almond"
     FLAT_ALMOND = "flat_almond"
+    NORMAL_ALMOND = "normal_almond"
     ROUND_ALMOND = "round_almond"
     ROUND = "round"
     HOODED = "hooded"
@@ -62,6 +64,12 @@ class EyeShapeType(StrEnum):
     SMALL_NARROW = "small_narrow"
     ASYMMETRIC = "asymmetric"
     LOW_BROW = "low_brow"
+
+
+class EyeDistanceType(StrEnum):
+    CLOSE_SET = "close_set"
+    NORMAL = "normal"
+    WIDE_SET = "wide_set"
 
 
 class KnowledgeItemStatus(StrEnum):
@@ -158,6 +166,7 @@ class ExtractedPageStatus(StrEnum):
 class AIUsageFeature(StrEnum):
     SMOKE_TEST = "smoke_test"
     PDF_PAGE_ANALYSIS = "pdf_page_analysis"
+    EYE_PHOTO_ROLE_VALIDATION = "eye_photo_role_validation"
     EYE_PHOTO_ANALYSIS = "eye_photo_analysis"
     STYLING_RECOMMENDATION = "styling_recommendation"
     LASHMAP_GENERATION = "lashmap_generation"
@@ -354,6 +363,13 @@ class AIPDFPageAnalysisResponse(BaseModel):
 
 class EyePhotoFeatureSet(BaseModel):
     ai_suggested_eye_shape: str = Field(min_length=1, max_length=160)
+    primary_eye_shape: str | None = Field(default=None, max_length=160)
+    eye_shape_category: str | None = Field(default=None, max_length=160)
+    almond_variant: str | None = Field(default=None, max_length=120)
+    secondary_traits: list[str] = Field(default_factory=list, max_length=8)
+    eye_distance_category: str | None = Field(default=None, max_length=120)
+    eyelid_category: str | None = Field(default=None, max_length=120)
+    eye_depth_category: str | None = Field(default=None, max_length=120)
     eye_spacing: str = Field(min_length=1, max_length=160)
     outer_corner_direction: str = Field(min_length=1, max_length=160)
     eyelid_state: str = Field(min_length=1, max_length=160)
@@ -394,6 +410,30 @@ class AIEyePhotoAnalysisOutput(BaseModel):
     retake_reasons: list[str] = Field(default_factory=list, max_length=8)
     confidence: float = Field(ge=0, le=1)
     features: EyePhotoFeatureSet
+    warnings: list[str] = Field(default_factory=list, max_length=8)
+
+
+EyePhotoSubmittedSlot = Literal["full_face", "eye_closeup", "side_profile"]
+EyePhotoDetectedRole = Literal[
+    "full_face",
+    "eye_closeup",
+    "side_profile",
+    "unknown",
+    "unusable",
+]
+
+
+class EyePhotoRoleAssessment(BaseModel):
+    submitted_slot: EyePhotoSubmittedSlot
+    detected_role: EyePhotoDetectedRole
+    confidence: float = Field(ge=0, le=1)
+    rationale: str = Field(min_length=1, max_length=300)
+
+
+class AIEyePhotoRoleValidationOutput(BaseModel):
+    assessments: list[EyePhotoRoleAssessment] = Field(min_length=3, max_length=3)
+    can_auto_reorder: bool
+    should_request_new_photo: bool
     warnings: list[str] = Field(default_factory=list, max_length=8)
 
 
@@ -446,6 +486,7 @@ class EyePhotoAnalysisDetailResponse(BaseModel):
     reviewer_notes: str | None = Field(default=None, max_length=800)
     features: EyePhotoFeatureSet
     warnings: list[str] = Field(default_factory=list)
+    styling_recommendation: "StylingRecommendationResponse | None" = None
 
 
 class EyePhotoAnalysisReviewRequest(BaseModel):
@@ -515,6 +556,8 @@ class StylingRecommendationOption(BaseModel):
     rationale: str = Field(min_length=1, max_length=1200)
     guest_explanation: str = Field(min_length=1, max_length=1200)
     recommended_curls: list[str] = Field(default_factory=list)
+    conditional_curls: list[str] = Field(default_factory=list)
+    avoid_curls: list[str] = Field(default_factory=list)
     length_logic: str | None = Field(default=None, max_length=2400)
     mapping_direction: str | None = Field(default=None, max_length=2000)
     preferred_effect: str | None = Field(default=None, max_length=1600)
@@ -536,6 +579,7 @@ class StylingRecommendationResponse(BaseModel):
     recommended_stylings: list[str] = Field(default_factory=list)
     avoid_stylings: list[str] = Field(default_factory=list)
     recommended_curls: list[str] = Field(default_factory=list)
+    conditional_curls: list[str] = Field(default_factory=list)
     avoid_curls: list[str] = Field(default_factory=list)
     length_logic: str | None = Field(default=None, max_length=2400)
     mapping_direction: str | None = Field(default=None, max_length=2000)
@@ -597,6 +641,7 @@ class LashmapTemplateRecommendationOption(BaseModel):
     template_name: str = Field(min_length=1, max_length=180)
     styling_type: StylingType
     eye_shape_type: EyeShapeType
+    eye_distance_type: EyeDistanceType
     rationale: str = Field(min_length=1, max_length=1200)
     guest_explanation: str = Field(min_length=1, max_length=1200)
     warnings: list[str] = Field(default_factory=list)
@@ -726,6 +771,7 @@ class LashmapCreate(BaseModel):
 
 
 class LashmapUpdate(BaseModel):
+    client_id: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1)
     styling_type: StylingType | None = None
     source: LashmapSource | None = None
@@ -759,6 +805,7 @@ class LashmapTemplate(BaseModel):
     name: str
     styling_type: StylingType
     eye_shape_type: EyeShapeType
+    eye_distance_type: EyeDistanceType
     description: str
     rationale: str
     map_notes: str | None = None
@@ -770,6 +817,14 @@ class LashmapTemplate(BaseModel):
     recommendation_tags: list[str] = Field(default_factory=list)
     caution_tags: list[str] = Field(default_factory=list)
     avoid_tags: list[str] = Field(default_factory=list)
+
+
+class LashmapTemplateUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    description: str | None = Field(default=None, min_length=1, max_length=1000)
+    rationale: str | None = Field(default=None, min_length=1, max_length=1600)
+    map_notes: str | None = Field(default=None, max_length=1200)
+    zones: list[LashmapZone] | None = Field(default=None, min_length=1)
 
 
 class KnowledgeItem(BaseModel):

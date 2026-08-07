@@ -1,6 +1,6 @@
 export async function readApiError(
   response: Response,
-  fallback = "A muvelet nem sikerult.",
+  fallback = "A művelet nem sikerült.",
 ): Promise<string> {
   try {
     const data = (await response.clone().json()) as { detail?: unknown };

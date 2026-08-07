@@ -1,17 +1,18 @@
 import type { Metadata, Viewport } from "next";
+import { BottomNavigation } from "@/components/BottomNavigation";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Dreamlashes ONE",
-    template: "%s | Dreamlashes ONE",
+    default: "Lashio",
+    template: "%s | Lashio",
   },
   description: "Mobil webapp muszempilla styling szakmai munkafolyamatokhoz.",
-  applicationName: "Dreamlashes ONE",
+  applicationName: "Lashio",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    title: "Dreamlashes ONE",
+    title: "Lashio",
     statusBarStyle: "default",
   },
   formatDetection: {
@@ -37,7 +38,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="hu">
-      <body>{children}</body>
+      <body>
+        {children}
+        <BottomNavigation />
+      </body>
     </html>
   );
 }

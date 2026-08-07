@@ -3,7 +3,7 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from app.ai_eye import get_eye_photo_analysis_styling_readiness
 from app.eye_shape_guides import get_eye_shape_guide, list_eye_shape_guides
@@ -27,6 +27,15 @@ EYE_SHAPE_ALIASES: dict[str, str] = {
     "flat_almond": "almond",
     "laposabb_mandula": "almond",
     "laposabb_mandula_szem": "almond",
+    "normal_almond": "almond",
+    "szabalyos_mandula": "almond",
+    "szabalyos_mandula_szem": "almond",
+    "normal_mandula": "almond",
+    "normal_mandula_szem": "almond",
+    "atlagos_mandula": "almond",
+    "atlagos_mandula_szem": "almond",
+    "klasszikus_mandula": "almond",
+    "klasszikus_mandula_szem": "almond",
     "round_almond": "almond",
     "kerekebb_mandula": "almond",
     "kerekebb_mandula_szem": "almond",
@@ -36,9 +45,25 @@ EYE_SHAPE_ALIASES: dict[str, str] = {
     "hooded": "hooded",
     "rejtett_szemheju": "hooded",
     "rejtett_szemhej": "hooded",
+    "normal_eyelid": "normal_eyelid",
+    "normal_szemhej": "normal_eyelid",
+    "normal_szemheju": "normal_eyelid",
+    "normal_szemhejallapot": "normal_eyelid",
+    "normal_latszo_szemhej": "normal_eyelid",
+    "normal_lathato_szemhej": "normal_eyelid",
+    "latszo_szemhej": "normal_eyelid",
+    "lathato_szemhej": "normal_eyelid",
     "deep_set": "deep_set",
     "melyen_ulo": "deep_set",
     "melyen_ulo_szem": "deep_set",
+    "normal_depth": "normal_depth",
+    "normal_melyseg": "normal_depth",
+    "normal_melysegu": "normal_depth",
+    "normal_melysegu_szem": "normal_depth",
+    "semleges_melyseg": "normal_depth",
+    "semleges_melysegu": "normal_depth",
+    "atlagos_melyseg": "normal_depth",
+    "atlagos_melysegu": "normal_depth",
     "downturned": "downturned",
     "lefele_ivelo": "downturned",
     "lefele_ivelo_szem": "downturned",
@@ -50,6 +75,11 @@ EYE_SHAPE_ALIASES: dict[str, str] = {
     "close_set": "close_set",
     "kozel_ulo": "close_set",
     "kozel_ulo_szem": "close_set",
+    "normal": "normal",
+    "normal_szemkoz": "normal",
+    "normal_szemtavolsag": "normal",
+    "atlagos_szemkoz": "normal",
+    "aranyos_szemkoz": "normal",
     "protruding": "protruding",
     "kidulledo": "protruding",
     "kidulledo_szem": "protruding",
@@ -112,6 +142,18 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
+        "normal_depth",
+        (
+            "normal_melyseg",
+            "normal_melysegu",
+            "normal_depth",
+            "semleges_melyseg",
+            "semleges_melysegu",
+            "atlagos_melyseg",
+            "atlagos_melysegu",
+        ),
+    ),
+    (
         "downturned",
         (
             "lefele_ivelo",
@@ -148,6 +190,18 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
+        "normal_eyelid",
+        (
+            "normal_szemhej",
+            "normal_szemheju",
+            "normal_eyelid",
+            "normal_latszo_szemhej",
+            "normal_lathato_szemhej",
+            "latszo_szemhej",
+            "lathato_szemhej",
+        ),
+    ),
+    (
         "small_narrow",
         (
             "kicsi",
@@ -161,6 +215,12 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "mandula",
             "mandulas",
             "mandulavagas",
+            "szabalyos_mandula",
+            "normal_mandula",
+            "atlagos_mandula",
+            "klasszikus_mandula",
+            "laposabb_mandula",
+            "kerekebb_mandula",
             "almond",
         ),
     ),
@@ -184,6 +244,7 @@ class ResolvedEyeShapeGuide:
     recommended_stylings: list[str]
     avoid_stylings: list[str]
     recommended_curls: list[str]
+    conditional_curls: list[str]
     avoid_curls: list[str]
     length_logic: str | None
     mapping_direction: str | None
@@ -192,6 +253,8 @@ class ResolvedEyeShapeGuide:
     source_pages: list[EyeShapeGuideSourcePage]
     linked_knowledge_items: list[EyeShapeGuideLinkedKnowledgeItem]
     component_count: int
+    uses_component_styling_fallback: bool
+    uses_component_curl_fallback: bool
 
 
 @dataclass(frozen=True)
@@ -199,6 +262,7 @@ class StylingEvidence:
     items: list[EyeShapeGuideLinkedKnowledgeItem]
     excerpt: str | None
     curls: list[str]
+    conditional_curls: list[str]
 
 
 STYLING_ALIASES: dict[str, tuple[str, ...]] = {
@@ -217,7 +281,6 @@ STYLING_EVIDENCE_TYPES: set[KnowledgeItemType] = {
     KnowledgeItemType.CURL_RECOMMENDATION,
     KnowledgeItemType.LASHMAP_PATTERN,
 }
-
 
 def create_styling_recommendations_for_analysis(
     connection: sqlite3.Connection,
@@ -241,7 +304,7 @@ def create_styling_recommendations_for_analysis(
             eye_shape_input=eye_shape_input,
             effective_eye_shape=readiness.effective_eye_shape,
             reason=readiness.block_reason
-            or "A fotoelemzes meg nem ad hasznalhato styling dontesi alapot.",
+            or "A fotóelemzés meg nem ad használható styling döntési alapot.",
             warnings=readiness.warnings,
         )
         _store_recommendations(connection, response)
@@ -255,7 +318,7 @@ def create_styling_recommendations_for_analysis(
             decision_basis=readiness.decision_basis,
             eye_shape_input=None,
             effective_eye_shape=readiness.effective_eye_shape,
-            reason="Nincs hasznalhato szemforma bemenet a styling ajanlashoz.",
+            reason="Nincs használható szemforma bemenet a styling ajánláshoz.",
             warnings=readiness.warnings,
         )
         _store_recommendations(connection, response)
@@ -278,7 +341,11 @@ def create_styling_recommendations_for_analysis(
 
     status = (
         StylingRecommendationStatus.CAUTION
-        if readiness.requires_caution
+        if (
+            readiness.requires_caution
+            or guide.uses_component_styling_fallback
+            or guide.uses_component_curl_fallback
+        )
         else StylingRecommendationStatus.READY
     )
     warnings = _merged_warnings(guide.warnings, readiness.warnings)
@@ -286,7 +353,7 @@ def create_styling_recommendations_for_analysis(
         warnings = _merged_warnings(
             warnings,
             [
-                "A szemforma magas bizonyossagu, de meg nem szakmailag review-zott elemzesbol jon."
+                "A szemforma magas bizonyosságú, de még nem szakmailag review-zott elemzésből jön."
             ],
         )
 
@@ -311,6 +378,7 @@ def create_styling_recommendations_for_analysis(
         recommended_stylings=guide.recommended_stylings,
         avoid_stylings=guide.avoid_stylings,
         recommended_curls=guide.recommended_curls,
+        conditional_curls=guide.conditional_curls,
         avoid_curls=guide.avoid_curls,
         length_logic=guide.length_logic,
         mapping_direction=guide.mapping_direction,
@@ -319,7 +387,12 @@ def create_styling_recommendations_for_analysis(
         source_pages=guide.source_pages,
         linked_knowledge_items=guide.linked_knowledge_items,
         recommendations=recommendations,
-        requires_caution=readiness.requires_caution or status == StylingRecommendationStatus.FALLBACK,
+        requires_caution=(
+            readiness.requires_caution
+            or guide.uses_component_styling_fallback
+            or guide.uses_component_curl_fallback
+            or status == StylingRecommendationStatus.FALLBACK
+        ),
         fallback_reason=fallback_reason,
     )
     _store_recommendations(connection, response)
@@ -379,6 +452,7 @@ def _resolved_eye_shape_guide(
             recommended_stylings=list(guide.recommended_stylings),
             avoid_stylings=list(guide.avoid_stylings),
             recommended_curls=list(guide.recommended_curls),
+            conditional_curls=[],
             avoid_curls=list(guide.avoid_curls),
             length_logic=guide.length_logic,
             mapping_direction=guide.mapping_direction,
@@ -387,27 +461,71 @@ def _resolved_eye_shape_guide(
             source_pages=list(guide.source_pages),
             linked_knowledge_items=list(guide.linked_knowledge_items),
             component_count=1,
+            uses_component_styling_fallback=False,
+            uses_component_curl_fallback=False,
         )
 
     avoid_stylings = _ordered_unique_values(
         value for guide in guides for value in guide.avoid_stylings
     )
-    avoid_curls = _ordered_unique_values(
-        value for guide in guides for value in guide.avoid_curls
+    raw_avoid_curls = _ordered_unique_values(
+        (value for guide in guides for value in guide.avoid_curls),
+        key_func=_curl_key,
     )
+    styling_lists = [guide.recommended_stylings for guide in guides]
+    curl_lists = [guide.recommended_curls for guide in guides]
     recommended_stylings = _intersection_values(
-        [guide.recommended_stylings for guide in guides],
+        styling_lists,
         excluded_values=avoid_stylings,
     )
-    recommended_curls = _intersection_populated_values(
-        [guide.recommended_curls for guide in guides],
-        excluded_values=avoid_curls,
+    uses_component_styling_fallback = False
+    if not recommended_stylings:
+        recommended_stylings = _compatible_component_values(
+            styling_lists,
+            excluded_values=avoid_stylings,
+            minimum_support=_component_fallback_support(styling_lists),
+        )
+        uses_component_styling_fallback = bool(recommended_stylings)
+
+    raw_common_curls = _intersection_populated_values(
+        curl_lists,
+        key_func=_curl_key,
     )
+    recommended_curls = _intersection_populated_values(
+        curl_lists,
+        excluded_values=raw_avoid_curls,
+        key_func=_curl_key,
+    )
+    conditional_curls = _component_recommended_curls_outside_intersection(
+        curl_lists,
+        raw_common_curls,
+    )
+    uses_component_curl_fallback = bool(conditional_curls)
+    active_curl_keys = {
+        _curl_key(curl) for curl in [*recommended_curls, *conditional_curls]
+    }
+    avoid_curls = [
+        curl for curl in raw_avoid_curls if _curl_key(curl) not in active_curl_keys
+    ]
+
+    combined_warnings = [
+        "Kombinált szemforma: az ajánlás approved komponens guide-okból készül."
+    ]
+    if not uses_component_styling_fallback:
+        combined_warnings.append(
+            "A styling lista a komponens guide-ok közös ajánlott styling metszete."
+        )
+    else:
+        combined_warnings.append(
+            "Nincs teljes közös styling metszet; kompatibilis, több komponens által támogatott és egyik guide által sem tiltott styling kompromisszum jelenik meg."
+        )
+    if uses_component_curl_fallback:
+        combined_warnings.append(
+            "Az ajánlott ívek a komponens guide-ok közös metszetéből jönnek; a feltételes ívek azok, amelyek nem közösek, de legalább egy komponens guide ajánlja őket."
+        )
     warnings = _merged_warnings(
         *[guide.warnings for guide in guides],
-        [
-            "Kombinalt szemforma: az ajanlas csak az approved komponens guide-ok kozos metszetebol keszul."
-        ],
+        combined_warnings,
     )
 
     return ResolvedEyeShapeGuide(
@@ -418,6 +536,7 @@ def _resolved_eye_shape_guide(
         recommended_stylings=recommended_stylings,
         avoid_stylings=avoid_stylings,
         recommended_curls=recommended_curls,
+        conditional_curls=conditional_curls,
         avoid_curls=avoid_curls,
         length_logic=_combined_guide_text(guides, "length_logic", 2400),
         mapping_direction=_combined_guide_text(guides, "mapping_direction", 2000),
@@ -426,6 +545,8 @@ def _resolved_eye_shape_guide(
         source_pages=_merged_source_pages(guides),
         linked_knowledge_items=_merged_linked_knowledge_items(guides),
         component_count=len(guides),
+        uses_component_styling_fallback=uses_component_styling_fallback,
+        uses_component_curl_fallback=uses_component_curl_fallback,
     )
 
 
@@ -459,6 +580,8 @@ def _build_ranked_recommendations(
                     evidence,
                 ),
                 recommended_curls=evidence.curls,
+                conditional_curls=evidence.conditional_curls,
+                avoid_curls=guide.avoid_curls,
                 length_logic=guide.length_logic,
                 mapping_direction=guide.mapping_direction,
                 preferred_effect=guide.preferred_effect,
@@ -474,23 +597,39 @@ def _professional_rationale(
     evidence: StylingEvidence,
 ) -> str:
     if guide.component_count > 1:
-        parts = [
-            f"{styling} az approved kombinalt {guide.name_hu} EyeShapeGuide-ok kozos ajanlott styling metszetebol jon."
-        ]
+        if guide.uses_component_styling_fallback:
+            parts = [
+                f"{styling} az approved kombinált {guide.name_hu} EyeShapeGuide-ok kompatibilis komponens-ajánlásából jön: több komponens támogatja, és egyik komponens guide sem tiltja."
+            ]
+        else:
+            parts = [
+                f"{styling} az approved kombinált {guide.name_hu} EyeShapeGuide-ok közös ajánlott styling metszetéből jön."
+            ]
     else:
         parts = [
-            f"{styling} az approved {guide.name_hu} EyeShapeGuide ajanlott styling listajabol jon."
+            f"{styling} az approved {guide.name_hu} EyeShapeGuide ajánlott styling listájából jön."
         ]
     if evidence.excerpt:
-        parts.append(f"Styling-specifikus approved tudaselem: {evidence.excerpt}")
+        parts.append(f"Styling-specifikus approved tudáselem: {evidence.excerpt}")
     else:
         parts.append(
-            "Ehhez a stylinghoz nincs kulon linked approved tudaselem, ezert a reszletes szakmai indoklast a tudastarban potolni kell."
+            "Ehhez a stylinghoz nincs külön linked approved tudáselem, ezért a részletes szakmai indoklást a tudástárban pótolni kell."
         )
     if evidence.curls:
+        if guide.uses_component_curl_fallback:
+            parts.append(
+                "Az ajánlott ívlista a komponens-guide-ok közös metszetéből jön: "
+                f"{', '.join(evidence.curls)}."
+            )
+        else:
+            parts.append(
+                "A stylinghoz kapcsolt approved tudáselemben szereplő ív: "
+                f"{', '.join(evidence.curls)}."
+            )
+    if evidence.conditional_curls:
         parts.append(
-            "A stylinghoz kapcsolt approved tudaselemben szereplo iv: "
-            f"{', '.join(evidence.curls)}."
+            "Feltételesen használható ívek: "
+            f"{', '.join(evidence.conditional_curls)}."
         )
     return _truncate_text(" ".join(parts), 1200)
 
@@ -500,19 +639,44 @@ def _guest_explanation(
     guide: ResolvedEyeShapeGuide,
     evidence: StylingEvidence,
 ) -> str:
-    if evidence.excerpt:
-        parts = [
-            f"A {styling} iranyhoz kapcsolt approved szakmai tudaselem alapja: {evidence.excerpt}"
-        ]
-    else:
-        parts = [
-            f"A {styling} irany szerepel az approved guide ajanlott listajaban, de kulon vendegnek szolo magyarazat meg nincs hozza a tudastarban."
-        ]
-    if guide.component_count > 1:
-        parts.append(
-            "Csak azert jelenik meg, mert minden erintett szemforma-komponens approved guide-jaban ajanlott opcio."
-        )
-    return _truncate_text(" ".join(parts), 1200)
+    return _styling_effect_summary(styling)
+
+
+def _styling_effect_summary(styling: str) -> str:
+    summaries = {
+        "cat_eye": (
+            "A külső szemzug felé nyújtja a tekintetet, cicásabb és hosszítottabb "
+            "hatást ad."
+        ),
+        "doll": (
+            "Középen nyitja a tekintetet, frissebb és kerekebb hatást ad."
+        ),
+        "squirrel": (
+            "Finoman emeli a külső harmadot, miközben nem húzza túl hosszúra a szemvéget."
+        ),
+        "wet": (
+            "Texturáltabb, látványosabb pillaképet ad, miközben a forma könnyed marad."
+        ),
+        "lami": (
+            "Természetesebb, rendezett és emeltebb hatást ad erősen épített érzet nélkül."
+        ),
+        "anime": (
+            "Nyitottabb, babásabb hatást ad kiemeltebb tüskékkel és játékos ritmussal."
+        ),
+        "fox": (
+            "Erősen kifelé nyújtja a tekintetet, karakteresebb, keskenyítő hatással."
+        ),
+        "eyeliner": (
+            "Tusvonal-szerű, sűrűbb felső kontúrt ad, határozottabb szemkerettel."
+        ),
+        "spiky": (
+            "Sugaras, tüskésebb textúrát ad; karakteresebb, mégis könnyed hatást kelt."
+        ),
+    }
+    return summaries.get(
+        _styling_key(styling),
+        f"{styling} formában rendezi a hosszokat, hogy a tekintet arányosabb és frissebb legyen.",
+    )
 
 
 def _blocked_response(
@@ -634,7 +798,15 @@ def _styling_evidence(
     ]
     excerpt = _styling_evidence_excerpt(styling, evidence_items)
     curls = _recommended_curls_for_styling(styling, guide, evidence_items)
-    return StylingEvidence(items=evidence_items, excerpt=excerpt, curls=curls)
+    return StylingEvidence(
+        items=evidence_items,
+        excerpt=excerpt,
+        curls=curls,
+        conditional_curls=_ordered_unique_values(
+            guide.conditional_curls,
+            key_func=_curl_key,
+        ),
+    )
 
 
 def _recommended_curls_for_styling(
@@ -643,19 +815,25 @@ def _recommended_curls_for_styling(
     evidence_items: list[EyeShapeGuideLinkedKnowledgeItem],
 ) -> list[str]:
     safe_curls = _safe_guide_curls(guide)
-    if not safe_curls or not evidence_items:
+    if not safe_curls:
         return []
 
-    return _extract_curls_from_evidence(styling, evidence_items, safe_curls)
+    if not evidence_items:
+        return safe_curls
+
+    return _extract_curls_from_evidence(styling, evidence_items, safe_curls) or safe_curls
 
 
 def _safe_guide_curls(guide: ResolvedEyeShapeGuide) -> list[str]:
-    avoid_keys = {_normalize_text(curl) for curl in guide.avoid_curls}
+    if guide.uses_component_curl_fallback:
+        return _ordered_unique_values(guide.recommended_curls, key_func=_curl_key)
+
+    avoid_keys = {_curl_key(curl) for curl in guide.avoid_curls}
     safe_curls: list[str] = []
     seen: set[str] = set()
     for curl in guide.recommended_curls:
         text = str(curl).strip()
-        key = _normalize_text(text)
+        key = _curl_key(text)
         if text and key not in avoid_keys and key not in seen:
             safe_curls.append(text)
             seen.add(key)
@@ -672,6 +850,8 @@ def _styling_key(styling: str) -> str:
         "baba": "doll",
         "squirrel_mokus": "squirrel",
         "mokus": "squirrel",
+        "sugaras_spiky": "spiky",
+        "sugaras": "spiky",
     }.get(key, key)
 
 
@@ -778,12 +958,17 @@ def _extract_curls_from_evidence(
     return selected
 
 
-def _ordered_unique_values(values) -> list[str]:
+def _ordered_unique_values(
+    values,
+    *,
+    key_func: Callable[[str], str] | None = None,
+) -> list[str]:
+    value_key = key_func or _normalize_text
     unique_values: list[str] = []
     seen: set[str] = set()
     for value in values:
         text = str(value).strip()
-        key = _normalize_text(text)
+        key = value_key(text)
         if text and key not in seen:
             seen.add(key)
             unique_values.append(text)
@@ -794,11 +979,13 @@ def _intersection_values(
     value_lists: list[list[str]],
     *,
     excluded_values: list[str] | None = None,
+    key_func: Callable[[str], str] | None = None,
 ) -> list[str]:
+    value_key = key_func or _normalize_text
     if not value_lists:
         return []
     normalized_sets = [
-        {_normalize_text(value) for value in values if str(value).strip()}
+        {value_key(str(value)) for value in values if str(value).strip()}
         for values in value_lists
     ]
     if any(not values for values in normalized_sets):
@@ -806,7 +993,7 @@ def _intersection_values(
 
     common_values = set.intersection(*normalized_sets)
     excluded = {
-        _normalize_text(value)
+        value_key(str(value))
         for value in (excluded_values or [])
         if str(value).strip()
     }
@@ -814,7 +1001,7 @@ def _intersection_values(
     seen: set[str] = set()
     for value in value_lists[0]:
         text = str(value).strip()
-        key = _normalize_text(text)
+        key = value_key(text)
         if text and key in common_values and key not in excluded and key not in seen:
             seen.add(key)
             result.append(text)
@@ -825,6 +1012,7 @@ def _intersection_populated_values(
     value_lists: list[list[str]],
     *,
     excluded_values: list[str] | None = None,
+    key_func: Callable[[str], str] | None = None,
 ) -> list[str]:
     populated_lists = [
         values
@@ -833,7 +1021,79 @@ def _intersection_populated_values(
     ]
     if not populated_lists:
         return []
-    return _intersection_values(populated_lists, excluded_values=excluded_values)
+    return _intersection_values(
+        populated_lists,
+        excluded_values=excluded_values,
+        key_func=key_func,
+    )
+
+
+def _component_fallback_support(value_lists: list[list[str]]) -> int:
+    populated_count = sum(
+        1 for values in value_lists if any(str(value).strip() for value in values)
+    )
+    return max(1, populated_count - 1)
+
+
+def _component_recommended_curls_outside_intersection(
+    recommended_lists: list[list[str]],
+    common_curls: list[str],
+) -> list[str]:
+    common_keys = {_curl_key(curl) for curl in common_curls}
+    conditional_curls: list[str] = []
+    seen: set[str] = set()
+    for values in recommended_lists:
+        for value in values:
+            text = str(value).strip()
+            key = _curl_key(text)
+            if text and key not in common_keys and key not in seen:
+                seen.add(key)
+                conditional_curls.append(text)
+    return conditional_curls
+
+
+def _compatible_component_values(
+    value_lists: list[list[str]],
+    *,
+    excluded_values: list[str] | None = None,
+    minimum_support: int = 1,
+    key_func: Callable[[str], str] | None = None,
+) -> list[str]:
+    value_key = key_func or _normalize_text
+    excluded = {
+        value_key(str(value))
+        for value in (excluded_values or [])
+        if str(value).strip()
+    }
+    entries: dict[str, tuple[str, int, int]] = {}
+    first_seen = 0
+    for values in value_lists:
+        seen_in_list: set[str] = set()
+        for value in values:
+            text = str(value).strip()
+            key = value_key(text)
+            if not text or key in excluded or key in seen_in_list:
+                continue
+            seen_in_list.add(key)
+            if key in entries:
+                original_text, count, order = entries[key]
+                entries[key] = (original_text, count + 1, order)
+            else:
+                entries[key] = (text, 1, first_seen)
+                first_seen += 1
+
+    if not entries:
+        return []
+
+    support = max(1, minimum_support)
+    selected_entries = [
+        entry for entry in entries.values() if entry[1] >= support
+    ]
+    if not selected_entries and support > 1:
+        selected_entries = list(entries.values())
+
+    selected_entries.sort(key=lambda entry: (-entry[1], entry[2]))
+    return [text for text, _, _ in selected_entries]
 
 
 def _combined_guide_text(
@@ -881,21 +1141,21 @@ def _merged_linked_knowledge_items(
 def _missing_approved_guide_reason(eye_shape_input: str) -> str:
     if len(_eye_shape_label_parts(eye_shape_input)) > 1:
         return (
-            "A kombinalt szemforma minden komponensehez approved EyeShapeGuide kell. "
-            "Eles styling ajanlast csak igy adj."
+            "A kombinált szemforma minden komponenséhez approved EyeShapeGuide kell. "
+            "Éles styling ajánlást csak így adj."
         )
     return (
-        "Ehhez a szemformahoz nincs approved EyeShapeGuide. "
-        "Eles styling ajanlast csak szakmailag jovahagyott guide alapjan adj."
+        "Ehhez a szemformához nincs approved EyeShapeGuide. "
+        "Éles styling ajánlást csak szakmailag jóváhagyott guide alapján adj."
     )
 
 
 def _empty_recommendation_reason(guide: ResolvedEyeShapeGuide) -> str:
     if guide.component_count > 1:
         return (
-            "A kombinalt szemforma approved guide-jai kozott nincs kozos ajanlott styling."
+            "A kombinált szemforma approved guide-jai között nincs közös ajánlott styling."
         )
-    return "Az approved EyeShapeGuide meg nem tartalmaz ajanlott styling listat."
+    return "Az approved EyeShapeGuide még nem tartalmaz ajánlott styling listát."
 
 
 def _truncate_text(value: str, max_length: int) -> str:
@@ -911,6 +1171,18 @@ def _normalize_text(value: str) -> str:
         .decode("ascii")
         .casefold()
     )
+    normalized = re.sub(r"[^a-z0-9]+", "_", ascii_text).strip("_")
+    return re.sub(r"_+", "_", normalized)
+
+
+def _curl_key(value: str) -> str:
+    ascii_text = (
+        unicodedata.normalize("NFKD", value)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .casefold()
+    )
+    ascii_text = ascii_text.replace("+", "_plus")
     normalized = re.sub(r"[^a-z0-9]+", "_", ascii_text).strip("_")
     return re.sub(r"_+", "_", normalized)
 

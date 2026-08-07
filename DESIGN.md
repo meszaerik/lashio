@@ -1,4 +1,4 @@
-# Dreamlashes ONE - Vizualis Terv
+# Lashio - Vizualis Terv
 
 ## Platform Es Framework
 - **Tipus**: mobilra optimalizalt webapp / PWA
@@ -7,7 +7,7 @@
 - **Indoklas**: telefonon app-szeru elmenyt ad, gyorsan fejlesztheto, kesobb konnyen bovitheto valodi mobilapp iranyba.
 
 ## Vizualis Irany
-A vizualis vilag a Dreamlashes es Dreamsalon markavilagara epul: premium, zoldes, tiszta, szakmai, de tovabbra is beauty hangulatu.
+A Lashio vizualis vilaga a Dreamlashes es Dreamsalon markavilagara epul: premium, zoldes, tiszta, szakmai, de tovabbra is beauty hangulatu.
 
 A termek sajat mixet kovet:
 
@@ -25,7 +25,7 @@ Legyen kapcsolhato:
 A szinek a Dreamsalon es Dreamlashes oldalak zoldes vilagabol indulnak ki.
 
 ### Fo Markaszinek
-- **Dreamlashes melyzold**: `#164D23` - fo markaelem, cimek, aktiv allapotok, elsodleges gombok
+- **Lashio melyzold**: `#164D23` - fo markaelem, cimek, aktiv allapotok, elsodleges gombok
 - **Sotet evergreen**: `#0F281A` - sotet mod hatter, premium feluletek
 - **Friss zold akcent**: `#589442` - siker, jovahagyott szakmai szabaly, pozitiv AI-talalat
 - **Sage zold**: `#DCE8DD` - vilagos hatterfeluletek, finom kiemelesek
@@ -90,6 +90,7 @@ A Lashmap Szerkeszto es az Osszehasonlito belso kepernyokent nyilik, hogy az als
 - **Cel**: fotok feltoltese vagy keszitese, majd szakmai elemzes inditasa.
 - **Fo elemek**: teljes arc foto, szemkozeli foto, oldal/profil foto, foto-minoseg visszajelzes, elemzes inditasa.
 - **Eredmeny**: szemforma, szemallas, szemhej allapot, orbitalis melyseg/profil jegyzet, pillaallomany, aszimmetria, figyelmeztetesek.
+- **Adatkezelesi elv**: az eredeti fotok csak az elemzeshez szukseges atmeneti bemenetek; a felulet ne epitsen tartos fotoalbum elmenyre.
 
 ### 3. Styling Ajanlasok
 - **Cel**: tobb styling verzio osszehasonlithato bemutatasa.
@@ -105,12 +106,12 @@ A Lashmap Szerkeszto es az Osszehasonlito belso kepernyokent nyilik, hogy az als
 ### 5. Styling & Lashmap Tar
 - **Cel**: elore letrehozott es sajat sablonok bongeszese.
 - **Szurok styling szerint**: Doll, Cat Eye, Squirrel, Wet, Lami, Anime, Fox, Eyeliner.
-- **Szurok szemforma szerint**: laposabb mandula, kerekebb mandula, kerek, rejtett szemheju, melyen ulo, lefele ivelo, tavol ulo, kozel ulo, kidulledo, megereszkedett szemheju, kicsi/keskeny, aszimmetrikus szem, alacsony szemoldok.
+- **Szurok szemforma szerint**: mandula szem, kerek, rejtett szemheju, melyen ulo, lefele ivelo, tavol ulo, kozel ulo, kidulledo, megereszkedett szemheju, kicsi/keskeny, aszimmetrikus szem, alacsony szemoldok. A mandula altipusok csak az elemzesi eredmenyben jelennek meg felismeresi segedjelkent, nem kulon szurokent.
 - **Sajat sablonok**: kulon fulon jelenjenek meg.
 
 ### 6. Vendegprofil
 - **Cel**: egy vendeg teljes szakmai tortenetenek attekintese.
-- **Fo elemek**: alapadatok, fotok, AI elemzesek, mentett lashmapek, kedvencek, konzultacios jegyzetek.
+- **Fo elemek**: alapadatok, AI elemzesek, dontesi szemforma, mentett lashmapek, kedvencek, konzultacios jegyzetek es legfeljebb kis thumbnail elonezetek.
 - **Elrendezes**: archivum jellegu, jol szkennelheto lista, keves dekoracioval.
 
 ### 7. Styling Osszehasonlito
@@ -131,10 +132,10 @@ Ez nem vegfelhasznaloi modul.
 
 ### 9. Fiok / Elofizetes
 - **Cel**: elofizetes, fioktipus es beallitasok kezelese.
-- **Fo elemek**: elofizetesi statusz, egyeni vagy szalon/studio fiok, szakemberek kezelese, vilagos/sotet mod, adatvedelmi es fotokezelesi beallitasok.
+- **Fo elemek**: elofizetesi statusz, egyeni vagy szalon/studio fiok, szakemberek kezelese, vilagos/sotet mod, adatvedelmi tajekoztato, vendegadat export es torles.
 
 ## Interakciok
-- A fo gombok a Dreamlashes melyzold szint hasznaljak.
+- A fo gombok a Lashio melyzold szint hasznaljak.
 - A pozitiv szakmai eredmenyek es jovahagyott tudasbazis elemek friss zolddel jelennek meg.
 - A figyelmeztetesek meleg borostyan szint kapnak, hogy ne keveredjenek a hibaallapottal.
 - A hibaallapotok pirosak, de visszafogottak.
@@ -156,4 +157,4 @@ Ez nem vegfelhasznaloi modul.
 - A vilagos es sotet mod ugyanazt az informacios hierarchiat hasznalja.
 
 ## Stilus Osszefoglalo
-A Dreamlashes ONE felulete legyen premium, zoldes, bizalmat epito es szakmailag komoly. A beauty jelleg a fotokban, finom reszletekben es elegans spacingben jelenjen meg, ne tulzott dekoracioban. A lashmap szerkeszto legyen praktikus es gyors, a vendegprofil pedig olyan, mint egy rendezett szakmai karton.
+A Lashio felulete legyen premium, zoldes, bizalmat epito es szakmailag komoly. A beauty jelleg a fotokban, finom reszletekben es elegans spacingben jelenjen meg, ne tulzott dekoracioban. A lashmap szerkeszto legyen praktikus es gyors, a vendegprofil pedig olyan, mint egy rendezett szakmai karton.

@@ -11,16 +11,18 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LashmapPreview } from "@/components/LashmapPreview";
 import { readApiError } from "@/lib/api-errors";
+import { buildClientApiUrl } from "@/lib/client-api";
 import {
   sourceLabelByValue,
   stylingLabelByValue,
   type Lashmap,
   type LashmapSubzone,
   type LashmapZone,
+  type StylingType,
 } from "@/lib/lashmaps";
 import {
   EYE_SIDE_LABELS,
@@ -43,12 +45,65 @@ type LashmapEditorProps = {
   initialLashmap: Lashmap;
 };
 
+type ClientOption = {
+  id: number;
+  workspace_id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  external_client_id: string | null;
+};
+
+const STYLING_OPTIONS = Object.keys(stylingLabelByValue) as StylingType[];
+
 export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
   const router = useRouter();
   const [draft, setDraft] = useState<Lashmap>(() => normalizeLashmap(initialLashmap));
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [isLoadingClients, setIsLoadingClients] = useState(false);
+  const [clientMessage, setClientMessage] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [message, setMessage] = useState("Mentesre kesz.");
+  const [message, setMessage] = useState("Mentésre kész.");
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadClients() {
+      setIsLoadingClients(true);
+      setClientMessage("");
+      const url = new URL("/clients", buildClientApiUrl("/"));
+      url.searchParams.set("workspace_id", String(draft.workspace_id));
+
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) {
+          if (!isCancelled) {
+            setClientMessage(await readApiError(response));
+          }
+          return;
+        }
+
+        const result = (await response.json()) as ClientOption[];
+        if (!isCancelled) {
+          setClients(result);
+        }
+      } catch {
+        if (!isCancelled) {
+          setClientMessage("A vendéglista nem erheto el.");
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingClients(false);
+        }
+      }
+    }
+
+    void loadClients();
+    return () => {
+      isCancelled = true;
+    };
+  }, [draft.workspace_id]);
 
   const rightZones = useMemo(
     () => normalizeMainZones(draft.zones),
@@ -79,6 +134,10 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
           }
         : null,
     [draft, leftZones],
+  );
+  const selectedClient = useMemo(
+    () => clients.find((client) => client.id === draft.client_id) ?? null,
+    [clients, draft.client_id],
   );
 
   function updateDraft(nextDraft: Partial<Lashmap>) {
@@ -225,12 +284,14 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
 
     setIsSaving(true);
     setIsError(false);
-    setMessage("Mentes folyamatban...");
+    setMessage("Mentés folyamatban...");
 
     try {
       const response = await fetch(`/api/lashmaps/${draft.id}`, {
         body: JSON.stringify({
+          client_id: validation.lashmap.client_id,
           name: validation.lashmap.name,
+          styling_type: validation.lashmap.styling_type,
           notes: validation.lashmap.notes,
           zones: validation.lashmap.zones,
           is_asymmetric: validation.lashmap.is_asymmetric,
@@ -250,11 +311,11 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
 
       const updated = (await response.json()) as Lashmap;
       setDraft(normalizeLashmap(updated));
-      setMessage("Lashmap mentve a vendeghez.");
+      setMessage("Lashmap mentve a vendéghez.");
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -270,7 +331,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
 
     setIsSaving(true);
     setIsError(false);
-    setMessage("Sablon mentese folyamatban...");
+    setMessage("Sablon mentése folyamatban...");
 
     try {
       const response = await fetch("/api/lashmaps", {
@@ -283,8 +344,8 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
           version: 1,
           notes: validation.lashmap.notes,
           zones: validation.lashmap.zones,
-          is_asymmetric: validation.lashmap.is_asymmetric,
-          left_zones: validation.lashmap.left_zones,
+          is_asymmetric: false,
+          left_zones: null,
         }),
         headers: {
           "Content-Type": "application/json",
@@ -299,11 +360,11 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
       }
 
       const created = (await response.json()) as Lashmap;
-      setMessage(`Sablon mentve: #${created.id}.`);
+      setMessage(`Szimmetrikus sablon mentve: #${created.id}.`);
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -318,7 +379,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
     const sideLabel = EYE_SIDE_LABELS[side];
 
     return (
-      <section className="lashmap-eye-editor-section" aria-label={`${sideLabel} szerkesztese`}>
+      <section className="lashmap-eye-editor-section" aria-label={`${sideLabel} szerkesztése`}>
         <div className="lashmap-eye-editor-heading">
           <h3>{sideLabel}</h3>
         </div>
@@ -358,7 +419,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
 
                     <div className="lashmap-editor-control">
                       <label htmlFor={`${side}-zone-${zone.zone_index}-curl`}>
-                        Iv
+                        Ív
                       </label>
                       <select
                         id={`${side}-zone-${zone.zone_index}-curl`}
@@ -380,10 +441,10 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
 
               <div className="lashmap-subzone-panel">
                 <div className="lashmap-subzone-topline">
-                  <strong>Alzonak</strong>
+                  <strong>Alzónák</strong>
                   <span>{zone.subzones.length}/{MAX_SUBZONES_PER_ZONE}</span>
                   <button
-                    aria-label={`${sideLabel} ${zone.zone_index}. zonahoz alzona hozzaadasa`}
+                    aria-label={`${sideLabel} ${zone.zone_index}. zónához alzóna hozzáadása`}
                     className="lashmap-icon-button"
                     disabled={isSaving || zone.subzones.length >= MAX_SUBZONES_PER_ZONE}
                     onClick={() => addSubzone(side, zone.zone_index)}
@@ -423,7 +484,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
                           <label
                             htmlFor={`${side}-zone-${zone.zone_index}-subzone-${subzone.subzone_index}-curl`}
                           >
-                            Iv
+                            Ív
                           </label>
                           <select
                             id={`${side}-zone-${zone.zone_index}-subzone-${subzone.subzone_index}-curl`}
@@ -445,7 +506,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
                           aria-label={`${sideLabel} ${formatSubzoneLabel(
                             zone.zone_index,
                             subzone.subzone_index,
-                          )} alzona torlese`}
+                          )} alzóna törlése`}
                           className="lashmap-icon-button lashmap-icon-button-danger"
                           disabled={isSaving}
                           onClick={() =>
@@ -494,20 +555,80 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
           {leftPreviewLashmap ? (
             <section className="lashmap-eye-preview" aria-label="Bal szem lashmap">
               <h3 className="lashmap-eye-heading">Bal szem</h3>
-              <LashmapPreview lashmap={leftPreviewLashmap} />
+              <LashmapPreview eyeSide="left" lashmap={leftPreviewLashmap} />
             </section>
           ) : null}
         </div>
       </div>
 
-      <aside className="lashmap-zone-panel lashmap-editor-panel" aria-label="Lashmap szerkeszto">
+      <aside className="lashmap-zone-panel lashmap-editor-panel" aria-label="Lashmap szerkesztő">
         <div className="lashmap-editor-title">
           <SlidersHorizontal aria-hidden="true" size={18} strokeWidth={1.9} />
-          <h2>Szerkesztes</h2>
+          <h2>Szerkesztés</h2>
         </div>
 
         <div className="review-field">
-          <label htmlFor="lashmap-name">Nev</label>
+          <label htmlFor="lashmap-client">Vendég</label>
+          <select
+            className="analysis-select"
+            disabled={isLoadingClients || clients.length === 0}
+            id="lashmap-client"
+            onChange={(event) =>
+              updateDraft({ client_id: Number(event.target.value) })
+            }
+            value={String(draft.client_id)}
+          >
+            {clients.length === 0 ? (
+              <option value={draft.client_id}>Nincs betöltött vendéglista</option>
+            ) : null}
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.name}
+                {client.phone ? ` - ${client.phone}` : ""}
+                {client.external_client_id
+                  ? ` - külső ID: ${client.external_client_id}`
+                  : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {selectedClient ? (
+          <div className="analysis-client-summary lashmap-client-summary">
+            <span>{selectedClient.phone ?? "nincs telefon"}</span>
+            <span>{selectedClient.email ?? "nincs email"}</span>
+            <span>
+              {selectedClient.external_client_id
+                ? `vendégkezelő ID: ${selectedClient.external_client_id}`
+                : "nincs vendégkezelő link"}
+            </span>
+          </div>
+        ) : null}
+
+        {clientMessage ? (
+          <p className="analysis-client-message">{clientMessage}</p>
+        ) : null}
+
+        <div className="review-field">
+          <label htmlFor="lashmap-styling">Styling</label>
+          <select
+            className="analysis-select"
+            id="lashmap-styling"
+            onChange={(event) =>
+              updateDraft({ styling_type: event.target.value as StylingType })
+            }
+            value={draft.styling_type}
+          >
+            {STYLING_OPTIONS.map((styling) => (
+              <option key={styling} value={styling}>
+                {stylingLabelByValue[styling]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="review-field">
+          <label htmlFor="lashmap-name">Név</label>
           <input
             id="lashmap-name"
             name="name"
@@ -548,21 +669,21 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
               type="button"
             >
               <RefreshCw aria-hidden="true" size={16} strokeWidth={1.9} />
-              Szinkronizal
+              Szinkronizál
             </button>
           ) : null}
         </div>
 
         {leftZones ? renderEyeEditor("left", leftZones) : null}
 
-        <div className="review-actions" aria-label="Lashmap mentese">
+        <div className="review-actions" aria-label="Lashmap mentése">
           <button
             className="review-action-button review-action-primary"
             disabled={isSaving}
             type="submit"
           >
             <Save aria-hidden="true" size={17} strokeWidth={1.9} />
-            Mentes vendeghez
+            Mentés vendéghez
           </button>
           <button
             className="review-action-button"
@@ -571,7 +692,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
             type="button"
           >
             <CopyPlus aria-hidden="true" size={17} strokeWidth={1.9} />
-            Sablonkent mentes
+            Sablonként mentés
           </button>
         </div>
 

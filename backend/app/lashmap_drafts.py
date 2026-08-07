@@ -22,12 +22,12 @@ class LashmapDraftInputError(ValueError):
 
 
 ZONE_LAYOUT: tuple[tuple[str, int, int], ...] = (
-    ("Belso sarok", 0, 15),
-    ("Belso atmenet", 15, 32),
-    ("Kozepso zona", 32, 50),
-    ("Hangsuly zona", 50, 68),
-    ("Kulso atmenet", 68, 86),
-    ("Kulso zaras", 86, 100),
+    ("Belső sarok", 0, 15),
+    ("Belső átmenet", 15, 32),
+    ("Középso zóna", 32, 50),
+    ("Hangsuly zóna", 50, 68),
+    ("Külső átmenet", 68, 86),
+    ("Külső zaras", 86, 100),
 )
 
 LENGTH_PROFILES: dict[str, list[int]] = {
@@ -77,7 +77,7 @@ def create_lashmap_draft_for_analysis(
             recommendation,
             status=LashmapDraftStatus.BLOCKED,
             reason=recommendation.fallback_reason
-            or "A lashmap draft csak hasznalhato styling ajanlasbol indithato.",
+            or "A lashmap draft csak használható styling ajánlásbol indítható.",
         )
 
     if not recommendation.recommendations:
@@ -93,7 +93,7 @@ def create_lashmap_draft_for_analysis(
     )
     if selected_option is None and payload.selected_styling:
         raise LashmapDraftInputError(
-            "A valasztott styling nincs a guide-alapu ajanlasok kozott."
+            "A választott styling nincs a guide-alapú ajánlások között."
         )
     if selected_option is None:
         selected_option = recommendation.recommendations[0]
@@ -120,7 +120,7 @@ def create_lashmap_draft_for_analysis(
         selected_option.warnings,
         curl_warnings,
         [
-            "Lashmap draft: szakmai ellenorzes es kezi finomhangolas javasolt mentes elott."
+            "Lashmap draft: szakmai ellenőrzés es kezi finomhangolás javasolt mentés elott."
         ],
     )
     notes = _draft_notes(selected_option, recommendation, styling_type)
@@ -181,8 +181,8 @@ def _empty_response(
 def _lashmap_fallback_reason(reason: str | None) -> str:
     text = str(reason or "").strip()
     if text:
-        return f"lashmap draft nem keszitheto: {text}"
-    return "Nincs guide-alapu styling ajanlas, ezert lashmap draft sem keszul."
+        return f"lashmap draft nem készíthető: {text}"
+    return "Nincs guide-alapú styling ajánlás, ezért lashmap draft sem készül."
 
 
 def _select_recommendation(recommendations, selected_styling: str | None):
@@ -233,13 +233,13 @@ def _zone_note(
     length_logic: str | None,
     mapping_direction: str | None,
 ) -> str:
-    if name == "Belso sarok":
-        return "Ovatos belso rovidites, ne terhelje a belso szemzugot."
-    if name == "Kulso zaras":
-        return "Kulso zaras kontrollaltan; keruld a tul nehez, lefele huzott veget."
+    if name == "Belső sarok":
+        return "Óvatos belső rövidites, ne terhelje a belső szemzugot."
+    if name == "Külső zaras":
+        return "Külső zaras kontrollaltan; kerüld a túl nehéz, lefelé húzott véget."
     if length_mm == longest_length:
-        return mapping_direction or length_logic or "Fo hangsuly zona a guide alapjan."
-    return "Atmeneti zona, a hosszok puhabb lepcsovel fussanak."
+        return mapping_direction or length_logic or "Fő hangsúly zóna a guide alapján."
+    return "Átmeneti zóna, a hosszok puhabb lepcsovel fussanak."
 
 
 def _safe_curls(curls: list[str], avoid_curls: list[str]) -> tuple[list[str], list[str]]:
@@ -250,7 +250,7 @@ def _safe_curls(curls: list[str], avoid_curls: list[str]) -> tuple[list[str], li
     return [
         "C"
     ], [
-        "Az approved guide nem adott biztonsagos ajanlott ivet; ovatos C iv fallback kerult a draftba."
+        "Az approved guide nem adott biztonságos ajánlott ívet; óvatos C ív fallback került a draftba."
     ]
 
 
@@ -277,21 +277,21 @@ def _styling_key(styling: str) -> str:
 
 def _draft_notes(selected_option, recommendation, styling_type: StylingType | None) -> str:
     parts = [
-        f"Valasztott styling: {selected_option.styling}.",
-        "Dontesi alap: approved EyeShapeGuide es a hozza kapcsolt approved tudaselemek.",
+        f"Választott styling: {selected_option.styling}.",
+        "Döntési alap: approved EyeShapeGuide és a hozzá kapcsolt approved tudáselemek.",
     ]
     if styling_type is None:
         parts.append(
-            "A styling tipusa meg nincs lekepezve a mentheto lashmap enumra; mentes elott valassz megfelelo styling tipust."
+            "A styling tipusa meg nincs leképezve a menthető lashmap enumra; mentés elott válassz megfelélo styling tipust."
         )
     if selected_option.rationale:
         parts.append(f"Szakmai indoklas: {selected_option.rationale}")
     if recommendation.length_logic:
         parts.append(f"Hosszlogika: {recommendation.length_logic}")
     if recommendation.mapping_direction:
-        parts.append(f"Mapping irany: {recommendation.mapping_direction}")
+        parts.append(f"Mapping irány: {recommendation.mapping_direction}")
     if recommendation.preferred_effect:
-        parts.append(f"Preferalt hatas: {recommendation.preferred_effect}")
+        parts.append(f"Preferalt hatás: {recommendation.preferred_effect}")
     return " ".join(parts)
 
 

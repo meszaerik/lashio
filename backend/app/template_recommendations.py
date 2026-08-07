@@ -3,6 +3,7 @@ import sqlite3
 import unicodedata
 
 from app.models import (
+    EyeDistanceType,
     EyeShapeType,
     LashmapTemplate,
     LashmapTemplateRecommendationOption,
@@ -37,20 +38,54 @@ STYLING_TYPE_ALIASES: dict[str, StylingType] = {
 }
 
 EYE_SHAPE_SLUG_TO_TEMPLATE_TYPES: dict[str, tuple[EyeShapeType, ...]] = {
-    "almond": (EyeShapeType.FLAT_ALMOND, EyeShapeType.ROUND_ALMOND),
-    "flat_almond": (EyeShapeType.FLAT_ALMOND,),
-    "round_almond": (EyeShapeType.ROUND_ALMOND,),
+    "almond": (EyeShapeType.ALMOND,),
+    "mandula": (EyeShapeType.ALMOND,),
+    "mandula_szem": (EyeShapeType.ALMOND,),
+    "flat_almond": (EyeShapeType.ALMOND,),
+    "laposabb_mandula": (EyeShapeType.ALMOND,),
+    "laposabb_mandula_szem": (EyeShapeType.ALMOND,),
+    "normal_almond": (EyeShapeType.ALMOND,),
+    "szabalyos_mandula": (EyeShapeType.ALMOND,),
+    "szabalyos_mandula_szem": (EyeShapeType.ALMOND,),
+    "normal_mandula": (EyeShapeType.ALMOND,),
+    "normal_mandula_szem": (EyeShapeType.ALMOND,),
+    "atlagos_mandula": (EyeShapeType.ALMOND,),
+    "atlagos_mandula_szem": (EyeShapeType.ALMOND,),
+    "klasszikus_mandula": (EyeShapeType.ALMOND,),
+    "klasszikus_mandula_szem": (EyeShapeType.ALMOND,),
+    "round_almond": (EyeShapeType.ALMOND,),
+    "kerekebb_mandula": (EyeShapeType.ALMOND,),
+    "kerekebb_mandula_szem": (EyeShapeType.ALMOND,),
     "round": (EyeShapeType.ROUND,),
     "hooded": (EyeShapeType.HOODED,),
+    "normal_eyelid": (),
     "deep_set": (EyeShapeType.DEEP_SET,),
+    "normal_depth": (),
     "downturned": (EyeShapeType.DOWNTURNED,),
-    "wide_set": (EyeShapeType.WIDE_SET,),
-    "close_set": (EyeShapeType.CLOSE_SET,),
+    "wide_set": (),
+    "close_set": (),
+    "normal": (),
     "protruding": (EyeShapeType.PROTRUDING,),
     "sagging_lid": (EyeShapeType.SAGGING_LID,),
     "small_narrow": (EyeShapeType.SMALL_NARROW,),
     "asymmetric": (EyeShapeType.ASYMMETRIC,),
     "low_brow": (EyeShapeType.LOW_BROW,),
+}
+
+EYE_DISTANCE_SLUG_TO_TEMPLATE_TYPES: dict[str, tuple[EyeDistanceType, ...]] = {
+    "wide_set": (EyeDistanceType.WIDE_SET,),
+    "tavol_ulo": (EyeDistanceType.WIDE_SET,),
+    "tavol_ulo_szem": (EyeDistanceType.WIDE_SET,),
+    "close_set": (EyeDistanceType.CLOSE_SET,),
+    "kozel_ulo": (EyeDistanceType.CLOSE_SET,),
+    "kozel_ulo_szem": (EyeDistanceType.CLOSE_SET,),
+    "normal": (EyeDistanceType.NORMAL,),
+    "normal_szemkoz": (EyeDistanceType.NORMAL,),
+    "normal_szemtavolsag": (EyeDistanceType.NORMAL,),
+    "atlagos": (EyeDistanceType.NORMAL,),
+    "atlagos_szemkoz": (EyeDistanceType.NORMAL,),
+    "aranyos": (EyeDistanceType.NORMAL,),
+    "aranyos_szemkoz": (EyeDistanceType.NORMAL,),
 }
 
 
@@ -76,7 +111,7 @@ def create_lashmap_template_recommendations_for_analysis(
             status=LashmapTemplateRecommendationStatus.BLOCKED,
             selected_styling=payload.selected_styling,
             reason=styling_recommendation.fallback_reason
-            or "A sablonajanlas csak hasznalhato styling dontesbol indithato.",
+            or "A sablonajánlás csak használható styling döntésbol indítható.",
         )
 
     desired_styling_types = _desired_styling_types(
@@ -90,18 +125,33 @@ def create_lashmap_template_recommendations_for_analysis(
             status=LashmapTemplateRecommendationStatus.FALLBACK,
             selected_styling=payload.selected_styling,
             reason=styling_recommendation.fallback_reason
-            or "Nincs styling tipus, amelyhez sablon ajanlhato.",
+            or "Nincs styling tipus, amelyhez sablon ajánlható.",
         )
 
     desired_eye_shape_types = _desired_eye_shape_types(
         styling_recommendation.guide_slug,
         styling_recommendation.effective_eye_shape,
     )
+    desired_eye_distance_types = _desired_eye_distance_types(
+        styling_recommendation.guide_slug,
+        styling_recommendation.effective_eye_shape,
+    )
+    if EyeShapeType.ASYMMETRIC in desired_eye_shape_types:
+        return _empty_response(
+            styling_recommendation,
+            status=LashmapTemplateRecommendationStatus.FALLBACK,
+            selected_styling=payload.selected_styling,
+            reason=(
+                "Aszimmetrikus szemformahoz nincs automatikus sablon. "
+                "Szerkessz vendégspecifikus lashmapet."
+            ),
+        )
     templates = list_lashmap_templates(connection)
     options = _rank_templates(
         templates,
         desired_styling_types=desired_styling_types,
         desired_eye_shape_types=desired_eye_shape_types,
+        desired_eye_distance_types=desired_eye_distance_types,
         avoid_stylings=styling_recommendation.avoid_stylings,
         limit=payload.limit,
     )
@@ -111,7 +161,7 @@ def create_lashmap_template_recommendations_for_analysis(
             styling_recommendation,
             status=LashmapTemplateRecommendationStatus.FALLBACK,
             selected_styling=payload.selected_styling,
-            reason="Nincs zonakkal rendelkezo, biztonsagosan ajanlhato sablon ehhez az elemzeshez.",
+            reason="Nincs zónákkal rendelkezo, biztonságosan ajánlható sablon ehhez az elemzeshez.",
         )
 
     status = (
@@ -203,11 +253,26 @@ def _desired_eye_shape_types(
     return desired
 
 
+def _desired_eye_distance_types(
+    guide_slug: str | None,
+    effective_eye_shape: str | None,
+) -> set[EyeDistanceType]:
+    desired: set[EyeDistanceType] = set()
+    for source in (guide_slug, effective_eye_shape):
+        if not source:
+            continue
+        for component in re.split(r"\+|,|/", source):
+            normalized = _normalize_text(component)
+            desired.update(EYE_DISTANCE_SLUG_TO_TEMPLATE_TYPES.get(normalized, ()))
+    return desired
+
+
 def _rank_templates(
     templates: list[LashmapTemplate],
     *,
     desired_styling_types: list[StylingType],
     desired_eye_shape_types: set[EyeShapeType],
+    desired_eye_distance_types: set[EyeDistanceType],
     avoid_stylings: list[str],
     limit: int,
 ) -> list[LashmapTemplateRecommendationOption]:
@@ -232,16 +297,20 @@ def _rank_templates(
             score += 55
         elif not desired_eye_shape_types:
             score += 10
+        if template.eye_distance_type in desired_eye_distance_types:
+            score += 35
+        elif not desired_eye_distance_types:
+            score += 5
 
         if template.metadata.get("manual_review_required") is True:
             warnings.append(
-                "Beepitett technikai sablon: kezi szakmai finomitas szukseges."
+                "Beépített szimmetrikus kiinduló sablon: vendéghez kell finomítani."
             )
         if template.caution_tags:
-            warnings.append("Ovatosan hasznalando sablon: szakmai ellenorzes javasolt.")
+            warnings.append("Óvatosan használandó sablon: szakmai ellenőrzés javasolt.")
             score = max(0, score - min(10, len(template.caution_tags) * 2))
         if template.avoid_tags:
-            warnings.append("Van kerulendo helyzet ehhez a sablonhoz; ellenorizd mentes elott.")
+            warnings.append("Van kerülendő helyzet ehhez a sablonhoz; ellenőrizd mentés előtt.")
             score = max(0, score - 15)
 
         if score > 0:
@@ -254,6 +323,7 @@ def _rank_templates(
             if item[1].styling_type in desired_styling_types
             else 999,
             item[1].name.casefold(),
+            item[1].eye_distance_type.value,
             item[1].id,
         )
     )
@@ -271,13 +341,14 @@ def _option_from_template(
     warnings: list[str],
 ) -> LashmapTemplateRecommendationOption:
     rationale = (
-        f"A sablon styling tipusa ({template.styling_type.value}) es szemforma "
-        f"cimkeje ({template.eye_shape_type.value}) illeszkedik az elemzesbol "
-        "es guide-bol kapott dontesi alaphoz."
+        f"A sablon styling típusa ({template.styling_type.value}) és szemforma "
+        f"címkéje ({template.eye_shape_type.value}), valamint szemtávolság "
+        f"címkéje ({template.eye_distance_type.value}) illeszkedik az elemzésből "
+        "és guide-ból kapott döntési alaphoz."
     )
     guest_explanation = (
-        "Ez a lashmap sablon jo kiindulopont lehet, de a vegso hosszakat es iveket "
-        "a szakember a vendeg sajat pillaihoz igazitsa."
+        "Ez a lashmap sablon jó kiindulópont lehet, de a végső hosszakat és íveket "
+        "a szakember a vendég saját pilláihoz igazítsa."
     )
     return LashmapTemplateRecommendationOption(
         rank=rank,
@@ -286,12 +357,13 @@ def _option_from_template(
         template_name=template.name,
         styling_type=template.styling_type,
         eye_shape_type=template.eye_shape_type,
+        eye_distance_type=template.eye_distance_type,
         rationale=rationale,
         guest_explanation=guest_explanation,
         warnings=warnings,
         zones=template.zones,
-        is_asymmetric=template.is_asymmetric,
-        left_zones=template.left_zones,
+        is_asymmetric=False,
+        left_zones=None,
         recommendation_tags=template.recommendation_tags,
         caution_tags=template.caution_tags,
         avoid_tags=template.avoid_tags,

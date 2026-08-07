@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 
 class Settings(BaseModel):
-    app_name: str = "Dreamlashes ONE"
+    app_name: str = "Lashio"
     app_env: str = "local"
     database_url: str = "sqlite:///./data/dreamlashes.sqlite3"
     file_storage_root: Path = Path("./data")
@@ -18,6 +18,7 @@ class Settings(BaseModel):
     openai_pdf_analysis_model: str = "gpt-5.4-mini"
     openai_eye_photo_analysis_model: str = "gpt-5.5"
     openai_timeout_seconds: float = 20.0
+    openai_eye_photo_timeout_seconds: float = 90.0
     ai_monthly_credit_limit: int = 50
     cors_origins: tuple[str, ...] = (
         "http://localhost:3000",
@@ -41,7 +42,7 @@ def _split_origins(value: str) -> tuple[str, ...]:
 @lru_cache
 def get_settings() -> Settings:
     return Settings(
-        app_name=os.getenv("APP_NAME", "Dreamlashes ONE"),
+        app_name=os.getenv("APP_NAME", "Lashio"),
         app_env=os.getenv("APP_ENV", "local"),
         database_url=os.getenv("DATABASE_URL", "sqlite:///./data/dreamlashes.sqlite3"),
         file_storage_root=Path(os.getenv("FILE_STORAGE_ROOT", "./data")),
@@ -59,6 +60,9 @@ def get_settings() -> Settings:
             "gpt-5.5",
         ),
         openai_timeout_seconds=float(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")),
+        openai_eye_photo_timeout_seconds=float(
+            os.getenv("OPENAI_EYE_PHOTO_TIMEOUT_SECONDS", "90")
+        ),
         ai_monthly_credit_limit=int(os.getenv("AI_MONTHLY_CREDIT_LIMIT", "50")),
         cors_origins=_split_origins(
             os.getenv(

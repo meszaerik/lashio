@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  ChevronDown,
   CheckCircle2,
   Loader2,
   Plus,
@@ -11,7 +12,14 @@ import {
   UserRound,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  FormEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { buildClientApiUrl } from "@/lib/client-api";
 import { readApiError } from "@/lib/api-errors";
 import {
@@ -35,7 +43,6 @@ import {
   normalizeTemplateZoneForSave,
   notifyValidationReportChanged,
   recommendationStatusClass,
-  sourcePageSummary,
 } from "./analysis-utils";
 
 export function EyePhotoAnalysisForm() {
@@ -52,6 +59,10 @@ export function EyePhotoAnalysisForm() {
   const [quickClientPhone, setQuickClientPhone] = useState("");
   const [quickClientEmail, setQuickClientEmail] = useState("");
   const [isCreatingClient, setIsCreatingClient] = useState(false);
+  const fullFacePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const eyeCloseupPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const sideProfilePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const currentAnalysisIdRef = useRef<number | null>(null);
   const [fullFacePhoto, setFullFacePhoto] = useState<File | null>(null);
   const [eyeCloseupPhoto, setEyeCloseupPhoto] = useState<File | null>(null);
   const [sideProfilePhoto, setSideProfilePhoto] = useState<File | null>(null);
@@ -65,11 +76,16 @@ export function EyePhotoAnalysisForm() {
   const [templateRecommendation, setTemplateRecommendation] =
     useState<LashmapTemplateRecommendationResponse | null>(null);
   const [message, setMessage] = useState("");
+  const [analysisUploadError, setAnalysisUploadError] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isRecommending, setIsRecommending] = useState(false);
   const [isRecommendingTemplates, setIsRecommendingTemplates] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+
+  useEffect(() => {
+    currentAnalysisIdRef.current = analysis?.analysis_id ?? null;
+  }, [analysis?.analysis_id]);
 
   useEffect(() => {
     if (selectedClientIdParam) {
@@ -85,19 +101,19 @@ export function EyePhotoAnalysisForm() {
     const analysisId = Number(selectedAnalysisIdParam);
     const targetWorkspaceId = Number(workspaceId.trim() || "1");
     if (!Number.isInteger(analysisId) || analysisId < 1) {
-      setMessage("Ervenytelen elemzes azonosito az URL-ben.");
+      setMessage("Érvénytelen elemzés azonosító az URL-ben.");
       return;
     }
     if (!Number.isInteger(targetWorkspaceId) || targetWorkspaceId < 1) {
-      setMessage("Adj meg ervenyes workspace ID-t az elemzes betoltesehez.");
+      setMessage("Adj meg érvényes workspace ID-t az elemzés betöltéséhez.");
       return;
     }
-    if (analysis?.analysis_id === analysisId) {
+    if (currentAnalysisIdRef.current === analysisId) {
       return;
     }
 
     void loadExistingAnalysis(analysisId, targetWorkspaceId);
-  }, [analysis?.analysis_id, selectedAnalysisIdParam, workspaceId]);
+  }, [selectedAnalysisIdParam, workspaceId]);
 
   useEffect(() => {
     const targetWorkspaceId = workspaceId.trim();
@@ -117,7 +133,7 @@ export function EyePhotoAnalysisForm() {
         const response = await fetch(url, { cache: "no-store" });
         if (!response.ok) {
           if (!isCancelled) {
-            setClientMessage(`Vendeglista API valasz: ${response.status}`);
+            setClientMessage(`Vendéglista API válasz: ${response.status}`);
           }
           return;
         }
@@ -131,7 +147,7 @@ export function EyePhotoAnalysisForm() {
         );
       } catch {
         if (!isCancelled) {
-          setClientMessage("A vendeglista nem erheto el.");
+          setClientMessage("A vendéglista nem érhető el.");
         }
       } finally {
         if (!isCancelled) {
@@ -170,7 +186,7 @@ export function EyePhotoAnalysisForm() {
       setTemplateRecommendation(null);
       setCorrectedEyeShape("");
       setReviewerNotes("");
-      setMessage(`#${event.detail.analysisId} elemzes torolve.`);
+      setMessage(`#${event.detail.analysisId} elemzés törölve.`);
     }
 
     window.addEventListener("eye-photo-analysis-selected", handleAnalysisSelected);
@@ -192,30 +208,98 @@ export function EyePhotoAnalysisForm() {
     [clientId, clients],
   );
 
-  const canSubmitAnalysis = useMemo(
-    () =>
-      workspaceId.trim() &&
-      clientId.trim() &&
-      fullFacePhoto &&
-      eyeCloseupPhoto &&
-      sideProfilePhoto,
-    [clientId, eyeCloseupPhoto, fullFacePhoto, sideProfilePhoto, workspaceId],
+  const canAttemptAnalysis = useMemo(
+    () => Boolean(workspaceId.trim() && clientId.trim()),
+    [clientId, workspaceId],
   );
+  const hasAllAnalysisPhotos = Boolean(
+    fullFacePhoto && eyeCloseupPhoto && sideProfilePhoto,
+  );
+
+  useEffect(() => {
+    if (hasAllAnalysisPhotos) {
+      setAnalysisUploadError("");
+    }
+  }, [hasAllAnalysisPhotos]);
+
+  useEffect(() => {
+    if (!fullFacePhoto) {
+      clearFileInputValue(fullFacePhotoInputRef.current);
+    }
+    if (!eyeCloseupPhoto) {
+      clearFileInputValue(eyeCloseupPhotoInputRef.current);
+    }
+    if (!sideProfilePhoto) {
+      clearFileInputValue(sideProfilePhotoInputRef.current);
+    }
+  }, [eyeCloseupPhoto, fullFacePhoto, sideProfilePhoto]);
+
+  function clearSelectedPhotos() {
+    setFullFacePhoto(null);
+    setEyeCloseupPhoto(null);
+    setSideProfilePhoto(null);
+    clearFileInputValue(fullFacePhotoInputRef.current);
+    clearFileInputValue(eyeCloseupPhotoInputRef.current);
+    clearFileInputValue(sideProfilePhotoInputRef.current);
+  }
+
+  function replaceElemzesSearchParams(
+    updateParams: (params: URLSearchParams) => void,
+  ) {
+    const params =
+      typeof window === "undefined"
+        ? new URLSearchParams(searchParams.toString())
+        : new URLSearchParams(window.location.search);
+    updateParams(params);
+    const query = params.toString();
+    router.replace(query ? `/elemzes?${query}` : "/elemzes", { scroll: false });
+  }
+
+  function syncRouteWithAnalysis(result: AnalysisResponse) {
+    currentAnalysisIdRef.current = result.analysis_id;
+    replaceElemzesSearchParams((params) => {
+      params.set("analysis_id", String(result.analysis_id));
+      params.set("client_id", String(result.client_id));
+    });
+  }
+
+  function handleClientChange(nextClientId: string) {
+    setClientId(nextClientId);
+    setAnalysisUploadError("");
+    setMessage("");
+    replaceElemzesSearchParams((params) => {
+      params.delete("analysis_id");
+      if (nextClientId) {
+        params.set("client_id", nextClientId);
+      } else {
+        params.delete("client_id");
+      }
+    });
+    if (analysis && String(analysis.client_id) !== nextClientId) {
+      currentAnalysisIdRef.current = null;
+      setAnalysis(null);
+      setReadiness(null);
+      setRecommendation(null);
+      setTemplateRecommendation(null);
+      setCorrectedEyeShape("");
+      setReviewerNotes("");
+    }
+  }
 
   async function createQuickClient() {
     const name = quickClientName.trim();
     const targetWorkspaceId = Number(workspaceId.trim());
     if (!Number.isInteger(targetWorkspaceId) || targetWorkspaceId < 1) {
-      setClientMessage("Adj meg ervenyes workspace ID-t.");
+      setClientMessage("Adj meg érvényes workspace ID-t.");
       return;
     }
     if (!name) {
-      setClientMessage("A vendeg neve kotelezo.");
+      setClientMessage("A vendég neve kötelező.");
       return;
     }
 
     setIsCreatingClient(true);
-    setClientMessage("Vendeg mentese...");
+    setClientMessage("Vendég mentése...");
     try {
       const response = await fetch(buildClientApiUrl("/clients"), {
         body: JSON.stringify({
@@ -245,7 +329,7 @@ export function EyePhotoAnalysisForm() {
       setQuickClientName("");
       setQuickClientPhone("");
       setQuickClientEmail("");
-      setClientMessage(`Kivalasztva: ${created.name}`);
+      setClientMessage(`Kiválasztva: ${created.name}`);
     } finally {
       setIsCreatingClient(false);
     }
@@ -253,22 +337,58 @@ export function EyePhotoAnalysisForm() {
 
   async function submitAnalysis(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!fullFacePhoto || !eyeCloseupPhoto || !sideProfilePhoto) {
-      setMessage("Tolts fel teljes arc, szemkozeli es oldal/profil fotot is.");
+    const submittedFullFacePhoto = getSubmittedPhoto(
+      event.currentTarget,
+      "full_face_photo",
+      fullFacePhoto,
+    );
+    const submittedEyeCloseupPhoto = getSubmittedPhoto(
+      event.currentTarget,
+      "eye_closeup_photo",
+      eyeCloseupPhoto,
+    );
+    const submittedSideProfilePhoto = getSubmittedPhoto(
+      event.currentTarget,
+      "side_profile_photo",
+      sideProfilePhoto,
+    );
+
+    if (
+      !submittedFullFacePhoto ||
+      !submittedEyeCloseupPhoto ||
+      !submittedSideProfilePhoto
+    ) {
+      const hasStaleFileInput = [
+        fullFacePhotoInputRef.current,
+        eyeCloseupPhotoInputRef.current,
+        sideProfilePhotoInputRef.current,
+      ].some((input) => input?.value && !input.files?.length);
+      setAnalysisUploadError(
+        hasStaleFileInput
+          ? "Válaszd ki újra mindhárom képet az elemzéshez."
+          : "Töltsd fel mindhárom képet az elemzéshez.",
+      );
+      setMessage("");
       return;
     }
-    const oversizedPhoto = [fullFacePhoto, eyeCloseupPhoto, sideProfilePhoto].find(
-      (photo) => photo.size > maxEyePhotoUploadBytes,
-    );
+    setAnalysisUploadError("");
+    setFullFacePhoto(submittedFullFacePhoto);
+    setEyeCloseupPhoto(submittedEyeCloseupPhoto);
+    setSideProfilePhoto(submittedSideProfilePhoto);
+    const oversizedPhoto = [
+      submittedFullFacePhoto,
+      submittedEyeCloseupPhoto,
+      submittedSideProfilePhoto,
+    ].find((photo) => photo.size > maxEyePhotoUploadBytes);
     if (oversizedPhoto) {
       setMessage(
-        `${oversizedPhoto.name} tul nagy. Egy foto legfeljebb 12 MB lehet a prototipusban.`,
+        `${oversizedPhoto.name} túl nagy. Egy fotó legfeljebb 12 MB lehet a prototípusban.`,
       );
       return;
     }
 
     setIsAnalyzing(true);
-    setMessage("Fotoelemzes folyamatban...");
+    setMessage("Fotóelemzés és styling ajánlás készül...");
     setAnalysis(null);
     setReadiness(null);
     setRecommendation(null);
@@ -278,9 +398,9 @@ export function EyePhotoAnalysisForm() {
     formData.set("workspace_id", workspaceId.trim());
     formData.set("client_id", clientId.trim());
     formData.set("image_detail", "high");
-    formData.set("full_face_photo", fullFacePhoto);
-    formData.set("eye_closeup_photo", eyeCloseupPhoto);
-    formData.set("side_profile_photo", sideProfilePhoto);
+    formData.set("full_face_photo", submittedFullFacePhoto);
+    formData.set("eye_closeup_photo", submittedEyeCloseupPhoto);
+    formData.set("side_profile_photo", submittedSideProfilePhoto);
 
     try {
       const response = await fetch(buildClientApiUrl("/ai/eye-photos/analyze"), {
@@ -293,18 +413,29 @@ export function EyePhotoAnalysisForm() {
       }
 
       const result = (await response.json()) as AnalysisResponse;
+      syncRouteWithAnalysis(result);
       setAnalysis(result);
+      setClientId(String(result.client_id));
       setReviewStatus(
         result.needs_new_photo ? "rejected" : result.review_status ?? "approved",
       );
       setCorrectedEyeShape("");
       setReviewerNotes(result.reviewer_notes ?? "");
+      await refreshReadiness(result.analysis_id, result.workspace_id);
+      const stylingResult = await runStylingRecommendationForAnalysis(result, {
+        progressMessage: "Fotóelemzés elkészült, styling ajánlás készítése...",
+      });
+      if (stylingResult === null) {
+        notifyValidationReportChanged();
+        return;
+      }
       setMessage(
         result.needs_new_photo
-          ? "Az AI uj fotot ker. A styling kapu blokkolni fog."
-          : "Elemzes elkeszult, szakmai review szukseges.",
+          ? "Az AI új fotót kér. Styling ajánlás blokkolva."
+          : stylingResult?.status === "ready" || stylingResult?.status === "caution"
+            ? "Elemzés és styling ajánlás elkészült."
+            : "Elemzés elkészült, styling ajánlás előkészítve.",
       );
-      await refreshReadiness(result.analysis_id, result.workspace_id);
       notifyValidationReportChanged();
     } finally {
       setIsAnalyzing(false);
@@ -314,16 +445,16 @@ export function EyePhotoAnalysisForm() {
   async function submitReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!analysis) {
-      setMessage("Eloszor futtass fotoelemzest.");
+      setMessage("Először futtass fotóelemzést.");
       return;
     }
     if (reviewStatus === "corrected" && !correctedEyeShape.trim()) {
-      setMessage("Javitott statuszhoz add meg a javitott szemformat.");
+      setMessage("Javított státuszhoz add meg a javított szemformát.");
       return;
     }
 
     setIsReviewing(true);
-    setMessage("Szakmai review mentese...");
+    setMessage("Szakmai review mentése...");
 
     try {
       const response = await fetch(
@@ -348,44 +479,52 @@ export function EyePhotoAnalysisForm() {
       }
 
       const result = (await response.json()) as ReviewResponse;
+      const updatedAnalysis = analysis
+        ? {
+            ...analysis,
+            human_corrected_eye_shape: result.human_corrected_eye_shape,
+            review_status: result.review_status,
+            reviewer_notes: result.reviewer_notes,
+          }
+        : null;
       setAnalysis((current) =>
-        current
-          ? {
-              ...current,
-              human_corrected_eye_shape: result.human_corrected_eye_shape,
-              review_status: result.review_status,
-              reviewer_notes: result.reviewer_notes,
-            }
-          : current,
+        current && updatedAnalysis ? updatedAnalysis : current,
       );
       setReadiness(result.styling_readiness);
       setRecommendation(null);
       setTemplateRecommendation(null);
-      setMessage("Review mentve.");
+      if (updatedAnalysis) {
+        const stylingResult = await runStylingRecommendationForAnalysis(updatedAnalysis, {
+          progressMessage: "Review mentve, styling ajánlás frissítése...",
+        });
+        if (stylingResult === null) {
+          notifyValidationReportChanged();
+          return;
+        }
+      }
+      setMessage("Review mentve, styling ajánlás frissítve.");
       notifyValidationReportChanged();
     } finally {
       setIsReviewing(false);
     }
   }
 
-  async function createStylingRecommendation() {
-    if (!analysis) {
-      setMessage("Eloszor futtass fotoelemzest.");
-      return;
-    }
-
+  async function runStylingRecommendationForAnalysis(
+    targetAnalysis: AnalysisResponse,
+    options: { progressMessage?: string } = {},
+  ): Promise<StylingRecommendationResponse | null> {
     setIsRecommending(true);
-    setMessage("Styling ajanlas keszitese...");
+    setMessage(options.progressMessage ?? "Styling ajánlás készítése...");
     setTemplateRecommendation(null);
 
     try {
       const response = await fetch(
         buildClientApiUrl(
-          `/ai/eye-photos/analyses/${analysis.analysis_id}/styling-recommendations`,
+          `/ai/eye-photos/analyses/${targetAnalysis.analysis_id}/styling-recommendations`,
         ),
         {
           body: JSON.stringify({
-            workspace_id: analysis.workspace_id,
+            workspace_id: targetAnalysis.workspace_id,
           }),
           headers: {
             "content-type": "application/json",
@@ -395,16 +534,12 @@ export function EyePhotoAnalysisForm() {
       );
       if (!response.ok) {
         setMessage(await readApiError(response));
-        return;
+        return null;
       }
 
       const result = (await response.json()) as StylingRecommendationResponse;
       setRecommendation(result);
-      setMessage(
-        result.status === "ready" || result.status === "caution"
-          ? "Styling ajanlas elkeszult."
-          : result.fallback_reason ?? "Ajanlas csak ovatos fallbackkent erheto el.",
-      );
+      return result;
     } finally {
       setIsRecommending(false);
     }
@@ -413,7 +548,7 @@ export function EyePhotoAnalysisForm() {
 
   async function loadExistingAnalysis(analysisId: number, targetWorkspaceId: number) {
     setIsAnalyzing(true);
-    setMessage(`#${analysisId} elemzes betoltese...`);
+    setMessage(`#${analysisId} elemzés betöltése...`);
     setRecommendation(null);
     setTemplateRecommendation(null);
     try {
@@ -429,19 +564,19 @@ export function EyePhotoAnalysisForm() {
       }
 
       const result = (await response.json()) as AnalysisResponse;
+      syncRouteWithAnalysis(result);
       setAnalysis(result);
+      setRecommendation(result.styling_recommendation ?? null);
       setWorkspaceId(String(result.workspace_id));
       setClientId(String(result.client_id));
-      setFullFacePhoto(null);
-      setEyeCloseupPhoto(null);
-      setSideProfilePhoto(null);
+      clearSelectedPhotos();
       setReviewStatus(
         result.needs_new_photo ? "rejected" : result.review_status ?? "approved",
       );
       setCorrectedEyeShape(result.human_corrected_eye_shape ?? "");
       setReviewerNotes(result.reviewer_notes ?? "");
       await refreshReadiness(result.analysis_id, result.workspace_id);
-      setMessage(`#${result.analysis_id} regi elemzes betoltve.`);
+      setMessage(`#${result.analysis_id} régi elemzés betöltve.`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setIsAnalyzing(false);
@@ -451,18 +586,18 @@ export function EyePhotoAnalysisForm() {
 
   async function createTemplateRecommendations(selectedStyling?: string) {
     if (!analysis) {
-      setMessage("Eloszor futtass fotoelemzest.");
+      setMessage("Először futtass fotóelemzést.");
       return;
     }
     const styling =
       selectedStyling ?? recommendation?.recommendations[0]?.styling ?? null;
     if (!styling) {
-      setMessage("Eloszor keszits guide-alapu styling ajanlast.");
+      setMessage("Először készíts guide-alapú styling ajánlást.");
       return;
     }
 
     setIsRecommendingTemplates(true);
-    setMessage("Lashmap sablonok ajanlasa...");
+    setMessage("Lashmap sablonok ajánlása...");
 
     try {
       const response = await fetch(
@@ -489,16 +624,16 @@ export function EyePhotoAnalysisForm() {
       setTemplateRecommendation(result);
       if (result.status !== "ready" && result.status !== "caution") {
         setMessage(
-          result.fallback_reason ?? "Sablonajanlas csak ovatos fallbackkent erheto el.",
+          result.fallback_reason ?? "Sablonajánlás csak óvatos fallbackként érhető el.",
         );
         return;
       }
       if (result.recommendations.length === 0) {
-        setMessage("Nincs mentheto sablonajanlat ehhez a stylinghoz.");
+        setMessage("Nincs menthető sablonajánlat ehhez a stylinghoz.");
         return;
       }
 
-      setMessage("Sablonajanlas elkeszult. Valassz egy sablont a menteshez.");
+      setMessage("Sablonajánlás elkészült. Válassz egy sablont a mentéshez.");
     } finally {
       setIsRecommendingTemplates(false);
     }
@@ -508,23 +643,23 @@ export function EyePhotoAnalysisForm() {
     option: LashmapTemplateRecommendationOption,
   ) {
     if (!analysis || !templateRecommendation) {
-      setMessage("Eloszor kerj sablonajanlast.");
+      setMessage("Először kérj sablonajánlást.");
       return;
     }
     if (option.zones.length === 0) {
-      setMessage("A valasztott sablon nem tartalmaz mentheto zonakat.");
+      setMessage("A választott sablon nem tartalmaz menthető zónákat.");
       return;
     }
 
     setIsSavingTemplate(true);
-    setMessage("Sablon mentese vendeghez...");
+    setMessage("Sablon mentése vendéghez...");
 
     try {
       const createResponse = await fetch("/api/lashmaps", {
         body: JSON.stringify({
           workspace_id: templateRecommendation.workspace_id,
           client_id: templateRecommendation.client_id,
-          name: `${option.template_name} - elemzes #${analysis.analysis_id}`,
+          name: `${option.template_name} - elemzés #${analysis.analysis_id}`,
           styling_type: option.styling_type,
           source: "template",
           notes: [
@@ -549,11 +684,11 @@ export function EyePhotoAnalysisForm() {
 
       const created = (await createResponse.json()) as CreatedLashmapResponse;
       if (!Number.isInteger(created.id) || created.id < 1) {
-        setMessage("A lashmap mentese sikerultelen: hianyzo azonosito.");
+        setMessage("A lashmap mentése sikertelen: hiányzó azonosító.");
         return;
       }
 
-      setMessage("Lashmap mentve, szerkeszto megnyitasa...");
+      setMessage("Lashmap mentve, szerkesztő megnyitása...");
       router.push(`/lashmaps/${created.id}`);
     } finally {
       setIsSavingTemplate(false);
@@ -576,49 +711,39 @@ export function EyePhotoAnalysisForm() {
     <div className="analysis-grid">
       <form className="review-editor analysis-form" onSubmit={submitAnalysis}>
         <div className="review-editor-topline">
-          <span className="knowledge-status">Feltoltes</span>
-          <span className="knowledge-type">AI fotoelemzes</span>
+          <span className="knowledge-status">Feltöltés</span>
+          <span className="knowledge-type">AI fotóelemzés</span>
         </div>
 
-        <section className="analysis-client-card" aria-label="Vendeg valasztasa">
+        <section className="analysis-client-card" aria-label="Vendég választása">
           <div className="analysis-client-heading">
             <UserRound aria-hidden="true" size={18} strokeWidth={1.9} />
             <div>
-              <strong>Vendeg</strong>
+              <strong>Vendég</strong>
               <span>
                 {selectedClient
-                  ? `${selectedClient.name} lesz az elemzes es a lashmap tulajdonosa`
-                  : "Valassz vagy hozz letre vendegprofilt"}
+                  ? `${selectedClient.name} lesz az elemzés és a lashmap tulajdonosa`
+                  : "Válassz vagy hozz létre vendégprofilt"}
               </span>
             </div>
           </div>
 
           <div className="analysis-inline-fields">
             <label className="review-field">
-              <span>Workspace ID</span>
-              <input
-                inputMode="numeric"
-                min="1"
-                onChange={(event) => setWorkspaceId(event.target.value)}
-                type="number"
-                value={workspaceId}
-              />
-            </label>
-            <label className="review-field">
-              <span>Vendeg</span>
+              <span>Vendég</span>
               <select
                 className="analysis-select"
                 disabled={isLoadingClients}
-                onChange={(event) => setClientId(event.target.value)}
+                onChange={(event) => handleClientChange(event.target.value)}
                 value={clientId}
               >
-                <option value="">Valassz vendegprofilt</option>
+                <option value="">Válassz vendégprofilt</option>
                 {clients.map((client) => (
                   <option key={client.id} value={client.id}>
                     {client.name}
                     {client.phone ? ` - ${client.phone}` : ""}
                     {client.external_client_id
-                      ? ` - kulso ID: ${client.external_client_id}`
+                      ? ` - külső ID: ${client.external_client_id}`
                       : ""}
                   </option>
                 ))}
@@ -632,17 +757,17 @@ export function EyePhotoAnalysisForm() {
               <span>{selectedClient.email ?? "nincs email"}</span>
               <span>
                 {selectedClient.external_client_id
-                  ? `vendegkezelo ID: ${selectedClient.external_client_id}`
-                  : "nincs vendegkezelo link"}
+                  ? `vendégkezelő ID: ${selectedClient.external_client_id}`
+                  : "nincs vendégkezelő link"}
               </span>
             </div>
           ) : null}
 
           <details className="analysis-quick-client">
-            <summary>Uj vendeg gyors felvetele</summary>
+            <summary>Új vendég gyors felvétele</summary>
             <div className="analysis-quick-client-grid">
               <label className="review-field">
-                <span>Nev</span>
+                <span>Név</span>
                 <input
                   autoComplete="name"
                   onChange={(event) => setQuickClientName(event.target.value)}
@@ -675,11 +800,16 @@ export function EyePhotoAnalysisForm() {
                 type="button"
               >
                 {isCreatingClient ? (
-                  <Loader2 aria-hidden="true" size={15} strokeWidth={2} />
+                  <Loader2
+                    aria-hidden="true"
+                    className="is-spinning"
+                    size={15}
+                    strokeWidth={2}
+                  />
                 ) : (
                   <Plus aria-hidden="true" size={15} strokeWidth={2} />
                 )}
-                Vendeg mentese
+                Vendég mentése
               </button>
             </div>
           </details>
@@ -690,109 +820,204 @@ export function EyePhotoAnalysisForm() {
         </section>
 
         <label className="review-field">
-          <span>Teljes arc foto</span>
+          <span>Teljes arc fotó</span>
           <input
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+            name="full_face_photo"
             onChange={(event) => setFullFacePhoto(event.target.files?.[0] ?? null)}
+            ref={fullFacePhotoInputRef}
             type="file"
           />
         </label>
 
         <label className="review-field">
-          <span>Szemkozeli foto</span>
+          <span>Szemközeli fotó</span>
           <input
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+            name="eye_closeup_photo"
             onChange={(event) => setEyeCloseupPhoto(event.target.files?.[0] ?? null)}
+            ref={eyeCloseupPhotoInputRef}
             type="file"
           />
         </label>
 
         <label className="review-field">
-          <span>Oldal/profil foto</span>
+          <span>Oldal/profil fotó</span>
           <input
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+            name="side_profile_photo"
             onChange={(event) => setSideProfilePhoto(event.target.files?.[0] ?? null)}
+            ref={sideProfilePhotoInputRef}
             type="file"
           />
         </label>
+
+        <p className="analysis-privacy-note">
+          Az eredeti fotók csak az elemzéshez kellenek, a folyamat lezárásakor
+          törlődnek. A vendégkartonon strukturált elemzés és kis előnézet marad.
+        </p>
+
+        {analysisUploadError ? (
+          <p className="analysis-upload-error">
+            <AlertTriangle aria-hidden="true" size={15} strokeWidth={2} />
+            <span>{analysisUploadError}</span>
+          </p>
+        ) : null}
 
         <div className="review-actions">
           <button
             className="review-action-button review-action-primary"
-            disabled={!canSubmitAnalysis || isAnalyzing}
+            disabled={!canAttemptAnalysis || isAnalyzing}
             type="submit"
           >
             {isAnalyzing ? (
-              <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
+              <Loader2
+                aria-hidden="true"
+                className="is-spinning"
+                size={17}
+                strokeWidth={2}
+              />
             ) : (
               <RefreshCw aria-hidden="true" size={17} strokeWidth={2} />
             )}
-            Elemzes inditasa
+            Elemzés indítása
           </button>
         </div>
       </form>
 
-      <section className="source-preview-panel analysis-result-panel" aria-label="Elemzes eredmeny">
-        <div className="source-preview-topline">
-          <span className="knowledge-status">
-            {analysis ? reviewStatusLabels[analysis.review_status] : "Nincs elemzes"}
-          </span>
-          {analysis?.needs_new_photo ? (
-            <span className="knowledge-status status-rejected">Uj foto kell</span>
-          ) : null}
-        </div>
-
-        {analysis ? (
-          <>
-            <div className="analysis-result-header">
-              <strong>AI javasolt szemforma</strong>
-              <span>{analysis.ai_suggested_eye_shape}</span>
-            </div>
-            <dl className="analysis-facts">
-              <div>
-                <dt>Bizonyossag</dt>
-                <dd>{Math.round(analysis.confidence * 100)}%</dd>
-              </div>
-              <div>
-                <dt>Foto minoseg</dt>
-                <dd>{analysis.photo_quality}</dd>
-              </div>
-              <div>
-                <dt>Kulso szemzug</dt>
-                <dd>{analysis.features.outer_corner_direction}</dd>
-              </div>
-              <div>
-                <dt>Szemhej</dt>
-                <dd>{analysis.features.eyelid_state}</dd>
-              </div>
-              <div>
-                <dt>Melyseg/profil</dt>
-                <dd>{analysis.features.orbital_depth ?? "nincs adat"}</dd>
-              </div>
-              <div>
-                <dt>Profil jegyzet</dt>
-                <dd>{analysis.features.profile_depth_notes ?? "nincs adat"}</dd>
-              </div>
-              <div>
-                <dt>Szemkoz</dt>
-                <dd>{analysis.features.eye_spacing}</dd>
-              </div>
-              <div>
-                <dt>Pillaallomany</dt>
-                <dd>{analysis.features.natural_lash_density ?? "nincs adat"}</dd>
-              </div>
-            </dl>
-
-            <MessageList title="Figyelmeztetesek" items={analysis.warnings} />
-            <MessageList title="Ujrafoto okai" items={analysis.retake_reasons} />
-          </>
-        ) : (
-          <div className="source-preview-empty">
-            <AlertTriangle aria-hidden="true" size={28} strokeWidth={2} />
-            <p>Meg nincs fotoelemzes. Tolts fel harom kepet a bal oldali panelen.</p>
+      {isAnalyzing || analysis ? (
+        <section className="source-preview-panel analysis-result-panel" aria-label="Elemzés eredmény">
+          <div className="source-preview-topline">
+            <span className="knowledge-status">
+              {analysis ? reviewStatusLabels[analysis.review_status] : "Fotóelemzés"}
+            </span>
+            {isAnalyzing ? (
+              <span className="knowledge-status status-running">Folyamatban</span>
+            ) : null}
+            {analysis?.needs_new_photo ? (
+              <span className="knowledge-status status-rejected">Új fotó kell</span>
+            ) : null}
           </div>
-        )}
-      </section>
+
+          {isAnalyzing ? (
+            <div className="analysis-thinking-state" role="status" aria-live="polite">
+              <div className="analysis-thinking-mark" aria-hidden="true">
+                <span className="analysis-thinking-ring analysis-thinking-ring-outer" />
+                <span className="analysis-thinking-ring analysis-thinking-ring-inner" />
+                <Sparkles size={28} strokeWidth={2} />
+              </div>
+              <div className="analysis-thinking-copy">
+                <strong>Fotóelemzés folyamatban</strong>
+                <span>Képek ellenőrzése és szemforma becslése...</span>
+              </div>
+              <div className="analysis-thinking-steps" aria-hidden="true">
+                <span>Fotók</span>
+                <span>Profil</span>
+                <span>Szemforma</span>
+              </div>
+            </div>
+          ) : analysis ? (
+            <details className="analysis-detail-collapse">
+              <summary>
+                <div className="analysis-detail-summary-copy">
+                  <strong>AI elemzés</strong>
+                  <span>{Math.round(analysis.confidence * 100)}% bizonyosság</span>
+                </div>
+                <AnalysisCategoryChips
+                  className="analysis-detail-summary-categories"
+                  items={analysisCategoryDecisions(analysis)}
+                />
+                <ChevronDown
+                  aria-hidden="true"
+                  className="analysis-detail-collapse-chevron"
+                  size={18}
+                  strokeWidth={2}
+                />
+              </summary>
+              <div className="analysis-detail-collapse-body">
+                <dl className="analysis-facts">
+                  <div>
+                    <dt>Szemforma kategória</dt>
+                    <dd>{analysisEyeShapeCategory(analysis)}</dd>
+                  </div>
+                  {analysis.features.almond_variant ? (
+                    <div>
+                      <dt>Mandula altípus</dt>
+                      <dd>{analysis.features.almond_variant}</dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt>Szemtávolság kategória</dt>
+                    <dd>{analysisEyeDistanceCategory(analysis)}</dd>
+                  </div>
+                  <div>
+                    <dt>Szemhéj kategória</dt>
+                    <dd>{analysisEyelidCategory(analysis)}</dd>
+                  </div>
+                  <div>
+                    <dt>Szemmélység kategória</dt>
+                    <dd>{analysisEyeDepthCategory(analysis)}</dd>
+                  </div>
+                  <div>
+                    <dt>Összesített címke</dt>
+                    <dd>
+                      {analysis.features.primary_eye_shape ??
+                        analysis.ai_suggested_eye_shape}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Másodlagos jegyek</dt>
+                    <dd>
+                      {analysis.features.secondary_traits?.length
+                        ? analysis.features.secondary_traits.join(", ")
+                        : "nincs külön másodlagos jel"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Bizonyosság</dt>
+                    <dd>{Math.round(analysis.confidence * 100)}%</dd>
+                  </div>
+                  <div>
+                    <dt>Fotóminőség</dt>
+                    <dd>{analysis.photo_quality}</dd>
+                  </div>
+                  <div>
+                    <dt>Külső szemzug</dt>
+                    <dd>{analysis.features.outer_corner_direction}</dd>
+                  </div>
+                  <div>
+                    <dt>Szemhéj megfigyelés</dt>
+                    <dd>{analysis.features.eyelid_state}</dd>
+                  </div>
+                  <div>
+                    <dt>Mélység/profil megfigyelés</dt>
+                    <dd>{analysis.features.orbital_depth ?? "nincs adat"}</dd>
+                  </div>
+                  <div>
+                    <dt>Profiljegyzet</dt>
+                    <dd>{analysis.features.profile_depth_notes ?? "nincs adat"}</dd>
+                  </div>
+                  <div>
+                    <dt>Szemköz megfigyelés</dt>
+                    <dd>{analysis.features.eye_spacing}</dd>
+                  </div>
+                  <div>
+                    <dt>Aszimmetria</dt>
+                    <dd>{analysis.features.asymmetry_notes ?? "nem látszik jelentős eltérés"}</dd>
+                  </div>
+                  <div>
+                    <dt>Pillaállomány</dt>
+                    <dd>{analysis.features.natural_lash_density ?? "nincs adat"}</dd>
+                  </div>
+                </dl>
+
+                <MessageList title="Figyelmeztetések" items={analysis.warnings} />
+                <MessageList title="Újrafotó okai" items={analysis.retake_reasons} />
+              </div>
+            </details>
+          ) : null}
+        </section>
+      ) : null}
 
       {analysis ? (
         <form className="review-editor analysis-review-panel" onSubmit={submitReview}>
@@ -806,25 +1031,25 @@ export function EyePhotoAnalysisForm() {
           </div>
 
           <label className="review-field">
-            <span>Review statusz</span>
+            <span>Review státusz</span>
             <select
               className="analysis-select"
               onChange={(event) => setReviewStatus(event.target.value as ReviewStatus)}
               value={reviewStatus}
             >
-              <option value="approved">Jovahagyva</option>
-              <option value="corrected">Javitva</option>
-              <option value="rejected">Elutasitva</option>
-              <option value="pending_review">Ellenorzesre var</option>
+              <option value="approved">Jóváhagyva</option>
+              <option value="corrected">Javítva</option>
+              <option value="rejected">Elutasítva</option>
+              <option value="pending_review">Ellenőrzésre vár</option>
             </select>
           </label>
 
           {reviewStatus === "corrected" ? (
             <label className="review-field">
-              <span>Javitott szemforma</span>
+              <span>Javított szemforma</span>
               <input
                 onChange={(event) => setCorrectedEyeShape(event.target.value)}
-                placeholder="pl. rejtett szemheju"
+                placeholder="pl. rejtett szemhéjú"
                 type="text"
                 value={correctedEyeShape}
               />
@@ -832,7 +1057,7 @@ export function EyePhotoAnalysisForm() {
           ) : null}
 
           <label className="review-field">
-            <span>Review jegyzet (opcionalis)</span>
+            <span>Review jegyzet (opcionális)</span>
             <textarea
               className="short-textarea"
               onChange={(event) => setReviewerNotes(event.target.value)}
@@ -845,12 +1070,12 @@ export function EyePhotoAnalysisForm() {
             <div>
               <strong>
                 {readiness?.effective_eye_shape
-                  ? `Dontesi szemforma: ${readiness.effective_eye_shape}`
-                  : "Meg nincs hasznalhato dontesi szemforma"}
+                  ? `Döntési szemforma: ${readiness.effective_eye_shape}`
+                  : "Még nincs használható döntési szemforma"}
               </strong>
               <span>
                 {readiness?.block_reason ??
-                  `Dontesi alap: ${readiness?.decision_basis ?? "nincs adat"}`}
+                  `Döntési alap: ${readiness?.decision_basis ?? "nincs adat"}`}
               </span>
             </div>
           </div>
@@ -862,11 +1087,16 @@ export function EyePhotoAnalysisForm() {
               type="submit"
             >
               {isReviewing ? (
-                <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
+                <Loader2
+                  aria-hidden="true"
+                  className="is-spinning"
+                  size={17}
+                  strokeWidth={2}
+                />
               ) : (
                 <Save aria-hidden="true" size={17} strokeWidth={2} />
               )}
-              Review mentese
+              Review mentése
             </button>
           </div>
         </form>
@@ -875,7 +1105,7 @@ export function EyePhotoAnalysisForm() {
       {analysis ? (
         <section className="review-editor analysis-recommendation-panel">
           <div className="review-editor-topline">
-            <span className="knowledge-status">Styling ajanlo</span>
+            <span className="knowledge-status">Styling ajánló</span>
             {recommendation ? (
               <span
                 className={`knowledge-status ${recommendationStatusClass(
@@ -885,38 +1115,33 @@ export function EyePhotoAnalysisForm() {
                 {recommendationStatusLabels[recommendation.status]}
               </span>
             ) : null}
+            {isRecommending ? (
+              <span className="knowledge-status status-running">Készül</span>
+            ) : null}
           </div>
 
-          <div className="analysis-readiness">
-            <Sparkles aria-hidden="true" size={18} strokeWidth={2} />
-            <div>
-              <strong>
-                {readiness?.can_start_styling
-                  ? `Guide-alapu ajanlas indithato: ${readiness.effective_eye_shape}`
-                  : "A styling ajanlo meg var a hasznalhato dontesi szemformara"}
-              </strong>
-              <span>
-                {readiness?.block_reason ??
-                  `Dontesi alap: ${readiness?.decision_basis ?? "nincs adat"}`}
-              </span>
+          {!recommendation ? (
+            <div className="analysis-readiness">
+              <Sparkles aria-hidden="true" size={18} strokeWidth={2} />
+              <div>
+                <strong>
+                  {readiness?.can_start_styling
+                    ? "Guide-alapú ajánlás alapja:"
+                    : "A styling ajánló még vár a használható döntési szemformára"}
+                </strong>
+                {readiness?.can_start_styling && readiness.effective_eye_shape ? (
+                  <EyeShapeLineLabel
+                    className="analysis-readiness-eye-shape"
+                    value={readiness.effective_eye_shape}
+                  />
+                ) : null}
+                <span>
+                  {readiness?.block_reason ??
+                    `Döntési alap: ${readiness?.decision_basis ?? "nincs adat"}`}
+                </span>
+              </div>
             </div>
-          </div>
-
-          <div className="review-actions">
-            <button
-              className="review-action-button review-action-primary"
-              disabled={!readiness?.can_start_styling || isRecommending}
-              onClick={createStylingRecommendation}
-              type="button"
-            >
-              {isRecommending ? (
-                <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
-              ) : (
-                <Sparkles aria-hidden="true" size={17} strokeWidth={2} />
-              )}
-              Styling ajanlas keszitese
-            </button>
-          </div>
+          ) : null}
 
           {recommendation ? (
             <StylingRecommendationPanel
@@ -951,118 +1176,186 @@ function StylingRecommendationPanel({
   onRecommendTemplates: (selectedStyling?: string) => void;
   recommendation: StylingRecommendationResponse;
 }) {
-  const sourcePageText = sourcePageSummary(recommendation.source_pages);
-
   return (
     <div className="styling-recommendation-result">
       <div className="styling-recommendation-summary">
         <div>
-          <span>Dontesi guide</span>
-          <strong>{recommendation.guide_name_hu ?? "Nincs approved guide"}</strong>
-        </div>
-        <div>
-          <span>Forras</span>
-          <strong>{sourcePageText || "Nincs kapcsolt forras"}</strong>
-        </div>
-        <div>
-          <span>Bizonyitek</span>
-          <strong>{recommendation.linked_knowledge_items.length} tudaselem</strong>
+          <span>Döntési guide</span>
+          {recommendation.guide_name_hu ? (
+            <EyeShapeLineLabel
+              className="styling-guide-label"
+              value={recommendation.guide_name_hu}
+            />
+          ) : (
+            <strong>Nincs jóváhagyott guide</strong>
+          )}
         </div>
       </div>
 
       {recommendation.styling_goal ? (
-        <div className="analysis-result-header">
-          <strong>Styling cel</strong>
-          <span>{recommendation.styling_goal}</span>
-        </div>
+        <CollapsibleSection title="Styling cél">
+          <p className="analysis-collapsible-text">{recommendation.styling_goal}</p>
+        </CollapsibleSection>
       ) : null}
 
       {recommendation.recommendations.length > 0 ? (
         <div className="styling-recommendation-list">
           {recommendation.recommendations.map((item) => (
-            <article className="styling-recommendation-item" key={`${item.rank}-${item.styling}`}>
-              <div className="styling-recommendation-item-header">
+            <details
+              className="styling-recommendation-item"
+              key={`${item.rank}-${item.styling}`}
+            >
+              <summary className="styling-recommendation-item-summary">
                 <span className="knowledge-status">#{item.rank}</span>
                 <h3>{item.styling}</h3>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="styling-recommendation-item-chevron"
+                  size={18}
+                  strokeWidth={2}
+                />
+              </summary>
+              <div className="styling-recommendation-item-body">
+                <p>{stylingEffectCopy(item.styling)}</p>
+                <InlineList
+                  label="Ajánlott ívek"
+                  values={
+                    item.recommended_curls.length > 0
+                      ? item.recommended_curls
+                      : recommendation.recommended_curls
+                  }
+                />
+                <InlineList
+                  label="Feltételesen használható ívek"
+                  values={
+                    (item.conditional_curls ?? []).length > 0
+                      ? item.conditional_curls ?? []
+                      : recommendation.conditional_curls ?? []
+                  }
+                />
+                <InlineList
+                  label="Kerülendő ívek"
+                  values={
+                    (item.avoid_curls ?? []).length > 0
+                      ? item.avoid_curls ?? []
+                      : recommendation.avoid_curls
+                  }
+                />
+                <div className="review-actions">
+                  <button
+                    className="review-action-button"
+                    disabled={isRecommendingTemplates}
+                    onClick={() => onRecommendTemplates(item.styling)}
+                    type="button"
+                  >
+                    {isRecommendingTemplates ? (
+                      <Loader2
+                        aria-hidden="true"
+                        className="is-spinning"
+                        size={17}
+                        strokeWidth={2}
+                      />
+                    ) : (
+                      <Sparkles aria-hidden="true" size={17} strokeWidth={2} />
+                    )}
+                    Sablonok ajánlása
+                  </button>
+                </div>
               </div>
-              <p>{item.rationale}</p>
-              <p>{item.guest_explanation}</p>
-              <InlineList label="Ajanlott ivek" values={item.recommended_curls} />
-              <div className="review-actions">
-                <button
-                  className="review-action-button"
-                  disabled={isRecommendingTemplates}
-                  onClick={() => onRecommendTemplates(item.styling)}
-                  type="button"
-                >
-                  {isRecommendingTemplates ? (
-                    <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
-                  ) : (
-                    <Sparkles aria-hidden="true" size={17} strokeWidth={2} />
-                  )}
-                  Sablonok ajanlasa
-                </button>
-              </div>
-            </article>
+            </details>
           ))}
         </div>
       ) : (
         <div className="analysis-message-list">
-          <strong>Nincs eles styling lista</strong>
+          <strong>Nincs éles styling lista</strong>
           <ul>
-            <li>{recommendation.fallback_reason ?? "Az ajanlo ovatos fallback valaszt adott."}</li>
+            <li>{recommendation.fallback_reason ?? "Az ajánló óvatos fallback választ adott."}</li>
           </ul>
         </div>
       )}
 
-      <div className="styling-recommendation-grid">
-        <InlineList label="Ajanlott stylingok" values={recommendation.recommended_stylings} />
-        <InlineList label="Kerulendo stylingok" values={recommendation.avoid_stylings} />
-        <InlineList label="Ajanlott ivek" values={recommendation.recommended_curls} />
-        <InlineList label="Kerulendo ivek" values={recommendation.avoid_curls} />
-      </div>
+      <CollapsibleSection title="Ajánlott és kerülendő elemek">
+        <div className="styling-recommendation-grid">
+          <InlineList label="Ajánlott stylingok" values={recommendation.recommended_stylings} />
+          <InlineList label="Kerülendő stylingok" values={recommendation.avoid_stylings} />
+          <InlineList label="Ajánlott ívek" values={recommendation.recommended_curls} />
+          <InlineList
+            label="Feltételesen használható ívek"
+            values={recommendation.conditional_curls ?? []}
+          />
+          <InlineList label="Kerülendő ívek" values={recommendation.avoid_curls} />
+        </div>
+      </CollapsibleSection>
 
       {recommendation.length_logic ||
       recommendation.mapping_direction ||
       recommendation.preferred_effect ? (
-        <dl className="styling-recommendation-notes">
-          {recommendation.length_logic ? (
-            <div>
-              <dt>Hosszlogika</dt>
-              <dd>{recommendation.length_logic}</dd>
-            </div>
-          ) : null}
-          {recommendation.mapping_direction ? (
-            <div>
-              <dt>Mapping irany</dt>
-              <dd>{recommendation.mapping_direction}</dd>
-            </div>
-          ) : null}
-          {recommendation.preferred_effect ? (
-            <div>
-              <dt>Preferalt hatas</dt>
-              <dd>{recommendation.preferred_effect}</dd>
-            </div>
-          ) : null}
-        </dl>
+        <CollapsibleSection title="Szakmai logika">
+          <dl className="styling-recommendation-notes">
+            {recommendation.length_logic ? (
+              <div>
+                <dt>Hosszlogika</dt>
+                <dd>{recommendation.length_logic}</dd>
+              </div>
+            ) : null}
+            {recommendation.mapping_direction ? (
+              <div>
+                <dt>Mapping irány</dt>
+                <dd>{recommendation.mapping_direction}</dd>
+              </div>
+            ) : null}
+            {recommendation.preferred_effect ? (
+              <div>
+                <dt>Preferált hatás</dt>
+                <dd>{recommendation.preferred_effect}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </CollapsibleSection>
       ) : null}
 
-      <MessageList title="Figyelmeztetesek" items={recommendation.warnings} />
+      <MessageList title="Figyelmeztetések" items={recommendation.warnings} />
 
       {recommendation.linked_knowledge_items.length > 0 ? (
-        <div className="styling-source-list">
-          <strong>Kapcsolt approved tudaselemek</strong>
-          {recommendation.linked_knowledge_items.slice(0, 6).map((item) => (
-            <div className="styling-source-row" key={item.id}>
-              <span>
-                {item.source_document_name ?? "Forras"} / {item.source_page}. oldal
-              </span>
-              <p>{item.title}</p>
+        <CollapsibleSection title="Belső szakmai háttér">
+          <div className="styling-source-list">
+            <div className="styling-source-row">
+              <span>Kapcsolt tudáselemek</span>
+              <p>{recommendation.linked_knowledge_items.length} elem</p>
             </div>
-          ))}
-        </div>
+            {recommendation.linked_knowledge_items.slice(0, 6).map((item) => (
+              <div className="styling-source-row" key={item.id}>
+                <span>
+                  {item.source_document_name ?? "Forrás"} / {item.source_page}. oldal
+                </span>
+                <p>{item.title}</p>
+              </div>
+            ))}
+          </div>
+        </CollapsibleSection>
       ) : null}
     </div>
+  );
+}
+
+
+function CollapsibleSection({
+  children,
+  defaultOpen = false,
+  title,
+}: {
+  children: ReactNode;
+  defaultOpen?: boolean;
+  title: string;
+}) {
+  return (
+    <details className="analysis-collapsible-section" open={defaultOpen}>
+      <summary>
+        <strong>{title}</strong>
+        <ChevronDown aria-hidden="true" size={18} strokeWidth={2} />
+      </summary>
+      <div className="analysis-collapsible-section-body">{children}</div>
+    </details>
   );
 }
 
@@ -1105,7 +1398,7 @@ function TemplateRecommendationPanel({
               <p>{option.rationale}</p>
               <p>{option.guest_explanation}</p>
               <div className="styling-inline-list">
-                <span>Illeszkedes</span>
+                <span>Illeszkedés</span>
                 <strong>{option.score} pont</strong>
               </div>
               <div className="lashmap-draft-zones">
@@ -1117,7 +1410,7 @@ function TemplateRecommendationPanel({
                     </div>
                     <dl>
                       <div>
-                        <dt>Tartomany</dt>
+                        <dt>Tartomány</dt>
                         <dd>
                           {zone.start_percent}-{zone.end_percent}%
                         </dd>
@@ -1127,7 +1420,7 @@ function TemplateRecommendationPanel({
                         <dd>{zone.length_mm} mm</dd>
                       </div>
                       <div>
-                        <dt>Iv</dt>
+                        <dt>Ív</dt>
                         <dd>{zone.curl}</dd>
                       </div>
                     </dl>
@@ -1135,7 +1428,7 @@ function TemplateRecommendationPanel({
                   </div>
                 ))}
               </div>
-              <MessageList title="Sablon figyelmeztetesek" items={option.warnings} />
+              <MessageList title="Sablon figyelmeztetések" items={option.warnings} />
               <div className="review-actions">
                 <button
                   className="review-action-button review-action-primary"
@@ -1144,11 +1437,16 @@ function TemplateRecommendationPanel({
                   type="button"
                 >
                   {isSavingTemplate ? (
-                    <Loader2 aria-hidden="true" size={17} strokeWidth={2} />
+                    <Loader2
+                      aria-hidden="true"
+                      className="is-spinning"
+                      size={17}
+                      strokeWidth={2}
+                    />
                   ) : (
                     <Save aria-hidden="true" size={17} strokeWidth={2} />
                   )}
-                  Sablon mentese vendeghez
+                  Sablon mentése vendéghez
                 </button>
               </div>
             </article>
@@ -1156,19 +1454,173 @@ function TemplateRecommendationPanel({
         </div>
       ) : (
         <div className="analysis-message-list">
-          <strong>Nincs ajanlhato sablon</strong>
+          <strong>Nincs ajánlható sablon</strong>
           <ul>
             <li>
               {recommendation.fallback_reason ??
-                "A sablonajanlas nem keszitheto el biztonsagosan."}
+                "A sablonajánlás nem készíthető el biztonságosan."}
             </li>
           </ul>
         </div>
       )}
 
-      <MessageList title="Sablonajanlas figyelmeztetesek" items={recommendation.warnings} />
+      <MessageList title="Sablonajánlás figyelmeztetések" items={recommendation.warnings} />
     </div>
   );
+}
+
+function clearFileInputValue(input: HTMLInputElement | null) {
+  if (input?.value) {
+    input.value = "";
+  }
+}
+
+function getSubmittedPhoto(
+  form: HTMLFormElement,
+  fieldName: string,
+  fallback: File | null,
+): File | null {
+  const formValue = new FormData(form).get(fieldName);
+  if (formValue instanceof File && formValue.size > 0) {
+    return formValue;
+  }
+  return fallback;
+}
+
+type AnalysisCategoryDecision = {
+  label: string;
+  value: string;
+};
+
+function AnalysisCategoryChips({
+  className,
+  items,
+}: {
+  className?: string;
+  items: AnalysisCategoryDecision[];
+}) {
+  return (
+    <span
+      className={["analysis-category-line", className].filter(Boolean).join(" ")}
+    >
+      {items.map((item) => (
+        <span className="analysis-category-chip" key={item.label}>
+          <small>{item.label}</small>
+          <strong>{item.value}</strong>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function analysisCategoryDecisions(
+  analysis: AnalysisResponse,
+): AnalysisCategoryDecision[] {
+  return [
+    { label: "Szemforma", value: analysisEyeShapeCategory(analysis) },
+    { label: "Szemtávolság", value: analysisEyeDistanceCategory(analysis) },
+    { label: "Szemhéj", value: analysisEyelidCategory(analysis) },
+    { label: "Szemmélység", value: analysisEyeDepthCategory(analysis) },
+  ];
+}
+
+function analysisEyeShapeCategory(analysis: AnalysisResponse): string {
+  return (
+    normalizedText(analysis.features.eye_shape_category) ??
+    normalizedText(analysis.features.primary_eye_shape) ??
+    normalizedText(analysis.ai_suggested_eye_shape) ??
+    "nincs adat"
+  );
+}
+
+function analysisEyeDistanceCategory(analysis: AnalysisResponse): string {
+  return (
+    normalizedText(analysis.features.eye_distance_category) ??
+    normalizedText(analysis.features.eye_spacing) ??
+    "nincs adat"
+  );
+}
+
+function analysisEyelidCategory(analysis: AnalysisResponse): string {
+  return (
+    normalizedText(analysis.features.eyelid_category) ??
+    normalizedText(analysis.features.eyelid_state) ??
+    "nincs adat"
+  );
+}
+
+function analysisEyeDepthCategory(analysis: AnalysisResponse): string {
+  return (
+    normalizedText(analysis.features.eye_depth_category) ??
+    normalizedText(analysis.features.orbital_depth) ??
+    "nincs adat"
+  );
+}
+
+function normalizedText(value: string | null | undefined): string | undefined {
+  const trimmedValue = value?.trim();
+  return trimmedValue ? trimmedValue : undefined;
+}
+
+function EyeShapeLineLabel({
+  className,
+  value,
+}: {
+  className?: string;
+  value: string;
+}) {
+  return (
+    <span className={["eye-shape-line-label", className].filter(Boolean).join(" ")}>
+      {eyeShapeLabelLines(value).map((line, index) => (
+        <span key={`${line}-${index}`}>{line}</span>
+      ))}
+    </span>
+  );
+}
+
+function eyeShapeLabelLines(value: string): string[] {
+  const labels = value
+    .split(/\s*\+\s*/)
+    .map((label) => label.trim())
+    .filter(Boolean);
+  return labels.length > 0 ? labels : [value];
+}
+
+function stylingEffectCopy(styling: string): string {
+  const key = styling
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("hu-HU")
+    .replace(/[^a-z0-9]+/g, "_");
+
+  if (key.includes("cat") || key.includes("cica")) {
+    return "A külső szemzug felé nyújtja a tekintetet, cicásabb és hosszítottabb hatást ad.";
+  }
+  if (key.includes("doll") || key.includes("baba")) {
+    return "Középen nyitja a tekintetet, frissebb és kerekebb hatást ad.";
+  }
+  if (key.includes("squirrel") || key.includes("mokus")) {
+    return "Finoman emeli a külső harmadot, miközben nem húzza túl hosszúra a szemvéget.";
+  }
+  if (key.includes("wet")) {
+    return "Texturáltabb, látványosabb pillaképet ad, miközben a forma könnyed marad.";
+  }
+  if (key.includes("lami")) {
+    return "Természetesebb, rendezett és emeltebb hatást ad erősen épített érzet nélkül.";
+  }
+  if (key.includes("anime")) {
+    return "Nyitottabb, babásabb hatást ad kiemeltebb tüskékkel és játékos ritmussal.";
+  }
+  if (key.includes("fox")) {
+    return "Erősen kifelé nyújtja a tekintetet, karakteresebb, keskenyítő hatással.";
+  }
+  if (key.includes("eyeliner")) {
+    return "Tusvonal-szerű, sűrűbb felső kontúrt ad, határozottabb szemkerettel.";
+  }
+  if (key.includes("sugaras") || key.includes("spiky")) {
+    return "Sugaras, tüskésebb textúrát ad; karakteresebb, mégis könnyed hatást kelt.";
+  }
+  return `${styling} formában rendezi a hosszokat, hogy a tekintet arányosabb és frissebb legyen.`;
 }
 
 function InlineList({ label, values }: { label: string; values: string[] }) {

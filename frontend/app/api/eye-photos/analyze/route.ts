@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     });
   } catch {
     return NextResponse.json(
-      { detail: "A Dreamlashes backend jelenleg nem valaszol." },
+      { detail: "A Dreamlashes backend jelenleg nem válaszol." },
       { status: 502 },
     );
   }

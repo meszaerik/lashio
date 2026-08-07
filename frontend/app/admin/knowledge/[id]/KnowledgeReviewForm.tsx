@@ -64,8 +64,8 @@ type ChecklistSummary = {
 
 const statusLabelByValue: Record<KnowledgeStatus, string> = {
   pending_review: "Ellenorzesre var",
-  approved: "Jovahagyva",
-  needs_revision: "Javitando",
+  approved: "Jóváhagyva",
+  needs_revision: "Javítandó",
   rejected: "Elutasitva",
 };
 
@@ -73,8 +73,8 @@ const typeLabelByValue: Record<KnowledgeType, string> = {
   styling_rule: "Styling szabaly",
   eye_shape_rule: "Szemforma szabaly",
   lashmap_pattern: "Lashmap minta",
-  curl_recommendation: "Iv ajanlas",
-  warning: "Figyelmeztetes",
+  curl_recommendation: "Ív ajánlás",
+  warning: "Figyelmeztetés",
 };
 
 export function KnowledgeReviewForm({
@@ -89,7 +89,7 @@ export function KnowledgeReviewForm({
   const [sourceQuote, setSourceQuote] = useState(item.source_quote ?? "");
   const [reviewNotes, setReviewNotes] = useState(item.review_notes ?? "");
   const [isSaving, setIsSaving] = useState(false);
-  const [message, setMessage] = useState("Mentesre kesz.");
+  const [message, setMessage] = useState("Mentésre kész.");
   const [isError, setIsError] = useState(false);
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export function KnowledgeReviewForm({
     setBody(item.body);
     setSourceQuote(item.source_quote ?? "");
     setReviewNotes(item.review_notes ?? "");
-    setMessage("Mentesre kesz.");
+    setMessage("Mentésre kész.");
     setIsError(false);
   }, [item]);
 
@@ -118,13 +118,13 @@ export function KnowledgeReviewForm({
 
     if (!nextTitle || !nextBody) {
       setIsError(true);
-      setMessage("A cim es a torzs nem lehet ures.");
+      setMessage("A cím es a torzs nem lehet ures.");
       return;
     }
 
     setIsSaving(true);
     setIsError(false);
-    setMessage("Mentes folyamatban...");
+    setMessage("Mentés folyamatban...");
 
     try {
       const response = await fetch(
@@ -146,7 +146,7 @@ export function KnowledgeReviewForm({
 
       if (!response.ok) {
         setIsError(true);
-        setMessage(`API valasz: ${response.status}`);
+        setMessage(`API válasz: ${response.status}`);
         return;
       }
 
@@ -157,17 +157,17 @@ export function KnowledgeReviewForm({
       setSourceQuote(updated.source_quote ?? "");
       setReviewNotes(updated.review_notes ?? "");
       if (nextStatus) {
-        setMessage("Modositasok mentve, kovetkezo elem nyilik...");
+        setMessage("Módosítások mentve, következő elem nyilik...");
         router.push(nextReviewHref ?? "/admin/knowledge?status=pending_review");
         router.refresh();
         return;
       }
 
-      setMessage("Modositasok mentve.");
+      setMessage("Módosítások mentve.");
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -188,7 +188,7 @@ export function KnowledgeReviewForm({
       </div>
 
       <div className="review-field">
-        <label htmlFor="knowledge-title">Cim</label>
+        <label htmlFor="knowledge-title">Cím</label>
         <input
           id="knowledge-title"
           name="title"
@@ -208,7 +208,7 @@ export function KnowledgeReviewForm({
       </div>
 
       <div className="review-field">
-        <label htmlFor="knowledge-source-quote">Forras idezet</label>
+        <label htmlFor="knowledge-source-quote">Forrás idézet</label>
         <textarea
           className="short-textarea"
           id="knowledge-source-quote"
@@ -225,19 +225,19 @@ export function KnowledgeReviewForm({
           id="knowledge-review-notes"
           name="review_notes"
           onChange={(event) => setReviewNotes(event.target.value)}
-          placeholder="Peldaul: forrasoldal alapjan helyes, vagy pontositas kell."
+          placeholder="Peldaul: forrásoldal alapjan helyes, vagy pontositas kell."
           value={reviewNotes}
         />
       </div>
 
-      <div className="review-actions" aria-label="Jovahagyasi muveletek">
+      <div className="review-actions" aria-label="Jóváhagyási műveletek">
         <button
           className="review-action-button review-action-primary"
           disabled={isSaving}
           type="submit"
         >
           <Save aria-hidden="true" size={17} strokeWidth={1.9} />
-          Csak mentes
+          Csak mentés
         </button>
         <button
           className="review-action-button review-action-approve"
@@ -246,7 +246,7 @@ export function KnowledgeReviewForm({
           type="button"
         >
           <CheckCircle2 aria-hidden="true" size={17} strokeWidth={1.9} />
-          Jovahagyas es tovabb
+          Jóváhagyás és tovább
         </button>
         <button
           className="review-action-button review-action-revision"
@@ -255,7 +255,7 @@ export function KnowledgeReviewForm({
           type="button"
         >
           <RotateCcw aria-hidden="true" size={17} strokeWidth={1.9} />
-          Javitando es tovabb
+          Javítandó es tovabb
         </button>
         <button
           className="review-action-button review-action-reject"
@@ -272,18 +272,18 @@ export function KnowledgeReviewForm({
         {message}
       </p>
 
-      <section className="knowledge-checklist-panel" aria-label="Admin ellenorzes">
+      <section className="knowledge-checklist-panel" aria-label="Admin ellenőrzés">
         <div className="knowledge-checklist-header">
           <ClipboardCheck aria-hidden="true" size={18} strokeWidth={1.9} />
           <div>
-            <span>Admin ellenorzes</span>
+            <span>Admin ellenőrzés</span>
             <strong>{statusLabelByValue[checklist.suggestedStatus]}</strong>
           </div>
         </div>
 
         <div className="knowledge-checklist-summary">
           <span>
-            {checklist.failedCount} hiba / {checklist.warningCount} figyelmeztetes
+            {checklist.failedCount} hiba / {checklist.warningCount} figyelmeztetés
           </span>
           <p>{checklist.suggestedReason}</p>
         </div>
@@ -324,32 +324,32 @@ function buildChecklistSummary({
   const hasRenderedPage = Boolean(item.rendered_page_id || item.rendered_page_image_path);
   const items: ChecklistItem[] = [
     {
-      label: "Forras PDF es oldalszam",
+      label: "Forrás PDF es oldalszam",
       detail: hasSourceReference
         ? `${item.source_document_name}, ${item.source_page}. oldal`
-        : "Hianyzik a forras PDF vagy az oldalszam.",
+        : "Hianyzik a forrás PDF vagy az oldalszam.",
       state: hasSourceReference ? "pass" : "fail",
     },
     {
       label: "Renderelt oldal",
       detail: hasRenderedPage
-        ? "Van renderelt PDF-oldal, visszaellenorizheto a forras."
-        : "Nincs renderelt PDF-oldal az admin ellenorzeshez.",
+        ? "Van renderelt PDF-oldal, visszaellenorizheto a forrás."
+        : "Nincs renderelt PDF-oldal az admin ellenőrzéshez.",
       state: hasRenderedPage ? "pass" : "warning",
     },
     {
-      label: "Forras idezet",
+      label: "Forrás idézet",
       detail: normalizedSourceQuote
-        ? "Van source_quote az oldalon beluli visszakereseshez."
+        ? "Van source_quote az oldalon beluli visszakereséshez."
         : "Approved elott kell ellenorizheto source_quote.",
       state: normalizedSourceQuote ? "pass" : "fail",
     },
     {
-      label: "Idezet erossege",
+      label: "Idézet erossege",
       detail:
         normalizedSourceQuote.length >= 18
-          ? "Az idezet eleg hosszu az ellenorzeshez."
-          : "Az idezet tul rovid vagy hianyzik.",
+          ? "Az idézet eleg hosszu az ellenőrzéshez."
+          : "Az idézet túl rövid vagy hiányzik.",
       state:
         normalizedSourceQuote.length >= 18
           ? "pass"
@@ -358,18 +358,18 @@ function buildChecklistSummary({
             : "fail",
     },
     {
-      label: "Cim",
+      label: "Cím",
       detail: normalizedTitle
-        ? "A cim kitoltott."
-        : "Cim nelkul nem mentheto es nem jovahagyhato.",
+        ? "A cím kitoltott."
+        : "Cím nelkul nem menthető es nem jóváhagyható.",
       state: normalizedTitle ? "pass" : "fail",
     },
     {
       label: "Szakmai konkretum",
       detail:
         normalizedBody.length >= 70
-          ? "A torzs eleg reszletes ahhoz, hogy dontesi alap lehessen."
-          : "A torzs tul rovid; legyen benne feltetel, kontextus vagy szakmai korlat.",
+          ? "A torzs eleg reszletes ahhoz, hogy döntési alap lehessen."
+          : "A torzs túl rövid; legyen benne feltetel, kontextus vagy szakmai korlat.",
       state:
         normalizedBody.length >= 70
           ? "pass"
@@ -378,11 +378,11 @@ function buildChecklistSummary({
             : "fail",
     },
     {
-      label: "Approved ovatos hasznalat",
+      label: "Approved óvatos hasznalat",
       detail:
         status === "approved"
-          ? "Approved statusznal minden hibat kulon ellenorizni kell."
-          : "Meg nem approved, ezert nem hasznalhato 4.4 dontesi alapnak.",
+          ? "Approved státusznal minden hibat külön ellenorizni kell."
+          : "Meg nem approved, ezert nem használható 4.4 döntési alapnak.",
       state: "pass",
     },
   ];
@@ -425,18 +425,18 @@ function suggestedStatusReason(
   warningCount: number,
 ): string {
   if (suggestedStatus === "approved") {
-    return "Automatikus admin ellenorzes alapjan jovahagyhato, szakmai review utan.";
+    return "Automatikus admin ellenőrzés alapjan jóváhagyható, szakmai review utan.";
   }
   if (suggestedStatus === "rejected") {
-    return "Javasolt statusz: elutasitva, mert a tartalom vagy a forras ellenorzes tul hianyos.";
+    return "Javasolt státusz: elutasítva, mert a tartalom vagy a forrás ellenőrzés tul hiányos.";
   }
   if (failedCount > 0) {
-    return "Elobb javitas kell: hianyzo forras, idezet vagy konkret tartalom van.";
+    return "Elobb javítás kell: hiányzó forrás, idézet vagy konkret tartalom van.";
   }
   if (warningCount > 0) {
-    return "Javasolt statusz: javitando, mert van gyenge pont az approved hasznalathoz.";
+    return "Javasolt státusz: javítandó, mert van gyenge pont az approved használathoz.";
   }
-  return "Szakmai dontes szukseges.";
+  return "Szakmai döntés szükséges.";
 }
 
 function normalizeReviewText(value: string): string {

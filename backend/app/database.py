@@ -1,14 +1,17 @@
 from collections.abc import Iterable
 import json
 from pathlib import Path
+import re
 import sqlite3
 import struct
 from typing import Any
+import unicodedata
 import zlib
 
 from app.config import get_settings
 from app.models import (
     ClientIntegrationStatus,
+    EyeDistanceType,
     EyePhotoReviewStatus,
     EyeShapeGuideStatus,
     EyeShapeType,
@@ -140,6 +143,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         name TEXT NOT NULL,
         styling_type TEXT NOT NULL,
         eye_shape_type TEXT NOT NULL,
+        eye_distance_type TEXT NOT NULL DEFAULT 'normal',
         description TEXT NOT NULL,
         rationale TEXT NOT NULL,
         map_notes TEXT,
@@ -153,7 +157,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         avoid_tags_json TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        UNIQUE(styling_type, eye_shape_type)
+        UNIQUE(styling_type, eye_shape_type, eye_distance_type)
     )
     """,
     """
@@ -328,76 +332,197 @@ STYLING_TYPE_LABELS: dict[StylingType, str] = {
 }
 
 EYE_SHAPE_TYPE_LABELS: dict[EyeShapeType, str] = {
+    EyeShapeType.ALMOND: "mandula",
     EyeShapeType.FLAT_ALMOND: "laposabb mandula",
+    EyeShapeType.NORMAL_ALMOND: "szabályos/normál mandula",
     EyeShapeType.ROUND_ALMOND: "kerekebb mandula",
     EyeShapeType.ROUND: "kerek",
-    EyeShapeType.HOODED: "rejtett szemheju",
-    EyeShapeType.DEEP_SET: "melyen ulo",
-    EyeShapeType.DOWNTURNED: "lefele ivelo",
-    EyeShapeType.WIDE_SET: "tavol ulo",
-    EyeShapeType.CLOSE_SET: "kozel ulo",
-    EyeShapeType.PROTRUDING: "kidulledo",
-    EyeShapeType.SAGGING_LID: "megereszkedett szemheju",
+    EyeShapeType.HOODED: "rejtett szemhéjú",
+    EyeShapeType.DEEP_SET: "mélyen ülő",
+    EyeShapeType.DOWNTURNED: "lefelé ívelő",
+    EyeShapeType.WIDE_SET: "távol ülő",
+    EyeShapeType.CLOSE_SET: "közel ülő",
+    EyeShapeType.PROTRUDING: "kidülledő",
+    EyeShapeType.SAGGING_LID: "megereszkedett szemhéjú",
     EyeShapeType.SMALL_NARROW: "kicsi/keskeny",
     EyeShapeType.ASYMMETRIC: "aszimmetrikus szem",
-    EyeShapeType.LOW_BROW: "alacsony szemoldok",
+    EyeShapeType.LOW_BROW: "alacsony szemöldök",
 }
 
-DEFAULT_EYE_SHAPE_GUIDES: tuple[dict[str, str], ...] = (
+LEGACY_ALMOND_VARIANT_GUIDE_VALUES: tuple[str, ...] = (
+    "flat_almond",
+    "normal_almond",
+    "round_almond",
+)
+
+EYE_DISTANCE_TYPE_LABELS: dict[EyeDistanceType, str] = {
+    EyeDistanceType.CLOSE_SET: "közel ülő",
+    EyeDistanceType.NORMAL: "normál",
+    EyeDistanceType.WIDE_SET: "távol ülő",
+}
+
+DEFAULT_EYE_SHAPE_GUIDES: tuple[dict[str, Any], ...] = (
     {
         "eye_shape_type": "wide_set",
         "slug": "wide_set",
-        "name_hu": "tavol ulo szem",
+        "name_hu": "távol ülő szem",
+        "recommended_stylings": ("Doll", "Mókus"),
     },
     {
         "eye_shape_type": "close_set",
         "slug": "close_set",
-        "name_hu": "kozel ulo szem",
+        "name_hu": "közel ülő szem",
+        "recommended_stylings": ("Cat Eye", "Squirrel", "Fox", "Eyeliner"),
+    },
+    {
+        "eye_shape_type": "normal",
+        "slug": "normal",
+        "name_hu": "normál szemköz",
+        "recommended_stylings": (
+            "Doll",
+            "Cat Eye",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Fox",
+            "Eyeliner",
+        ),
     },
     {
         "eye_shape_type": "almond",
         "slug": "almond",
         "name_hu": "mandula szem",
+        "recommended_stylings": (
+            "Doll",
+            "Cat Eye",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Fox",
+            "Eyeliner",
+            "Sugaras / spiky",
+        ),
     },
     {
         "eye_shape_type": "small_narrow",
         "slug": "small_narrow",
         "name_hu": "kicsi/keskeny szem",
+        "recommended_stylings": ("Doll", "Squirrel", "Wet", "Lami", "Sugaras / spiky"),
     },
     {
         "eye_shape_type": "round",
         "slug": "round",
         "name_hu": "kerek szem",
+        "recommended_stylings": ("Cat Eye", "Fox", "Eyeliner"),
+    },
+    {
+        "eye_shape_type": "hooded",
+        "slug": "hooded",
+        "name_hu": "rejtett szemhéjú",
+        "recommended_stylings": ("Doll", "Squirrel", "Wet", "Lami", "Sugaras / spiky"),
+    },
+    {
+        "eye_shape_type": "normal_eyelid",
+        "slug": "normal_eyelid",
+        "name_hu": "normál/látszó szemhéj",
+        "recommended_stylings": (
+            "Doll",
+            "Cat Eye",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Fox",
+            "Eyeliner",
+        ),
     },
     {
         "eye_shape_type": "protruding",
         "slug": "protruding",
-        "name_hu": "kidulledo szem",
+        "name_hu": "kidülledő szem",
+        "recommended_stylings": ("Cat Eye", "Fox", "Eyeliner"),
     },
     {
         "eye_shape_type": "deep_set",
         "slug": "deep_set",
-        "name_hu": "melyen ulo szem",
+        "name_hu": "mélyen ülő szem",
+        "recommended_stylings": (
+            "Doll",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Sugaras / spiky",
+            "Láthatóbb, kiemelő hatású elosztás",
+        ),
+    },
+    {
+        "eye_shape_type": "normal_depth",
+        "slug": "normal_depth",
+        "name_hu": "normál mélységű szem",
+        "recommended_stylings": (
+            "Doll",
+            "Cat Eye",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Fox",
+            "Eyeliner",
+        ),
     },
     {
         "eye_shape_type": "downturned",
         "slug": "downturned",
-        "name_hu": "szomoru/lefele ivelo szem",
+        "name_hu": "szomorú/lefelé ívelő szem",
+        "recommended_stylings": ("Doll", "Squirrel", "Wet", "Lami", "Fox", "Sugaras / spiky"),
     },
     {
         "eye_shape_type": "upturned",
         "slug": "upturned",
-        "name_hu": "felfele ivelo szem",
+        "name_hu": "felfelé ívelő szem",
+        "recommended_stylings": (
+            "Cat Eye",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Fox",
+            "Eyeliner",
+            "Sugaras / spiky",
+            "Enyhén nyújtott styling",
+        ),
     },
     {
         "eye_shape_type": "asymmetric",
         "slug": "asymmetric",
         "name_hu": "aszimmetrikus szem",
+        "recommended_stylings": (
+            "Doll",
+            "Cat Eye",
+            "Squirrel",
+            "Wet",
+            "Lami",
+            "Anime",
+            "Fox",
+            "Eyeliner",
+            "Sugaras / spiky",
+            "Egyedi, szemenként külön tervezett mapping",
+        ),
     },
     {
         "eye_shape_type": "sagging_lid",
         "slug": "sagging_lid",
-        "name_hu": "megereszkedett szemhej",
+        "name_hu": "megereszkedett szemhéj",
+        "recommended_stylings": ("Doll", "Squirrel", "Wet", "Sugaras / spiky"),
+    },
+    {
+        "eye_shape_type": "low_brow",
+        "slug": "low_brow",
+        "name_hu": "alacsony szemöldök",
+        "recommended_stylings": ("Doll", "Squirrel", "Wet", "Lami"),
     },
 )
 
@@ -406,7 +531,7 @@ DEMO_LASHMAP_NAME = "Demo Cat Eye alap lashmap"
 DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
     {
         "zone_index": 1,
-        "name": "1. zona",
+        "name": "1. zóna",
         "start_percent": 0,
         "end_percent": 25,
         "length_mm": 8,
@@ -414,7 +539,7 @@ DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
     },
     {
         "zone_index": 2,
-        "name": "2. zona",
+        "name": "2. zóna",
         "start_percent": 25,
         "end_percent": 50,
         "length_mm": 9,
@@ -422,7 +547,7 @@ DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
     },
     {
         "zone_index": 3,
-        "name": "3. zona",
+        "name": "3. zóna",
         "start_percent": 50,
         "end_percent": 75,
         "length_mm": 11,
@@ -430,7 +555,7 @@ DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
     },
     {
         "zone_index": 4,
-        "name": "4. zona",
+        "name": "4. zóna",
         "start_percent": 75,
         "end_percent": 100,
         "length_mm": 10,
@@ -439,10 +564,10 @@ DEMO_LASHMAP_ZONES: tuple[dict[str, Any], ...] = (
 )
 
 TEMPLATE_ZONE_LAYOUT: tuple[tuple[str, int, int], ...] = (
-    ("Belso zona", 0, 25),
-    ("Kozep-belso zona", 25, 50),
-    ("Kozep-kulso zona", 50, 75),
-    ("Kulso zona", 75, 100),
+    ("Belső zóna", 0, 25),
+    ("Közép-belső zóna", 25, 50),
+    ("Közép-külső zóna", 50, 75),
+    ("Külső zóna", 75, 100),
 )
 
 TEMPLATE_LENGTH_PROFILES: dict[StylingType, tuple[int, int, int, int]] = {
@@ -467,21 +592,51 @@ TEMPLATE_CURL_PROFILES: dict[StylingType, tuple[str, str, str, str]] = {
     StylingType.EYELINER: ("C", "C", "M", "M"),
 }
 
+TEMPLATE_STYLING_TYPE_ALIASES: dict[str, StylingType] = {
+    "doll": StylingType.DOLL,
+    "baba": StylingType.DOLL,
+    "cat": StylingType.CAT_EYE,
+    "cat_eye": StylingType.CAT_EYE,
+    "cica": StylingType.CAT_EYE,
+    "squirrel": StylingType.SQUIRREL,
+    "mokus": StylingType.SQUIRREL,
+    "wet": StylingType.WET,
+    "wet_look": StylingType.WET,
+    "lami": StylingType.LAMI,
+    "lifting": StylingType.LAMI,
+    "anime": StylingType.ANIME,
+    "fox": StylingType.FOX,
+    "fox_eye": StylingType.FOX,
+    "eyeliner": StylingType.EYELINER,
+    "tusvonal": StylingType.EYELINER,
+}
+
+TEMPLATE_DISTANCE_GUIDE_EYE_SHAPE_TYPES = {
+    EyeShapeType.CLOSE_SET,
+    EyeShapeType.WIDE_SET,
+}
+
+TEMPLATE_EYE_DISTANCE_TYPES: tuple[EyeDistanceType, ...] = (
+    EyeDistanceType.CLOSE_SET,
+    EyeDistanceType.NORMAL,
+    EyeDistanceType.WIDE_SET,
+)
+
 DEMO_EXTRACTED_PAGES: tuple[dict[str, str | int], ...] = (
     {
         "page_number": 1,
-        "raw_text": "Cat Eye es kerek szem: a kulso harmad tulhuzasa nyujthat, de lefele allo szemnel ovatosan hasznalando.",
-        "cleaned_text": "Cat Eye es kerek szem: a kulso harmad tulhuzasa nyujthat, de lefele allo szemnel ovatosan hasznalando.",
+        "raw_text": "Cat Eye es kerek szem: a külső harmad túlhúzása nyujthat, de lefelé allo szemnel óvatosan használandó.",
+        "cleaned_text": "Cat Eye es kerek szem: a külső harmad túlhúzása nyujthat, de lefelé allo szemnel óvatosan használandó.",
     },
     {
         "page_number": 2,
-        "raw_text": "Squirrel atmenetnel a leghosszabb zona nem feltetlenul a legkulso ponton van. Ivek: C, CC vagy D a szemformahoz igazodva.",
-        "cleaned_text": "Squirrel atmenetnel a leghosszabb zona nem feltetlenul a legkulso ponton van. Ivek: C, CC vagy D a szemformahoz igazodva.",
+        "raw_text": "Squirrel átmenetnel a leghosszabb zóna nem feltetlenul a legkülső ponton van. Ivek: C, CC vagy D a szemformahoz igazodva.",
+        "cleaned_text": "Squirrel átmenetnel a leghosszabb zóna nem feltetlenul a legkülső ponton van. Ivek: C, CC vagy D a szemformahoz igazodva.",
     },
     {
         "page_number": 3,
-        "raw_text": "Altalanos figyelmeztetes: minden vendegre ugyanaz a styling nem alkalmazhato forras es szemforma ellenorzes nelkul.",
-        "cleaned_text": "Altalanos figyelmeztetes: minden vendegre ugyanaz a styling nem alkalmazhato forras es szemforma ellenorzes nelkul.",
+        "raw_text": "Általános figyelmeztetes: minden vendégre ugyanaz a styling nem alkalmazható forrás es szemforma ellenőrzés nelkul.",
+        "cleaned_text": "Általános figyelmeztetes: minden vendégre ugyanaz a styling nem alkalmazható forrás es szemforma ellenőrzés nelkul.",
     },
 )
 
@@ -492,34 +647,34 @@ DEMO_EXTRACTED_KNOWLEDGE_ITEMS: tuple[dict[str, Any], ...] = (
         "item_type": KnowledgeItemType.STYLING_RULE,
         "status": KnowledgeItemStatus.PENDING_REVIEW,
         "title": "Cat Eye kerek szemnel",
-        "body": "Kerek szemnel a Cat Eye csak akkor legyen erosen kulso hangsulyos, ha nem huzza le optikailag a tekintetet.",
-        "source_quote": "a kulso harmad tulhuzasa nyujthat, de lefele allo szemnel ovatosan hasznalando",
+        "body": "Kerek szemnel a Cat Eye csak akkor legyen erosen külső hangsulyos, ha nem huzza le optikailag a tekintetet.",
+        "source_quote": "a külső harmad túlhúzása nyujthat, de lefelé allo szemnel óvatosan használandó",
     },
     {
         "demo_key": "pending-drooping-eye-lift",
         "source_page": 1,
         "item_type": KnowledgeItemType.EYE_SHAPE_RULE,
         "status": KnowledgeItemStatus.PENDING_REVIEW,
-        "title": "Lefele ivelo szem emelese",
-        "body": "Lefele ivelo szemnel a kulso sarok tulhosszabbitasa helyett emelo atmenetet kell ellenorizni.",
-        "source_quote": "lefele allo szemnel ovatosan hasznalando",
+        "title": "Lefelé ivelo szem emelése",
+        "body": "Lefelé ivelo szemnel a külső sarok túlhosszabbítása helyett emelo átmenetet kell ellenőrizni.",
+        "source_quote": "lefelé allo szemnel óvatosan használandó",
     },
     {
         "demo_key": "needs-revision-squirrel-zones",
         "source_page": 2,
         "item_type": KnowledgeItemType.LASHMAP_PATTERN,
         "status": KnowledgeItemStatus.NEEDS_REVISION,
-        "title": "Squirrel zona bizonytalan forrasbol",
-        "body": "Squirrel mintanal a leghosszabb zona beljebb kerulhet, de a pontos zonaelosztas tovabbi forrasellenorzest igenyel.",
-        "source_quote": "a leghosszabb zona nem feltetlenul a legkulso ponton van",
+        "title": "Squirrel zóna bizonytalan forrásbol",
+        "body": "Squirrel mintanal a leghosszabb zóna beljebb kerülhet, de a pontos zónaelosztas tovabbi forrásellenőrzést igenyel.",
+        "source_quote": "a leghosszabb zóna nem feltetlenul a legkülső ponton van",
     },
     {
         "demo_key": "approved-d-curl-deep-set",
         "source_page": 2,
         "item_type": KnowledgeItemType.CURL_RECOMMENDATION,
         "status": KnowledgeItemStatus.APPROVED,
-        "title": "D iv nyito hatasa",
-        "body": "D iv akkor hasznos, ha nyitottabb optikai hatas kell, de a szemhelyzet es termeszetes pillairany dont.",
+        "title": "D ív nyitó hatása",
+        "body": "D ív akkor hasznos, ha nyitóttabb optikai hatás kell, de a szemhelyzet es természetes pilláirány dont.",
         "source_quote": "Ivek: C, CC vagy D a szemformahoz igazodva",
     },
     {
@@ -527,9 +682,9 @@ DEMO_EXTRACTED_KNOWLEDGE_ITEMS: tuple[dict[str, Any], ...] = (
         "source_page": 3,
         "item_type": KnowledgeItemType.WARNING,
         "status": KnowledgeItemStatus.REJECTED,
-        "title": "Tul altalanos styling allitas",
-        "body": "Elutasitando allitas: minden vendegre ugyanaz a styling hasznalhato. Ez szakmailag nem eleg konkret.",
-        "source_quote": "minden vendegre ugyanaz a styling nem alkalmazhato",
+        "title": "Túl altalanos styling állítás",
+        "body": "Elutasitando állítás: minden vendégre ugyanaz a styling használható. Ez szakmailag nem eleg konkret.",
+        "source_quote": "minden vendégre ugyanaz a styling nem alkalmazható",
     },
 )
 
@@ -575,6 +730,7 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
     _ensure_analysis_photo_columns(connection)
     _ensure_lashmap_asymmetry_columns(connection)
     _ensure_lashmap_template_recommendation_columns(connection)
+    _ensure_lashmap_template_eye_distance_schema(connection)
     _ensure_extracted_knowledge_review_columns(connection)
     _seed_default_eye_shape_guides(connection)
     connection.commit()
@@ -798,6 +954,125 @@ def _ensure_lashmap_template_recommendation_columns(
         )
 
 
+def _ensure_lashmap_template_eye_distance_schema(
+    connection: sqlite3.Connection,
+) -> None:
+    columns = {
+        str(row["name"])
+        for row in connection.execute("PRAGMA table_info(lashmap_templates)").fetchall()
+    }
+    if (
+        "eye_distance_type" in columns
+        and not _lashmap_templates_have_legacy_unique_key(connection)
+    ):
+        return
+
+    connection.commit()
+    try:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute(
+            """
+            CREATE TABLE lashmap_templates_next (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                styling_type TEXT NOT NULL,
+                eye_shape_type TEXT NOT NULL,
+                eye_distance_type TEXT NOT NULL DEFAULT 'normal',
+                description TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                map_notes TEXT,
+                is_builtin INTEGER NOT NULL DEFAULT 1,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                zones_json TEXT NOT NULL DEFAULT '[]',
+                is_asymmetric INTEGER NOT NULL DEFAULT 0,
+                left_zones_json TEXT,
+                recommendation_tags_json TEXT NOT NULL DEFAULT '[]',
+                caution_tags_json TEXT NOT NULL DEFAULT '[]',
+                avoid_tags_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(styling_type, eye_shape_type, eye_distance_type)
+            )
+            """
+        )
+        rows = connection.execute("SELECT * FROM lashmap_templates").fetchall()
+        for row in rows:
+            row_keys = set(row.keys())
+            eye_distance_type = (
+                str(row["eye_distance_type"])
+                if "eye_distance_type" in row_keys and row["eye_distance_type"]
+                else EyeDistanceType.NORMAL.value
+            )
+            if eye_distance_type not in {item.value for item in TEMPLATE_EYE_DISTANCE_TYPES}:
+                eye_distance_type = EyeDistanceType.NORMAL.value
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO lashmap_templates_next (
+                    id,
+                    name,
+                    styling_type,
+                    eye_shape_type,
+                    eye_distance_type,
+                    description,
+                    rationale,
+                    map_notes,
+                    is_builtin,
+                    metadata_json,
+                    zones_json,
+                    is_asymmetric,
+                    left_zones_json,
+                    recommendation_tags_json,
+                    caution_tags_json,
+                    avoid_tags_json,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(row["id"]),
+                    str(row["name"]),
+                    str(row["styling_type"]),
+                    str(row["eye_shape_type"]),
+                    eye_distance_type,
+                    str(row["description"]),
+                    str(row["rationale"]),
+                    row["map_notes"],
+                    int(row["is_builtin"]),
+                    str(row["metadata_json"]),
+                    str(row["zones_json"]),
+                    int(row["is_asymmetric"]),
+                    row["left_zones_json"],
+                    str(row["recommendation_tags_json"]),
+                    str(row["caution_tags_json"]),
+                    str(row["avoid_tags_json"]),
+                    str(row["created_at"]),
+                    str(row["updated_at"]),
+                ),
+            )
+        connection.execute("DROP TABLE lashmap_templates")
+        connection.execute("ALTER TABLE lashmap_templates_next RENAME TO lashmap_templates")
+        connection.commit()
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+
+def _lashmap_templates_have_legacy_unique_key(connection: sqlite3.Connection) -> bool:
+    indexes = connection.execute("PRAGMA index_list(lashmap_templates)").fetchall()
+    for index in indexes:
+        if int(index["unique"]) != 1:
+            continue
+        columns = [
+            str(row["name"])
+            for row in connection.execute(
+                f"PRAGMA index_info({str(index['name'])})"
+            ).fetchall()
+        ]
+        if columns == ["styling_type", "eye_shape_type"]:
+            return True
+    return False
+
+
 def _ensure_extracted_knowledge_review_columns(connection: sqlite3.Connection) -> None:
     columns = {
         str(row["name"])
@@ -808,25 +1083,88 @@ def _ensure_extracted_knowledge_review_columns(connection: sqlite3.Connection) -
 
 
 def _seed_default_eye_shape_guides(connection: sqlite3.Connection) -> None:
+    _delete_legacy_almond_variant_guides(connection)
     for guide in DEFAULT_EYE_SHAPE_GUIDES:
+        recommended_stylings_json = json.dumps(
+            list(guide.get("recommended_stylings", ())),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
         connection.execute(
             """
             INSERT INTO eye_shape_guides (
                 eye_shape_type,
                 slug,
                 name_hu,
+                recommended_stylings_json,
                 status
             )
-            VALUES (?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(slug) DO NOTHING
             """,
             (
                 guide["eye_shape_type"],
                 guide["slug"],
                 guide["name_hu"],
+                recommended_stylings_json,
                 EyeShapeGuideStatus.DRAFT.value,
             ),
         )
+        connection.execute(
+            """
+            UPDATE eye_shape_guides
+            SET
+                recommended_stylings_json = ?,
+                updated_at = datetime('now')
+            WHERE slug = ?
+                AND (
+                    recommended_stylings_json = '[]'
+                    OR TRIM(recommended_stylings_json) = ''
+                )
+                AND status = ?
+                AND COALESCE(recognition_notes, '') = ''
+                AND COALESCE(styling_goal, '') = ''
+                AND COALESCE(length_logic, '') = ''
+                AND COALESCE(mapping_direction, '') = ''
+                AND COALESCE(preferred_effect, '') = ''
+                AND COALESCE(review_notes, '') = ''
+            """,
+            (recommended_stylings_json, guide["slug"], EyeShapeGuideStatus.DRAFT.value),
+        )
+        if guide["slug"] == "normal_eyelid":
+            connection.execute(
+                """
+                UPDATE eye_shape_guides
+                SET
+                    name_hu = ?,
+                    updated_at = datetime('now')
+                WHERE slug = ?
+                    AND name_hu = ?
+                    AND status = ?
+                    AND COALESCE(review_notes, '') = ''
+                """,
+                (
+                    guide["name_hu"],
+                    guide["slug"],
+                    "normál szemhéj",
+                    EyeShapeGuideStatus.DRAFT.value,
+                ),
+            )
+
+
+def _delete_legacy_almond_variant_guides(connection: sqlite3.Connection) -> None:
+    placeholders = ", ".join("?" for _ in LEGACY_ALMOND_VARIANT_GUIDE_VALUES)
+    connection.execute(
+        f"""
+        DELETE FROM eye_shape_guides
+        WHERE slug IN ({placeholders})
+            OR eye_shape_type IN ({placeholders})
+        """,
+        (
+            *LEGACY_ALMOND_VARIANT_GUIDE_VALUES,
+            *LEGACY_ALMOND_VARIANT_GUIDE_VALUES,
+        ),
+    )
 
 
 def initialize_database(
@@ -939,8 +1277,31 @@ def _upsert_demo_workspace(connection: sqlite3.Connection, user_id: int) -> int:
 
 def _upsert_demo_client(connection: sqlite3.Connection, workspace_id: int) -> int:
     row = connection.execute(
-        "SELECT id FROM clients WHERE workspace_id = ? AND name = ?",
-        (workspace_id, "Demo Vendeg"),
+        """
+        SELECT id
+        FROM clients
+        WHERE workspace_id = ?
+            AND (
+                email = ?
+                OR name IN (?, ?)
+            )
+        ORDER BY
+            CASE
+                WHEN email = ? THEN 0
+                WHEN name = ? THEN 1
+                ELSE 2
+            END,
+            id
+        LIMIT 1
+        """,
+        (
+            workspace_id,
+            "vendeg@dreamlashes.local",
+            "Demo Vendég",
+            "Demo Vendeg",
+            "vendeg@dreamlashes.local",
+            "Demo Vendég",
+        ),
     ).fetchone()
     if row is not None:
         client_id = int(row["id"])
@@ -948,6 +1309,7 @@ def _upsert_demo_client(connection: sqlite3.Connection, workspace_id: int) -> in
             """
             UPDATE clients
             SET
+                name = ?,
                 email = ?,
                 phone = ?,
                 notes = ?,
@@ -955,9 +1317,10 @@ def _upsert_demo_client(connection: sqlite3.Connection, workspace_id: int) -> in
             WHERE id = ?
             """,
             (
+                "Demo Vendég",
                 "vendeg@dreamlashes.local",
                 "+36 30 000 0000",
-                "Lokalis prototipus tesztvendeg.",
+                "Lokális prototípus tesztvendég.",
                 client_id,
             ),
         )
@@ -970,10 +1333,10 @@ def _upsert_demo_client(connection: sqlite3.Connection, workspace_id: int) -> in
         """,
         (
             workspace_id,
-            "Demo Vendeg",
+            "Demo Vendég",
             "vendeg@dreamlashes.local",
             "+36 30 000 0000",
-            "Lokalis prototipus tesztvendeg.",
+            "Lokális prototípus tesztvendég.",
         ),
     )
     row = connection.execute("SELECT last_insert_rowid() AS id").fetchone()
@@ -1003,7 +1366,7 @@ def _upsert_demo_knowledge_item(connection: sqlite3.Connection, workspace_id: in
             KnowledgeItemType.STYLING_RULE.value,
             KnowledgeItemStatus.PENDING_REVIEW.value,
             "Demo styling szabaly",
-            "Minden PDF-bol kinyert szakmai elem emberi ellenorzesre var.",
+            "Minden PDF-bol kinyert szakmai elem emberi ellenőrzésre var.",
             "demo",
             1,
             workspace_id,
@@ -1056,7 +1419,7 @@ def _upsert_demo_lashmap(
                 StylingType.CAT_EYE.value,
                 LashmapSource.TEMPLATE.value,
                 1,
-                "Demo tobb zonas lashmap a 3.2 adatmodell ellenorzesehez.",
+                "Demo több zónás lashmap a 3.2 adatmodell ellenőrzéséhez.",
                 zones_json,
                 0,
                 None,
@@ -1088,7 +1451,7 @@ def _upsert_demo_lashmap(
             StylingType.CAT_EYE.value,
             LashmapSource.TEMPLATE.value,
             1,
-            "Demo tobb zonas lashmap a 3.2 adatmodell ellenorzesehez.",
+            "Demo több zónás lashmap a 3.2 adatmodell ellenőrzéséhez.",
             zones_json,
             0,
             None,
@@ -1099,19 +1462,197 @@ def _upsert_demo_lashmap(
 
 
 def _seed_builtin_lashmap_templates(connection: sqlite3.Connection) -> list[int]:
+    desired_combinations = _recommended_lashmap_template_combinations(connection)
+    _delete_unrecommended_builtin_lashmap_templates(connection, desired_combinations)
+
     template_ids: list[int] = []
-    for styling_type, styling_label in STYLING_TYPE_LABELS.items():
-        for eye_shape_type, eye_shape_label in EYE_SHAPE_TYPE_LABELS.items():
-            template_ids.append(
-                _upsert_builtin_lashmap_template(
-                    connection,
-                    styling_type=styling_type,
-                    styling_label=styling_label,
-                    eye_shape_type=eye_shape_type,
-                    eye_shape_label=eye_shape_label,
+    for styling_type in StylingType:
+        styling_label = STYLING_TYPE_LABELS[styling_type]
+        for eye_shape_type in EyeShapeType:
+            eye_shape_label = EYE_SHAPE_TYPE_LABELS[eye_shape_type]
+            for eye_distance_type in TEMPLATE_EYE_DISTANCE_TYPES:
+                if (
+                    styling_type,
+                    eye_shape_type,
+                    eye_distance_type,
+                ) not in desired_combinations:
+                    continue
+                template_ids.append(
+                    _upsert_builtin_lashmap_template(
+                        connection,
+                        styling_type=styling_type,
+                        styling_label=styling_label,
+                        eye_shape_type=eye_shape_type,
+                        eye_shape_label=eye_shape_label,
+                        eye_distance_type=eye_distance_type,
+                        eye_distance_label=EYE_DISTANCE_TYPE_LABELS[eye_distance_type],
+                    )
                 )
-            )
     return template_ids
+
+
+def _recommended_lashmap_template_combinations(
+    connection: sqlite3.Connection,
+) -> set[tuple[StylingType, EyeShapeType, EyeDistanceType]]:
+    rows = connection.execute(
+        """
+        SELECT slug, eye_shape_type, recommended_stylings_json
+        FROM eye_shape_guides
+        ORDER BY id
+        """
+    ).fetchall()
+    distance_styling_types: dict[EyeDistanceType, set[StylingType]] = {}
+    for row in rows:
+        eye_distance_type = _template_eye_distance_type_for_guide(
+            slug=str(row["slug"]),
+            eye_shape_type=str(row["eye_shape_type"]),
+        )
+        if eye_distance_type is None:
+            continue
+        distance_styling_types[eye_distance_type] = _template_styling_types_from_json(
+            str(row["recommended_stylings_json"])
+        )
+
+    combinations: set[tuple[StylingType, EyeShapeType, EyeDistanceType]] = set()
+    for row in rows:
+        eye_shape_types = _template_eye_shape_types_for_guide(
+            slug=str(row["slug"]),
+            eye_shape_type=str(row["eye_shape_type"]),
+        )
+        if not eye_shape_types:
+            continue
+        shape_styling_types = _template_styling_types_from_json(
+            str(row["recommended_stylings_json"])
+        )
+        for eye_distance_type, distance_stylings in distance_styling_types.items():
+            recommended_stylings = shape_styling_types & distance_stylings
+            if not recommended_stylings:
+                continue
+            for eye_shape_type in eye_shape_types:
+                for styling_type in recommended_stylings:
+                    combinations.add((styling_type, eye_shape_type, eye_distance_type))
+    return combinations
+
+
+def _template_styling_types_from_json(raw_value: str) -> set[StylingType]:
+    styling_types: set[StylingType] = set()
+    for styling_label in _template_styling_labels_from_json(raw_value):
+        styling_type = _template_styling_type_for_label(styling_label)
+        if styling_type is not None:
+            styling_types.add(styling_type)
+    return styling_types
+
+
+def _delete_unrecommended_builtin_lashmap_templates(
+    connection: sqlite3.Connection,
+    desired_combinations: set[tuple[StylingType, EyeShapeType, EyeDistanceType]],
+) -> None:
+    desired_values = {
+        (styling_type.value, eye_shape_type.value, eye_distance_type.value)
+        for styling_type, eye_shape_type, eye_distance_type in desired_combinations
+    }
+    rows = connection.execute(
+        """
+        SELECT id, styling_type, eye_shape_type, eye_distance_type
+        FROM lashmap_templates
+        WHERE is_builtin = 1
+        """
+    ).fetchall()
+    for row in rows:
+        key = (
+            str(row["styling_type"]),
+            str(row["eye_shape_type"]),
+            str(row["eye_distance_type"]),
+        )
+        if key in desired_values:
+            continue
+        connection.execute(
+            "DELETE FROM lashmap_templates WHERE id = ?",
+            (int(row["id"]),),
+        )
+
+
+def _template_styling_labels_from_json(raw_value: str) -> list[str]:
+    try:
+        decoded = json.loads(raw_value)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(decoded, list):
+        return []
+    labels: list[str] = []
+    for value in decoded:
+        text = str(value).strip()
+        if text:
+            labels.append(text)
+    return labels
+
+
+def _template_styling_type_for_label(label: str) -> StylingType | None:
+    return TEMPLATE_STYLING_TYPE_ALIASES.get(_normalize_template_label(label))
+
+
+def _template_eye_shape_types_for_guide(
+    *,
+    slug: str,
+    eye_shape_type: str,
+) -> tuple[EyeShapeType, ...]:
+    for raw_value in (slug, eye_shape_type):
+        normalized = _normalize_template_label(raw_value)
+        if normalized in {
+            "almond",
+            "mandula",
+            "mandula_szem",
+            "flat_almond",
+            "laposabb_mandula",
+            "laposabb_mandula_szem",
+            "normal_almond",
+            "szabalyos_mandula",
+            "szabalyos_mandula_szem",
+            "normal_mandula",
+            "normal_mandula_szem",
+            "atlagos_mandula",
+            "atlagos_mandula_szem",
+            "klasszikus_mandula",
+            "klasszikus_mandula_szem",
+            "round_almond",
+            "kerekebb_mandula",
+            "kerekebb_mandula_szem",
+        }:
+            return (EyeShapeType.ALMOND,)
+        try:
+            template_eye_shape_type = EyeShapeType(normalized)
+        except ValueError:
+            continue
+        if (
+            template_eye_shape_type == EyeShapeType.ASYMMETRIC
+            or template_eye_shape_type in TEMPLATE_DISTANCE_GUIDE_EYE_SHAPE_TYPES
+        ):
+            return ()
+        return (template_eye_shape_type,)
+    return ()
+
+
+def _template_eye_distance_type_for_guide(
+    *,
+    slug: str,
+    eye_shape_type: str,
+) -> EyeDistanceType | None:
+    for raw_value in (slug, eye_shape_type):
+        normalized = _normalize_template_label(raw_value)
+        try:
+            return EyeDistanceType(normalized)
+        except ValueError:
+            continue
+    return None
+
+
+def _normalize_template_label(value: str) -> str:
+    ascii_value = (
+        unicodedata.normalize("NFKD", value)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    return re.sub(r"[^a-z0-9]+", "_", ascii_value.casefold()).strip("_")
 
 
 def _upsert_builtin_lashmap_template(
@@ -1121,14 +1662,40 @@ def _upsert_builtin_lashmap_template(
     styling_label: str,
     eye_shape_type: EyeShapeType,
     eye_shape_label: str,
+    eye_distance_type: EyeDistanceType,
+    eye_distance_label: str,
 ) -> int:
+    existing_row = connection.execute(
+        """
+        SELECT id, metadata_json
+        FROM lashmap_templates
+        WHERE styling_type = ? AND eye_shape_type = ? AND eye_distance_type = ?
+        """,
+        (styling_type.value, eye_shape_type.value, eye_distance_type.value),
+    ).fetchone()
+    if existing_row is not None:
+        try:
+            existing_metadata = json.loads(str(existing_row["metadata_json"]) or "{}")
+        except json.JSONDecodeError:
+            existing_metadata = {}
+        if (
+            isinstance(existing_metadata, dict)
+            and existing_metadata.get("manual_template_edit") is True
+        ):
+            return int(existing_row["id"])
+
     metadata = {
         "seed": "built_in_template_catalog",
-        "version": 2,
+        "version": 4,
         "manual_review_required": True,
+        "symmetry_policy": "templates_are_symmetric_starting_points",
     }
     zones = _template_zones_for(styling_type)
-    recommendation_tags = _template_recommendation_tags(styling_type, eye_shape_type)
+    recommendation_tags = _template_recommendation_tags(
+        styling_type,
+        eye_shape_type,
+        eye_distance_type,
+    )
     caution_tags = _template_caution_tags(styling_type, eye_shape_type)
     avoid_tags = _template_avoid_tags(styling_type, eye_shape_type)
     connection.execute(
@@ -1137,6 +1704,7 @@ def _upsert_builtin_lashmap_template(
             name,
             styling_type,
             eye_shape_type,
+            eye_distance_type,
             description,
             rationale,
             map_notes,
@@ -1149,8 +1717,8 @@ def _upsert_builtin_lashmap_template(
             caution_tags_json,
             avoid_tags_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 0, ?, ?, ?, ?)
-        ON CONFLICT(styling_type, eye_shape_type) DO UPDATE SET
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, ?, ?, ?, ?)
+        ON CONFLICT(styling_type, eye_shape_type, eye_distance_type) DO UPDATE SET
             name = excluded.name,
             description = excluded.description,
             rationale = excluded.rationale,
@@ -1166,15 +1734,24 @@ def _upsert_builtin_lashmap_template(
             updated_at = datetime('now')
         """,
         (
-            f"{styling_label} - {eye_shape_label}",
+            f"{styling_label} - {eye_shape_label} - {eye_distance_label}",
             styling_type.value,
             eye_shape_type.value,
-            f"Beepitett {styling_label} kiindulo sablon {eye_shape_label} szemformahoz.",
+            eye_distance_type.value,
             (
-                f"{styling_label} styling alapvaltozat {eye_shape_label} szemformahoz; "
-                "a vegso hossz, iv es zona szakemberi ellenorzest igenyel."
+                f"Szimmetrikus {styling_label} kiinduló sablon "
+                f"{eye_shape_label} szemformához, {eye_distance_label} szemtávolsággal."
             ),
-            "Technikai indulo zonavaz. Kezi szakmai sablonfinomitas szukseges.",
+            (
+                f"{styling_label} stylinghoz generált szimmetrikus alapváz "
+                f"{eye_shape_label} szemformára és {eye_distance_label} "
+                "szemtávolságra; a végső hossz, ív és zóna vendégszinten "
+                "finomítandó."
+            ),
+            (
+                "Szimmetrikus sablon. Bal-jobb eltérés csak konkrét vendég "
+                "lashmap szerkesztésekor kerüljön bele."
+            ),
             json.dumps(metadata, ensure_ascii=False, sort_keys=True),
             json.dumps(zones, ensure_ascii=False, sort_keys=True),
             None,
@@ -1187,9 +1764,9 @@ def _upsert_builtin_lashmap_template(
         """
         SELECT id
         FROM lashmap_templates
-        WHERE styling_type = ? AND eye_shape_type = ?
+        WHERE styling_type = ? AND eye_shape_type = ? AND eye_distance_type = ?
         """,
-        (styling_type.value, eye_shape_type.value),
+        (styling_type.value, eye_shape_type.value, eye_distance_type.value),
     ).fetchone()
     return int(row["id"])
 
@@ -1207,20 +1784,76 @@ def _template_zones_for(styling_type: StylingType) -> list[dict[str, Any]]:
                 "end_percent": end,
                 "length_mm": lengths[index],
                 "curl": curls[index],
-                "notes": "Technikai indulo zona; kezi szakmai ellenorzes szukseges.",
+                "notes": _template_zone_note(styling_type, index),
                 "subzones": [],
             }
         )
     return zones
 
 
+def _template_zone_note(styling_type: StylingType, zone_index: int) -> str:
+    notes_by_styling: dict[StylingType, tuple[str, str, str, str]] = {
+        StylingType.DOLL: (
+            "Rövid belső átmenet, nyitott közép felé építve.",
+            "Fokozatos emelés a babás, nyitott hatás előkészítésére.",
+            "Fő nyitó pont; vendég saját pillaerejéhez igazítandó.",
+            "Lágy visszazárás, ne húzza túl a külső szemzugot.",
+        ),
+        StylingType.CAT_EYE: (
+            "Kontrollált belső indítás, alacsony terheléssel.",
+            "Finom átvezetés a külső hosszabbodás felé.",
+            "Külső hangsúly előkészítése, túlhúzás nélkül.",
+            "Cat eye külső fókusz; lógó szemzugnál rövidítendő.",
+        ),
+        StylingType.SQUIRREL: (
+            "Rövid, tiszta belső indítás.",
+            "Emelkedő átmenet a csúcspont felé.",
+            "Squirrel csúcspont a külső harmad előtt.",
+            "Külső lezárás kontrollált hosszcsökkentéssel.",
+        ),
+        StylingType.WET: (
+            "Egységes, könnyű belső wet hatás.",
+            "Tisztán tagolt, nem túl sűrű közép-belső zóna.",
+            "Kiegyensúlyozott közép-külső wet struktúra.",
+            "Külső zóna csak óvatosan hosszabbítva.",
+        ),
+        StylingType.LAMI: (
+            "Rövid, természetes belső lami átmenet.",
+            "Puha emelés, túl erős ív nélkül.",
+            "Nyitottabb közép-külső fókusz.",
+            "Lágy külső zárás, természetes hatással.",
+        ),
+        StylingType.ANIME: (
+            "Rövid belső alap a tagolt hatáshoz.",
+            "Első kiemelés anime pontokhoz.",
+            "Fő kiemelés, spike-okhoz kézzel finomítva.",
+            "Külső kiegyenlítés, ne legyen túl nehéz.",
+        ),
+        StylingType.FOX: (
+            "Rövid belső kezdés a nyújtott hatáshoz.",
+            "Fokozatos külső irányú építés.",
+            "Nyújtott külső hatás előkészítése.",
+            "Fox külső fókusz; lógó szemzugnál kerülendő.",
+        ),
+        StylingType.EYELINER: (
+            "Nagyon rövid belső indítás tusvonal hatáshoz.",
+            "Alacsonyabb közép, laposabb átmenettel.",
+            "Tusvonal irányú hosszabbodás.",
+            "Külső tusvonal fókusz; csak stabil külső szemzugnál.",
+        ),
+    }
+    return notes_by_styling[styling_type][zone_index]
+
+
 def _template_recommendation_tags(
     styling_type: StylingType,
     eye_shape_type: EyeShapeType,
+    eye_distance_type: EyeDistanceType,
 ) -> list[str]:
     return [
         f"styling:{styling_type.value}",
         f"eye_shape:{eye_shape_type.value}",
+        f"eye_distance:{eye_distance_type.value}",
         "manual_review_required",
     ]
 

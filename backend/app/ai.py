@@ -47,7 +47,7 @@ class AIResponseValidationError(AIRequestError):
 
 class AISmokeTestRequest(BaseModel):
     prompt: str = Field(
-        default="Adj vissza rovid strukturalt valaszt a Dreamlashes AI integracio tesztjere.",
+        default="Adj vissza rövid strukturalt választ a Dreamlashes AI integracio tesztjere.",
         min_length=1,
         max_length=500,
     )
@@ -372,7 +372,7 @@ def run_ai_smoke_test(
         response_model=AISmokeTestResult,
         system_prompt=(
             "Te a Dreamlashes ONE backend AI integracios smoke tesztje vagy. "
-            "Adj rovid, magyar, strukturalt valaszt."
+            "Adj rövid, magyar, strukturalt választ."
         ),
         user_prompt=prompt,
     )

@@ -13,7 +13,7 @@ import Link from "next/link";
 import { KnowledgeReviewForm } from "./KnowledgeReviewForm";
 
 export const metadata: Metadata = {
-  title: "Tudaselem ellenorzes",
+  title: "Tudáselem ellenőrzés",
 };
 
 type KnowledgeStatus =
@@ -81,14 +81,14 @@ const typeLabelByValue: Record<KnowledgeType, string> = {
   styling_rule: "Styling szabaly",
   eye_shape_rule: "Szemforma szabaly",
   lashmap_pattern: "Lashmap minta",
-  curl_recommendation: "Iv ajanlas",
-  warning: "Figyelmeztetes",
+  curl_recommendation: "Ív ajánlás",
+  warning: "Figyelmeztetés",
 };
 
 const statusLabelByValue: Record<KnowledgeStatus, string> = {
   pending_review: "Ellenorzesre var",
-  approved: "Jovahagyva",
-  needs_revision: "Javitando",
+  approved: "Jóváhagyva",
+  needs_revision: "Javítandó",
   rejected: "Elutasitva",
 };
 
@@ -127,17 +127,17 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
     <main className="admin-shell" aria-labelledby="knowledge-detail-title">
       <header className="admin-header">
         <Link
-          aria-label="Vissza a tudaselemekhez"
+          aria-label="Vissza a tudáselemekhez"
           className="admin-back-link"
           href="/admin/knowledge"
         >
           <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
         </Link>
         <div>
-          <p className="eyebrow">Tudaselem ellenorzes</p>
+          <p className="eyebrow">Tudáselem ellenőrzés</p>
           <h1 id="knowledge-detail-title">Kinyert szabaly</h1>
         </div>
-        <div className="admin-count" aria-label="Azonosito">
+        <div className="admin-count" aria-label="Azonosító">
           <strong>#{itemId}</strong>
           <span>ID</span>
         </div>
@@ -146,26 +146,26 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
       {error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Tudaselem nem elerheto</h2>
+          <h2>Tudáselem nem elérhető</h2>
           <p>{error}</p>
         </section>
       ) : item ? (
         <>
           {reviewReport ? (
-            <section className="knowledge-next-task-panel" aria-label="Kovetkezo admin teendo">
+            <section className="knowledge-next-task-panel" aria-label="Következő admin teendő">
               <div className="knowledge-next-task-copy">
                 <ClipboardCheck aria-hidden="true" size={19} strokeWidth={1.9} />
                 <div>
                   <span>Admin review queue</span>
                   <strong>
                     {currentReviewIssueCount > 0
-                      ? `${currentReviewIssueCount} teendo ezen az elemen`
-                      : "Nincs jelzett teendo ezen az elemen"}
+                      ? `${currentReviewIssueCount} teendő ezen az elemen`
+                      : "Nincs jelzett teendő ezen az elemen"}
                   </strong>
                   <p>
                     {nextReviewItem
-                      ? `Kovetkezo: ${nextReviewItem.title}. ${reviewItemMeta(nextReviewItem)}`
-                      : "Nincs masik nyitott review elem."}
+                      ? `Következő: ${nextReviewItem.title}. ${reviewItemMeta(nextReviewItem)}`
+                      : "Nincs másik nyitott review elem."}
                   </p>
                 </div>
               </div>
@@ -175,7 +175,7 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
                   href={`/admin/knowledge/${nextReviewItem.id}`}
                 >
                   <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
-                  Kovetkezo teendo
+                  Következő teendő
                 </Link>
               ) : (
                 <Link className="review-action-button" href="/admin/knowledge">
@@ -189,7 +189,7 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
                 <AlertTriangle aria-hidden="true" size={19} strokeWidth={1.9} />
                 <div>
                   <span>Admin review queue</span>
-                  <strong>Kovetkezo teendo nem elerheto</strong>
+                  <strong>Következő teendő nem elérhető</strong>
                   <p>{reviewReportResult.error}</p>
                 </div>
               </div>
@@ -199,7 +199,7 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
             </section>
           ) : null}
 
-          <section className="knowledge-detail-grid" aria-label="Tudaselem reszletek">
+          <section className="knowledge-detail-grid" aria-label="Tudáselem részletek">
             <KnowledgeReviewForm
               apiBaseUrl={API_BASE_URL}
               item={item}
@@ -210,7 +210,7 @@ export default async function KnowledgeDetailPage({ params }: KnowledgeDetailPag
               }
             />
 
-            <aside className="source-preview-panel" aria-label="Forras PDF oldal">
+            <aside className="source-preview-panel" aria-label="Forrás PDF oldal">
               <div className="source-preview-topline">
                 <FileImage aria-hidden="true" size={19} strokeWidth={1.9} />
                 <div className="source-preview-title">
@@ -257,13 +257,13 @@ async function fetchKnowledgeItem(
     if (response.status === 404) {
       return {
         item: null,
-        error: "Ez a kinyert tudaselem nem talalhato.",
+        error: "Ez a kinyert tudáselem nem talalhato.",
       };
     }
     if (!response.ok) {
       return {
         item: null,
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const item = (await response.json()) as ExtractedKnowledgeItem;
@@ -271,7 +271,7 @@ async function fetchKnowledgeItem(
   } catch {
     return {
       item: null,
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -288,7 +288,7 @@ async function fetchKnowledgeAdminReviewReport(): Promise<{
     if (!response.ok) {
       return {
         report: null,
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const report = (await response.json()) as KnowledgeReviewReport;
@@ -296,7 +296,7 @@ async function fetchKnowledgeAdminReviewReport(): Promise<{
   } catch {
     return {
       report: null,
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -328,7 +328,7 @@ async function fetchKnowledgeItemsByStatus(
     if (!response.ok) {
       return {
         items: [],
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const items = (await response.json()) as ExtractedKnowledgeItem[];
@@ -336,7 +336,7 @@ async function fetchKnowledgeItemsByStatus(
   } catch {
     return {
       items: [],
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }

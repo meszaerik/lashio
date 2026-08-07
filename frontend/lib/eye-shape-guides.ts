@@ -1,4 +1,9 @@
 export type EyeShapeGuideStatus = "draft" | "approved" | "needs_revision";
+export type EyeShapeGuideCategory =
+  | "eye_shape"
+  | "eye_distance"
+  | "eyelid"
+  | "eye_depth";
 
 export type KnowledgeType =
   | "styling_rule"
@@ -72,23 +77,76 @@ export const guideStatusOptions: Array<{
   value: EyeShapeGuideStatus;
   label: string;
 }> = [
-  { value: "draft", label: "Vazlat" },
-  { value: "needs_revision", label: "Javitando" },
-  { value: "approved", label: "Jovahagyva" },
+  { value: "draft", label: "Vázlat" },
+  { value: "needs_revision", label: "Javítandó" },
+  { value: "approved", label: "Jóváhagyva" },
 ];
 
 export const guideStatusLabelByValue: Record<EyeShapeGuideStatus, string> = {
-  draft: "Vazlat",
-  needs_revision: "Javitando",
-  approved: "Jovahagyva",
+  draft: "Vázlat",
+  needs_revision: "Javítandó",
+  approved: "Jóváhagyva",
 };
+
+export const guideCategoryOptions: Array<{
+  value: EyeShapeGuideCategory;
+  label: string;
+}> = [
+  { value: "eye_shape", label: "Szemforma" },
+  { value: "eye_distance", label: "Szemtávolság" },
+  { value: "eyelid", label: "Szemhéj" },
+  { value: "eye_depth", label: "Szemmélység" },
+];
+
+export const guideCategoryLabelByValue: Record<EyeShapeGuideCategory, string> = {
+  eye_shape: "Szemforma",
+  eye_distance: "Szemtávolság",
+  eyelid: "Szemhéj",
+  eye_depth: "Szemmélység",
+};
+
+const eyeDistanceGuideTypes = new Set(["close_set", "normal", "wide_set"]);
+const eyelidGuideTypes = new Set(["hooded", "sagging_lid", "normal_eyelid"]);
+const eyeDepthGuideTypes = new Set(["deep_set", "protruding", "normal_depth"]);
+
+export function guideCategoryForEyeShapeType(
+  eyeShapeType: string,
+): EyeShapeGuideCategory {
+  if (eyeDistanceGuideTypes.has(eyeShapeType)) {
+    return "eye_distance";
+  }
+  if (eyelidGuideTypes.has(eyeShapeType)) {
+    return "eyelid";
+  }
+  if (eyeDepthGuideTypes.has(eyeShapeType)) {
+    return "eye_depth";
+  }
+  return "eye_shape";
+}
+
+export function guideCategoryLabelForEyeShapeType(eyeShapeType: string): string {
+  return guideCategoryLabelByValue[guideCategoryForEyeShapeType(eyeShapeType)];
+}
+
+export function guideTypeLabelForCategory(category: EyeShapeGuideCategory): string {
+  if (category === "eye_distance") {
+    return "Szemtávolság típusa";
+  }
+  if (category === "eyelid") {
+    return "Szemhéj típusa";
+  }
+  if (category === "eye_depth") {
+    return "Szemmélység típusa";
+  }
+  return "Szemforma típusa";
+}
 
 export const knowledgeTypeLabelByValue: Record<KnowledgeType, string> = {
   styling_rule: "Styling szabaly",
   eye_shape_rule: "Szemforma szabaly",
   lashmap_pattern: "Lashmap minta",
-  curl_recommendation: "Iv ajanlas",
-  warning: "Figyelmeztetes",
+  curl_recommendation: "Ív ajánlás",
+  warning: "Figyelmeztetés",
 };
 
 export const stylingOptions = [

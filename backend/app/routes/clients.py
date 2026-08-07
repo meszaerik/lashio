@@ -1,8 +1,10 @@
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import FileResponse
 
 from app.clients import (
     create_client,
     get_client,
+    get_client_photo_file,
     list_client_photos,
     list_clients,
     update_client,
@@ -57,6 +59,36 @@ def get_client_photos(
             )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        connection.close()
+
+
+@router.get("/{client_id}/photos/{photo_id}/image")
+def get_client_photo_image(
+    client_id: int,
+    photo_id: int,
+    workspace_id: int = Query(ge=1),
+) -> FileResponse:
+    connection = connect()
+    try:
+        try:
+            photo_file = get_client_photo_file(
+                connection,
+                workspace_id=workspace_id,
+                client_id=client_id,
+                photo_id=photo_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        return FileResponse(
+            photo_file.path,
+            content_disposition_type="inline",
+            filename=photo_file.filename,
+            media_type=photo_file.content_type,
+        )
     finally:
         connection.close()
 

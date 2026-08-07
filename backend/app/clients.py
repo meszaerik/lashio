@@ -1,7 +1,10 @@
 import json
+from pathlib import Path
 import sqlite3
 from typing import Any
 
+from app.config import get_settings
+from app.database import PROJECT_ROOT, database_path_from_url
 from app.models import (
     Client,
     ClientCreate,
@@ -10,6 +13,19 @@ from app.models import (
     ClientUpdate,
     PhotoType,
 )
+
+
+class ClientPhotoFile:
+    def __init__(
+        self,
+        *,
+        content_type: str | None,
+        filename: str | None,
+        path: Path,
+    ) -> None:
+        self.content_type = content_type
+        self.filename = filename
+        self.path = path
 
 
 def list_clients(
@@ -94,6 +110,45 @@ def list_client_photos(
         (workspace_id, client_id, limit),
     ).fetchall()
     return [_client_photo_from_row(row) for row in rows]
+
+
+def get_client_photo_file(
+    connection: sqlite3.Connection,
+    *,
+    workspace_id: int,
+    client_id: int,
+    photo_id: int,
+) -> ClientPhotoFile:
+    get_client(connection, client_id, workspace_id=workspace_id)
+    row = connection.execute(
+        """
+        SELECT *
+        FROM photos
+        WHERE id = ? AND workspace_id = ? AND client_id = ?
+        """,
+        (photo_id, workspace_id, client_id),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Photo {photo_id} does not exist for client {client_id}.")
+
+    metadata = _metadata_from_json(row["metadata_json"])
+    stored_path = (
+        _optional_text(metadata.get("thumbnail_path"))
+        or _optional_text(row["file_path"])
+        or ""
+    )
+    photo_path = _resolve_photo_path(stored_path)
+    if photo_path is None:
+        raise FileNotFoundError(f"Photo file {photo_id} is not available.")
+
+    return ClientPhotoFile(
+        content_type=(
+            _optional_text(metadata.get("thumbnail_content_type"))
+            or _optional_text(metadata.get("content_type"))
+        ),
+        filename=_client_photo_display_filename(row, metadata, photo_path),
+        path=photo_path,
+    )
 
 
 def create_client(
@@ -238,12 +293,90 @@ def _client_photo_from_row(row: sqlite3.Row) -> ClientPhoto:
         client_id=int(row["client_id"]),
         photo_type=PhotoType(str(row["photo_type"])),
         created_at=str(row["created_at"]),
-        original_filename=_optional_text(metadata.get("original_filename")),
-        content_type=_optional_text(metadata.get("content_type")),
-        size_bytes=_optional_int(metadata.get("size_bytes")),
+        original_filename=(
+            _optional_text(metadata.get("display_name"))
+            or _optional_text(metadata.get("original_filename"))
+        ),
+        content_type=(
+            _optional_text(metadata.get("thumbnail_content_type"))
+            or _optional_text(metadata.get("content_type"))
+        ),
+        size_bytes=(
+            _optional_int(metadata.get("thumbnail_size_bytes"))
+            or _optional_int(metadata.get("size_bytes"))
+        ),
         upload_batch_id=_optional_text(metadata.get("upload_batch_id")),
         source_analysis_id=_optional_int(row["source_analysis_id"]),
     )
+
+
+def _client_photo_display_filename(
+    row: sqlite3.Row,
+    metadata: dict[str, Any],
+    photo_path: Path,
+) -> str:
+    display_name = (
+        _optional_text(metadata.get("display_name"))
+        or _optional_text(metadata.get("original_filename"))
+    )
+    if display_name is not None:
+        return display_name
+    photo_type = PhotoType(str(row["photo_type"]))
+    label = {
+        PhotoType.FULL_FACE: "teljes-arc",
+        PhotoType.EYE_CLOSEUP: "szemkozeli",
+        PhotoType.SIDE_PROFILE: "oldal-profil",
+        PhotoType.BEFORE: "elotte",
+        PhotoType.AFTER: "utana",
+    }[photo_type]
+    return f"{label}-elonezet{photo_path.suffix or '.webp'}"
+
+
+def _resolve_photo_path(value: str) -> Path | None:
+    allowed_roots = _candidate_file_roots()
+    raw_path = Path(value)
+    candidate_paths = (
+        (raw_path,)
+        if raw_path.is_absolute()
+        else tuple(root / raw_path for root in allowed_roots)
+    )
+    for candidate_path in candidate_paths:
+        try:
+            resolved_path = candidate_path.resolve(strict=True)
+        except FileNotFoundError:
+            continue
+        if _is_path_within_any_root(resolved_path, allowed_roots):
+            return resolved_path
+    return None
+
+
+def _candidate_file_roots() -> tuple[Path, ...]:
+    roots = [PROJECT_ROOT]
+    database_path = database_path_from_url(get_settings().database_url)
+    if isinstance(database_path, Path):
+        roots.append(database_path.parent)
+
+    settings = get_settings()
+    for root in tuple(roots):
+        uploads_dir = settings.uploads_dir
+        roots.append(uploads_dir if uploads_dir.is_absolute() else root / uploads_dir)
+
+    unique_roots: list[Path] = []
+    for root in roots:
+        resolved_root = root.resolve()
+        if resolved_root not in unique_roots:
+            unique_roots.append(resolved_root)
+    return tuple(unique_roots)
+
+
+def _is_path_within_any_root(path: Path, roots: tuple[Path, ...]) -> bool:
+    for root in roots:
+        try:
+            path.relative_to(root)
+        except ValueError:
+            continue
+        return True
+    return False
 
 
 def _metadata_from_json(value: Any) -> dict[str, Any]:

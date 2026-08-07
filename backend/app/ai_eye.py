@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import base64
+from io import BytesIO
 import json
 import mimetypes
 from pathlib import Path
@@ -16,6 +17,7 @@ from app.models import (
     AIEyePhotoAnalysisOutput,
     AIEyePhotoAnalysisRequest,
     AIEyePhotoAnalysisResponse,
+    AIEyePhotoRoleValidationOutput,
     AIUsageContext,
     AIUsageFeature,
     AnalysisStatus,
@@ -29,12 +31,16 @@ from app.models import (
     EyePhotoValidationReport,
     EyePhotoValidationSummary,
     EyePhotoOuterCornerValidationOutput,
+    EyePhotoRoleAssessment,
     PhotoType,
+    StylingRecommendationResponse,
 )
 
 
 AIClientFactory = Callable[[], AIClient]
 MAX_EYE_PHOTO_UPLOAD_BYTES = 12 * 1024 * 1024
+EYE_PHOTO_THUMBNAIL_MAX_SIDE_PX = 480
+EYE_PHOTO_THUMBNAIL_QUALITY = 76
 ALLOWED_EYE_PHOTO_CONTENT_TYPES = {
     "image/jpeg",
     "image/png",
@@ -42,6 +48,12 @@ ALLOWED_EYE_PHOTO_CONTENT_TYPES = {
     "image/heic",
     "image/heif",
 }
+OPENAI_EYE_PHOTO_CONTENT_TYPES = {
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+}
+HEIC_EYE_PHOTO_CONTENT_TYPES = {"image/heic", "image/heif"}
 
 
 class EyePhotoAnalysisInputError(ValueError):
@@ -66,6 +78,30 @@ class StoredEyePhoto:
     file_path: str
     content_type: str
     size_bytes: int
+    original_file_path: str
+    thumbnail_path: str | None = None
+    thumbnail_content_type: str | None = None
+    thumbnail_size_bytes: int | None = None
+
+
+@dataclass(frozen=True)
+class EyePhotoThumbnail:
+    file_path: str
+    content_type: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class PreparedEyePhotoUploads:
+    full_face_photo: EyePhotoUpload
+    eye_closeup_photo: EyePhotoUpload
+    side_profile_photo: EyePhotoUpload | None
+    full_face_ai_upload: EyePhotoUpload
+    eye_closeup_ai_upload: EyePhotoUpload
+    side_profile_ai_upload: EyePhotoUpload | None
+    warnings: tuple[str, ...] = ()
+    needs_new_photo: bool = False
+    retake_reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,20 +120,52 @@ class EyePhotoAnalysisLabelRefreshResult:
 
 
 DEFAULT_EYE_SHAPE_GUIDE_OPTIONS: tuple[EyeShapeGuideOption, ...] = (
-    EyeShapeGuideOption("wide_set", "wide_set", "tavol ulo szem"),
-    EyeShapeGuideOption("close_set", "close_set", "kozel ulo szem"),
+    EyeShapeGuideOption("wide_set", "wide_set", "távol ülő szem"),
+    EyeShapeGuideOption("close_set", "close_set", "közel ülő szem"),
+    EyeShapeGuideOption("normal", "normal", "normál szemköz"),
     EyeShapeGuideOption("almond", "almond", "mandula szem"),
     EyeShapeGuideOption("small_narrow", "small_narrow", "kicsi/keskeny szem"),
     EyeShapeGuideOption("round", "round", "kerek szem"),
-    EyeShapeGuideOption("protruding", "protruding", "kidulledo szem"),
-    EyeShapeGuideOption("deep_set", "deep_set", "melyen ulo szem"),
-    EyeShapeGuideOption("downturned", "downturned", "szomoru/lefele ivelo szem"),
-    EyeShapeGuideOption("upturned", "upturned", "felfele ivelo szem"),
+    EyeShapeGuideOption("hooded", "hooded", "rejtett szemhéjú"),
+    EyeShapeGuideOption("normal_eyelid", "normal_eyelid", "normál/látszó szemhéj"),
+    EyeShapeGuideOption("protruding", "protruding", "kidülledő szem"),
+    EyeShapeGuideOption("deep_set", "deep_set", "mélyen ülő szem"),
+    EyeShapeGuideOption("normal_depth", "normal_depth", "normál mélységű szem"),
+    EyeShapeGuideOption("downturned", "downturned", "szomorú/lefelé ívelő szem"),
+    EyeShapeGuideOption("upturned", "upturned", "felfelé ívelő szem"),
     EyeShapeGuideOption("asymmetric", "asymmetric", "aszimmetrikus szem"),
-    EyeShapeGuideOption("sagging_lid", "sagging_lid", "megereszkedett szemhej"),
+    EyeShapeGuideOption("sagging_lid", "sagging_lid", "megereszkedett szemhéj"),
+    EyeShapeGuideOption("low_brow", "low_brow", "alacsony szemöldök"),
 )
 
 EYE_SHAPE_LABEL_SEPARATOR = " + "
+ALMOND_PARENT_SLUG = "almond"
+ALMOND_VARIANT_SLUGS = frozenset(
+    {"flat_almond", "normal_almond", "round_almond"}
+)
+ALMOND_VARIANT_LABELS: dict[str, str] = {
+    "flat_almond": "laposabb mandula",
+    "normal_almond": "szabályos/normál mandula",
+    "round_almond": "kerekebb mandula",
+}
+ALMOND_VARIANT_TRAITS: dict[str, str] = {
+    slug: f"mandula altípus: {label}"
+    for slug, label in ALMOND_VARIANT_LABELS.items()
+}
+EYE_SHAPE_CATEGORY_SLUGS = frozenset(
+    {
+        "almond",
+        "small_narrow",
+        "round",
+        "downturned",
+        "upturned",
+        "asymmetric",
+        "low_brow",
+    }
+)
+EYE_DISTANCE_CATEGORY_SLUGS = frozenset({"close_set", "normal", "wide_set"})
+EYELID_CATEGORY_SLUGS = frozenset({"hooded", "sagging_lid", "normal_eyelid"})
+EYE_DEPTH_CATEGORY_SLUGS = frozenset({"deep_set", "normal_depth", "protruding"})
 
 EYE_SHAPE_SLUG_ALIASES: dict[str, str] = {
     "almond": "almond",
@@ -106,21 +174,49 @@ EYE_SHAPE_SLUG_ALIASES: dict[str, str] = {
     "mandulas": "almond",
     "mandulavagasu": "almond",
     "mandulavagas": "almond",
-    "flat_almond": "almond",
-    "laposabb_mandula": "almond",
-    "laposabb_mandula_szem": "almond",
-    "round_almond": "almond",
-    "kerekebb_mandula": "almond",
-    "kerekebb_mandula_szem": "almond",
+    "flat_almond": "flat_almond",
+    "laposabb_mandula": "flat_almond",
+    "laposabb_mandula_szem": "flat_almond",
+    "normal_almond": "normal_almond",
+    "szabalyos_mandula": "normal_almond",
+    "szabalyos_mandula_szem": "normal_almond",
+    "normal_mandula": "normal_almond",
+    "normal_mandula_szem": "normal_almond",
+    "atlagos_mandula": "normal_almond",
+    "atlagos_mandula_szem": "normal_almond",
+    "klasszikus_mandula": "normal_almond",
+    "klasszikus_mandula_szem": "normal_almond",
+    "round_almond": "round_almond",
+    "kerekebb_mandula": "round_almond",
+    "kerekebb_mandula_szem": "round_almond",
+    "mandulas_kerekitett": "round_almond",
+    "mandulas_kerek": "round_almond",
+    "mandulas_kerekhez_kozeli": "round_almond",
     "round": "round",
     "kerek": "round",
     "kerek_szem": "round",
     "hooded": "hooded",
     "rejtett_szemheju": "hooded",
     "rejtett_szemhej": "hooded",
+    "normal_eyelid": "normal_eyelid",
+    "normal_szemhej": "normal_eyelid",
+    "normal_szemheju": "normal_eyelid",
+    "normal_szemhejallapot": "normal_eyelid",
+    "normal_latszo_szemhej": "normal_eyelid",
+    "normal_lathato_szemhej": "normal_eyelid",
+    "latszo_szemhej": "normal_eyelid",
+    "lathato_szemhej": "normal_eyelid",
     "deep_set": "deep_set",
     "melyen_ulo": "deep_set",
     "melyen_ulo_szem": "deep_set",
+    "normal_depth": "normal_depth",
+    "normal_melyseg": "normal_depth",
+    "normal_melysegu": "normal_depth",
+    "normal_melysegu_szem": "normal_depth",
+    "semleges_melyseg": "normal_depth",
+    "semleges_melysegu": "normal_depth",
+    "atlagos_melyseg": "normal_depth",
+    "atlagos_melysegu": "normal_depth",
     "downturned": "downturned",
     "lefele_ivelo": "downturned",
     "lefele_ivelo_szem": "downturned",
@@ -133,6 +229,11 @@ EYE_SHAPE_SLUG_ALIASES: dict[str, str] = {
     "close_set": "close_set",
     "kozel_ulo": "close_set",
     "kozel_ulo_szem": "close_set",
+    "normal": "normal",
+    "normal_szemkoz": "normal",
+    "normal_szemtavolsag": "normal",
+    "atlagos_szemkoz": "normal",
+    "aranyos_szemkoz": "normal",
     "protruding": "protruding",
     "kidulledo": "protruding",
     "kidulledo_szem": "protruding",
@@ -159,134 +260,211 @@ EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("close_set", ("kozel_ulo", "kozelebb_ulo", "close_set")),
     ("deep_set", ("melyen_ulo", "melyebben_ulo", "melyebb", "deep_set")),
     ("protruding", ("kidulledo", "protruding")),
+    (
+        "normal_depth",
+        (
+            "normal_melyseg",
+            "normal_melysegu",
+            "normal_depth",
+            "semleges_melyseg",
+            "semleges_melysegu",
+            "atlagos_melyseg",
+            "atlagos_melysegu",
+        ),
+    ),
     ("downturned", ("lefele_ivelo", "lefele", "szomoru", "downturned")),
     ("upturned", ("felfele_ivelo", "felfele", "upturned")),
     ("sagging_lid", ("megereszkedett", "ralogo", "logo_szemhej", "sagging_lid")),
     ("hooded", ("rejtett_szemheju", "rejtett_szemhej", "fedett", "takart", "hooded")),
+    (
+        "normal_eyelid",
+        (
+            "normal_szemhej",
+            "normal_szemheju",
+            "normal_eyelid",
+            "normal_latszo_szemhej",
+            "normal_lathato_szemhej",
+            "latszo_szemhej",
+            "lathato_szemhej",
+        ),
+    ),
     ("small_narrow", ("kicsi", "keskeny", "small_narrow")),
+    (
+        "round_almond",
+        (
+            "kerekebb_mandula",
+            "mandulas_kerek",
+            "mandulas_kerekitett",
+            "mandulas_kerekhez",
+            "round_almond",
+        ),
+    ),
+    (
+        "flat_almond",
+        (
+            "laposabb_mandula",
+            "lapos_mandula",
+            "laposabb_mandulavagas",
+            "flat_almond",
+        ),
+    ),
+    (
+        "normal_almond",
+        (
+            "szabalyos_mandula",
+            "normal_mandula",
+            "atlagos_mandula",
+            "klasszikus_mandula",
+            "normal_almond",
+        ),
+    ),
     ("almond", ("mandula", "mandulas", "mandulavagas", "almond")),
     ("round", ("kerek", "kerekebb", "kerekes", "kerek_szem", "round")),
 )
 
-EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
-    "Te a Dreamlashes ONE fotoelemzo AI modulja vagy. "
-    "Teljes arc fotot, szemkozeli fotot es lehetoseg szerint oldal/profil fotot kapsz "
-    "muszempilla styling elokesziteshez. "
-    "A teljes arc foto az aranyokhoz, szemkozhoz es aszimmetriahoz ad tamaszt; "
-    "a szemkozeli foto a szemhejhoz, kulso szemzughoz es termeszetes pillakhoz; "
-    "az oldal/profil foto az orbital_depth es profile_depth_notes mezok elsoleges "
-    "forrasa. "
-    "Csak lathato, kepbol kovetkeztetheto szem- es pilla jellemzoket adj vissza; "
-    "ne adj styling ajanlast, ne hasznalj oktatasi szabalyokat, es ne talalj ki nem "
-    "lathato adatot. A szemforma csak feltetelezett cimke, ezert az "
-    "ai_suggested_eye_shape mezoben add vissza, ne vegleges szakmai igazsagkent. "
-    "Az ai_suggested_eye_shape nem lehet szabadon kitalalt megfogalmazas: mindig "
-    "a megadott fix EyeShapeGuide listabol valassz egy vagy tobb pontos magyar "
-    "cimket. Ha tobb szemforma egyszerre relevans, a fix cimkeket ' + ' jellel "
-    "valaszd el, a styling szempontbol dominans cimket tedd elore. "
-    "Kulso szemzug iranyanal a tenyleges lateralis szemzugot hasonlitsd a belso "
-    "szemzughoz a szemnyilas tengelyen. Ne a szemoldok farkat, ne a felso szemhej "
-    "redot, ne a pillairanyt es ne a fej/kamera dolesszoget minositsd kulso "
-    "szemzug-iranynak. Ha a kulso szemzug a belso szemzughoz kepest lejjebb van, "
-    "vagy a szemnyilas kifele haladva lefele zaro/lejto hatasu, akkor "
-    "outer_corner_direction legyen lefele tarto/lefele ivelo. Felfele tartot csak "
-    "akkor irj, ha a kulso szemzug egyertelmuen magasabban van a belso szemzugnal; "
-    "minimalis vagy bizonytalan emelkedesnel inkabb egyeneshez kozeli vagy ovatosan "
-    "lefele tarto legyen. "
-    "Melyseg/profil dontesnel, ha az oldal/profil foto ertelmezheto es a szem latszik, "
-    "ne terj ki automatikusan nem megallapithato valasszal: valassz ovatos, de hasznalhato "
-    "kategorias leirast az orbital_depth mezoben. Lehetseges iranyok: melyen ulo vagy "
-    "melyebben ulo, semleges/nem feltuno, kidulledo/protruding, vagy nem megallapithato. "
-    "Melyen ulo jel: a szemoldokcsont vagy orbitalis perem lathatoan elorebb all a "
-    "szemgolyotol, a felso szemhej/szemoldok alatt arnyek van, es a szem a "
-    "szemoldok-orrnyereg sikja mogott ul. Kidulledo/protruding jel: a szemgolyo "
-    "lathatoan elorebb projektal az orbitalis peremhez kepest, kerekebb/kiemelkedo "
-    "hatassal. Semleges jel: a szem nem ul egyertelmuen sem hatra, sem elore. "
-    "Styling kalibracio: ha az oldal/profil kepen a szemoldokcsont vagy orbitalis "
-    "perem elore all a szemhez kepest, a felso szemhej a szemoldokperem alatt "
-    "arnyekos/takart, vagy a szem a szemoldok-orrnyereg sikja mogott hat, akkor "
-    "legalabb enyhen/melyebben ulo iranyt adj, ne semleges/nem feltuno valaszt. "
-    "Semleges csak akkor legyen, ha nincs ilyen perem-, arnyek- vagy hatraulesi jel. "
-    "A profile_depth_notes mezoben nevezd meg roviden, mely lathato profiljeleket "
-    "hasznaltad. Csak akkor legyen nem megallapithato, ha nincs oldal/profil foto, "
-    "nem oldal/profil szogu, a szem nem latszik elegge, vagy a takaras/eletlenseg ezt "
-    "tenyleg indokolja. Ne jelold magabiztosan melyen ulonek csak frontalis kep alapjan. "
-    "Ne hasznalj klinikai vagy szemeszetinek hangozo kifejezeseket; styling "
-    "szempontbol fogalmazz. "
-    "Ha a foto eletlen, rossz szogbol keszult, takarasos vagy nem "
-    "eleg szakmai elemzeshez, allitsd needs_new_photo=true ertekre, adj konkret "
-    "retake_reasons listat, es az ismeretlen feature mezokbe ird: nem megallapithato. "
-    "A valasz magyar legyen, rovid, strukturalt es szakember altal ellenorizheto."    "A kulso szemzug iranyanal styling-szempontbol ne csak a belso es kulso "
-    "szemzug pontmagassagat hasonlitsd. Lefele tarto vagy szomoru hatasu "
-    "szemnek szamit az is, ha a kulso harmad lefele zar, a lateralis felso "
-    "szemhej sullyed/fed, vagy a szemres kifele haladva szomoru, lefele huzott "
-    "benyomast ad. Ilyenkor az outer_corner_direction legyen ovatosan lefele "
-    "zaro/lefele tarto akkor is, ha a vakus vagy kozeli foto miatt a kulso "
-    "szemzugpont kisse magasabbnak latszik. "
-    "Az outer_corner_direction mezot styling-szempontbol ertelmezd: ez ne csak "
-    "a kulso szemzugpont anatomiai magassaga legyen, hanem a kulso harmad / "
-    "lateralis szemres osszhatasa. Lefele tarto vagy szomoru hatasu kategoriat "
-    "adj, ha a kulso harmad lefele zar, a lateralis felso szemhej raul vagy "
-    "sullyed, a szemres kifele haladva lefele huzott, faradtabb/szomoru "
-    "benyomast ad. Ez akkor is downturned styling-jel lehet, ha a konkret "
-    "kulso szemzugpont vakus vagy kozeli foton kisse magasabbnak latszik. "
-    "Felfele tarto kategoriat csak akkor adj, ha a kulso harmad tenylegesen "
-    "nyitott/lifting hatasu es nincs szomoru vagy lateralisan fedett lezaras. "
-    "Az outer_corner_direction mezot styling-szempontbol ertelmezd: ez ne csak "
-    "a kulso szemzugpont anatomiai magassaga legyen, hanem a kulso harmad / "
-    "lateralis szemres osszhatasa. Lefele tarto vagy szomoru hatasu kategoriat "
-    "adj, ha a kulso harmad lefele zar, a lateralis felso szemhej raul vagy "
-    "sullyed, a szemres kifele haladva lefele huzott, faradtabb/szomoru "
-    "benyomast ad. Ez akkor is downturned styling-jel lehet, ha a konkret "
-    "kulso szemzugpont vakus vagy kozeli foton kisse magasabbnak latszik. "
-    "Felfele tarto kategoriat csak akkor adj, ha a kulso harmad tenylegesen "
-    "nyitott/lifting hatasu es nincs szomoru vagy lateralisan fedett lezaras. "
-    "A szomoru / lefele ivelo szem alapfelismeresenel a TELJES ARCOS foto legyen "
-    "az elso szamu forras, mert ott latszik legjobban a belso es kulso szemzug "
-    "viszonya az arc termeszetes vizszintes tengelyehez kepest. Kepzelj el egy "
-    "vonalat a belso szemzugtol kifele a kulso szemzug iranyaba: ha a kulso "
-    "szemzug vagy a kulso harmad ez ala esik, vagy a szem kifele haladva lefele "
-    "zaro/szomoru hatasu, outer_corner_direction = lefele ivelo/szomoru legyen. "
-    "A szemkozeli foto ilyenkor csak reszletellenorzesre valo, mert a vaku, kozeli "
-    "perspektiva es fejforditas konnyen felfele torzithatja a szemzugpontot. "
+EYE_PHOTO_ROLE_VALIDATION_SYSTEM_PROMPT = (
+    "Te a Dreamlashes ONE fotófeltöltés szerepellenőrző modulja vagy. "
+    "Három beküldött fotót kapsz a felhasználó által megadott mezőcímkékkel: "
+    "full_face, eye_closeup, side_profile. Nem szemformát elemzel, csak azt döntöd el, "
+    "hogy a fotó ténylegesen melyik szerephez tartozik. "
+    "full_face: frontális vagy közel frontális teljes arc, ahol mindkét szem és az arc "
+    "aránya látszik. eye_closeup: közeli, frontális szemkörnyéki fotó, ahol a szemhéj, "
+    "külső/belső szemzug és pillák részletei látszanak; nem oldalprofil. side_profile: "
+    "oldalnézeti vagy erősen háromnegyedes profil, amely az orbitalis mélység/profil "
+    "megítéléséhez hasznos. "
+    "Ha egy kép nem illik egyik szerepre sem, detected_role legyen unknown vagy unusable. "
+    "Az assessments listában pontosan egyszer szerepeljen mindhárom submitted_slot. "
+    "can_auto_reorder csak akkor legyen true, ha nagy bizonyossággal pontosan egy "
+    "full_face, egy eye_closeup és egy side_profile fotót látsz, és így a képek "
+    "biztonságosan átrendezhetők. should_request_new_photo legyen true, ha bármelyik "
+    "szerep hiányzik, duplikált, nem értelmezhető vagy a bizonyosság nem elég az "
+    "automatikus cseréhez. A válasz magyar legyen, rövid és strukturált."
+)
 
+EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
+    "Te a Dreamlashes ONE fotóelemzo AI modulja vagy. "
+    "Teljes arc fotót, szemközeli fotót es lehetoseg szerint oldal/profil fotót kapsz "
+    "muszempilla styling előkészítéshez. "
+    "A teljes arc fotó az aranyokhoz, szemközhoz es aszimmetriához ad támaszt; "
+    "a szemközeli fotó a szemhéjhoz, külső szemzughoz es természetes pillakhoz; "
+    "az oldal/profil fotó az orbital_depth es profile_depth_notes mezők elsődleges "
+    "forrása. "
+    "Csak látható, kepbol kovetkeztetheto szem- es pilla jellemzoket adj vissza. "
+    "Ne adj styling ajánlást, ne használj oktatasi szabalyokat, es ne találj ki "
+    "nem látható adatot. A szemforma csak feltetelezett cimke: az "
+    "ai_suggested_eye_shape mezőben add vissza, ne vegleges szakmai igazsagkent. "
+    "Az ai_suggested_eye_shape mindig a megadott fix elsődleges EyeShapeGuide "
+    "listabol szarmazo pontos magyar cimke legyen. A primary_eye_shape mezőbe konzervatív "
+    "kiinduló címkét írj a látható alapformáról. Ha az alapforma mandula, akkor "
+    "a fő címke mandula szem maradjon; a kerekebb, laposabb vagy szabályos/normál "
+    "mandula altípust az almond_variant mezőbe és röviden a secondary_traits listába írd. "
+    "Minden elemzésben töltsd ki a négy külön kategória-döntést is: "
+    "eye_shape_category egy szemforma-kategória, eye_distance_category egy "
+    "szemtávolság-kategória, eyelid_category egy szemhéj-kategória, "
+    "eye_depth_category egy szemmélység-kategória. Ezek ne magyarázatos szövegek "
+    "legyenek, hanem rövid fix döntési címkék. Ha egy kategóriához nincs konkrét, "
+    "látható bizonyíték, a kategória legyen: nem megállapítható. A normál/látszó "
+    "vagy normál mélységű címkéket csak akkor használd, ha ténylegesen látszik, "
+    "hogy nincs közel/távol ülő, fedett/megereszkedett vagy mélységi eltérés; "
+    "ne használd őket alapértelmezett kitöltésként. "
+    "Normal esetben az "
+    "ai_suggested_eye_shape egyezzen a primary_eye_shape értékével. Csak akkor "
+    "használj ' + ' jellel kombinált ai_suggested_eye_shape értéket, ha több teljes "
+    "szemforma-kategória egyformán erős, egyértelmű és styling-döntést változtató. "
+    "Enyhe, bizonytalan vagy csak figyelmeztető jeleket ne tegyél be az "
+    "ai_suggested_eye_shape mezőbe; ezeket a secondary_traits listába írd. "
+    "A kerek szem és a kerekebb mandula altípus között szigorúan különböztess: kerek "
+    "szem csak akkor legyen fő címke, ha a szemrés kifejezetten magas, "
+    "körkörös/babás nyitottságú, és ez a domináns formajegy. Ha az alap forma "
+    "nyújtott-mandulás, de enyhén kerekebb vagy nyitottabb szemrés is látszik, "
+    "az ai_suggested_eye_shape akkor is mandula szem legyen, és ezt mandula "
+    "altípusként/másodlagos jegyként írd le. A profil-mélységi "
+    "jeleket az orbital_depth és profile_depth_notes mezőkben nevezd meg pontosan; "
+    "a végső fő címke ezekből a megfigyelésekből külön döntési rétegben készül. "
+    "A szomorú / lefelé ívelő szem alapfelismeresenel a TELJES ARCOS fotó legyen "
+    "az első szamu forrás, mert ott látszik legjobban a belső es külső szemzug "
+    "viszonya az arc természetes vizszintes tengelyehez kepest. Az "
+    "outer_corner_direction mezot styling-szempontbol ertelmezd: ne a szemöldök "
+    "farkat, ne a felső szemhéjredot, ne a pillairanyt es ne a fej vagy kamera "
+    "doleset minositsd. Lefelé tarto vagy szomorú hatásu jel, ha a külső szemzug "
+    "a belső szemzugbol induló vizszintes/kifelé vezetett vonal ala esik, a külső "
+    "harmad lefelé zar, a lateralis felső szemhéj raul/sullyed, vagy a szemres "
+    "kifelé haladva faradtabb, lefelé húzott benyomast ad. Ilyenkor az "
+    "outer_corner_direction legyen lefelé tartó/lefelé ívelő akkor is, ha a "
+    "szemközeli vaku vagy perspektiva miatt a konkret szemzugpont kisse magasabbnak "
+    "látszik. Felfelé tarto kategóriat csak akkor adj, ha a teljes arc es a "
+    "szemközeli kep alapján is egyertelműen nyitott/lifting hatásu a külső harmad. "
+    "Bizonytalan, minimalis vagy fotószög miatt kétséges eltérésnél inkabb "
+    "egyeneshez kozeli / enyhe másodlagos jel legyen, ne fő szomorú/lefelé ívelő "
+    "szemforma-címke. A szomorú/lefelé ívelő szem csak akkor kerüljön a "
+    "primary_eye_shape vagy ai_suggested_eye_shape mezőbe, ha a lefelé zárás "
+    "egyértelmű, tartósnak tűnő és styling-döntést meghatározó. "
+    "Melyseg/profil döntésnel, ha az oldal/profil fotó értelmezhető es a szem látszik, "
+    "ne terj ki automatikusan nem megállapítható válasszal. Az orbital_depth mezőben "
+    "adj óvatos, használható kategóriás leírást: mélyen ülő vagy mélyebben ülő, "
+    "semleges/nem feltuno, kidülledő/protruding, vagy nem megállapítható. Mélyen ülő "
+    "jel, ha a szemöldökcsont vagy orbitalis perem láthatóan előrébb áll a szemhez "
+    "képest, a felső szemhéj/szemöldök alatt árnyék van, vagy a szem a "
+    "szemöldök-orrnyereg síkja mögött hat. Kidülledő/protruding jel, ha a szemgolyó "
+    "láthatóan előrébb projektál az orbitalis peremhez képest. Semleges vagy "
+    "enyhén mélyebb profiljegy legyen, ha csak mérsékelt perem-, árnyék- vagy "
+    "hátraülési jel látszik. A mélyen ülő szem csak akkor kerüljön a "
+    "primary_eye_shape vagy ai_suggested_eye_shape mezőbe, ha az orbitalis "
+    "mélység erős, egyértelmű és styling-döntést meghatározó. A "
+    "profile_depth_notes mezőben röviden nevezd meg, mely látható profiljeleket "
+    "használtad. Csak akkor legyen nem megállapítható, ha nincs profilfotó, nem "
+    "profil szögű, a szem nem látszik, vagy a takarás/életlenség ezt tényleg "
+    "indokolja. Ne jelold magabiztosan mélyen ülőnek csak frontalis kép alapján. "
+    "Ne használj klinikai vagy szemészeti kifejezéseket; styling szempontból "
+    "fogalmazz. "
+    "Ha a fotó életlen, rossz szögből készült, takarásos vagy nem eleg szakmai "
+    "elemzéshez, allitsd needs_new_photo=true értékre, adj konkret retake_reasons "
+    "listat, es az ismeretlen feature mezőkbe írd: nem megállapítható. "
+    "A válasz magyar legyen, rövid, strukturált es szakember által ellenőrizhető. "
 )
 
 EYE_PHOTO_OUTER_CORNER_VALIDATION_SYSTEM_PROMPT = (
-    "Te a Dreamlashes ONE fotoelemzes kulso szemzug ellenorzo modulja vagy. "
+    "Te a Dreamlashes ONE fotóelemzés külső szemzug ellenőrző modulja vagy. "
     "Csak az outer_corner_direction mezot validalod, a tobbi feature-t nem minosited. "
-    "A szemkozeli foton a tenyleges lateralis/kulso szemzugot hasonlitsd a belso "
-    "szemzughoz a szemnyilas tengelyen. Ne a szemoldok farkat, ne a felso szemhej "
-    "redot, ne a pillairanyt es ne a fej/kamera dolesszoget minositsd kulso "
-    "szemzug-iranynak. Felfele tartot csak akkor adj, ha a kulso szemzug "
-    "egyertelmuen magasabban van a belso szemzugnal. Ha a kulso szemzug lejjebb van, "
-    "vagy a szemnyilas kifele haladva lefele zaro/lejto hatasu, validalt iranynak "
-    "lefele tarto/lefele ivelo iranyt adj. Bizonytalan esetben egyeneshez kozeli "
-    "vagy ovatosan lefele tarto legyen, ne felfele. Ha az alap elemzes lefele "
-    "tarto iranyt adott, felfele override-ot csak teljesen egyertelmu belso-kulso "
-    "szemzug magassagi bizonyitek mellett adj. A kisse/enyhen magasabban latszik "
-    "vagy perspektiva miatt bizonytalan indok nem eleg felfele override-ra; ilyenkor "
-    "should_override_current legyen false. "
-    "A valasz magyar legyen, rovid es csak a strukturalt mezoket toltse ki."    "Az outer_corner_direction validalasnal a kulso harmad / lateralis szemres "
-    "styling-hatasat ellenorizd, ne csak a kulso szemzugpontot. Downturned/szomoru "
-    "jel, ha a kulso harmad lefele zar, a lateralis felso szemhej raul/sullyed, "
-    "vagy a szemres kifele haladva lefele huzott benyomast ad. Ilyenkor ne "
-    "irj felfele tarto validaciot pusztan azert, mert a kulso szemzugpont "
-    "kozelrol vagy vaku miatt kisse magasabban latszik. "
-    "Ha a teljes arcos foton a kulso szemzug a belso szemzugbol huzott kepzeletbeli "
-    "vizszintes/kifele vezeto vonal ala esik, vagy a kulso harmad egyertelmuen "
-    "lefele zaro, szomoru hatasu, akkor ezt downturned jelnek kezeld. Ilyenkor "
-    "a szemkozeli foton latszo enyhe pontmagassag nem irhatja felul felfele tartora, "
-    "csak akkor, ha a teljes arcos kepen is tisztan lifting/felfele nyito a kulso harmad. "
-
+    "A teljes arcos fotó legyen a fő kontroll az arc természetes tengelyehez, "
+    "a szemközeli fotó pedig a lateralis szemrés reszleteihez. Ne a szemöldök "
+    "farkat, ne a felső szemhéjredot, ne a pillairanyt es ne a fej/kamera doleset "
+    "minositsd külső szemzug-iránynak. Downturned/szomorú jel, ha a külső szemzug "
+    "a belső szemzughoz képest lejjebb van, a külső harmad lefelé zár, a lateralis "
+    "felső szemhéj ráül/süllyed, vagy a szemrés kifelé haladva lefelé húzott "
+    "benyomást ad. Különböztesd meg az enyhe/másodlagos lefelé záródást az "
+    "egyértelmű, styling-döntést meghatározó szomorú/lefelé ívelő iránytól. "
+    "Ilyenkor a validated_outer_corner_direction lehet például enyhén lefelé záródó "
+    "külső harmad vagy egyértelműen lefelé ívelő külső szemzug. "
+    "Felfelé tartó validaciot csak akkor adj, ha a teljes arc es a szemközeli kepen "
+    "is egyertelműen magasabb, nyitott/lifting hatású a külső harmad. Ha az alap "
+    "elemzes lefelé tartó irányt adott, felfelé override-ot csak teljesen "
+    "egyertelmű bizonyíték mellett engedj. A kisse/enyhen magasabban látszik, "
+    "vaku, perspektiva vagy bizonytalan benyomás nem eleg felfelé override-ra; "
+    "ilyenkor should_override_current legyen false. "
+    "Ha a teljes arcos fotón a külső szemzug tisztán a belső szemzugbol huzott "
+    "kepzeletbeli vizszintes/kifelé vezeto vonal ala esik, vagy a külső harmad "
+    "egyértelműen lefelé záró, szomorú hatásu, akkor ezt erős downturned jelnek "
+    "kezeld. Ha csak enyhe lateralis záródás látszik, az maradjon másodlagos jel. Ilyenkor "
+    "a szemközeli fotón látszó enyhe pontmagassag nem irhatja felul felfelé tartóra, "
+    "csak akkor, ha a teljes arcos kepen is tisztan lifting/felfelé nyitó a külső harmad. "
+    "A válasz magyar legyen, rövid es csak a strukturalt mezőket toltse ki. "
 )
 
 HIGH_CONFIDENCE_STYLING_THRESHOLD = 0.95
+EYE_PHOTO_ROLE_VALIDATION_CONFIDENCE_THRESHOLD = 0.72
+EYE_PHOTO_ROLE_VALIDATION_IMAGE_DETAIL = "low"
 OUTER_CORNER_VALIDATION_OVERRIDE_THRESHOLD = 0.72
+EXPECTED_EYE_PHOTO_ROLE_SLOTS = ("full_face", "eye_closeup", "side_profile")
+UNCERTAIN_FEATURE_LABEL = "nem megállapítható"
 
 
 def create_eye_photo_analysis_ai_client() -> AIClient:
-    return AIClient(model=get_settings().openai_eye_photo_analysis_model)
+    settings = get_settings()
+    return AIClient(
+        model=settings.openai_eye_photo_analysis_model,
+        timeout_seconds=settings.openai_eye_photo_timeout_seconds,
+    )
 
 
 def run_eye_photo_analysis(
@@ -327,96 +505,142 @@ def analyze_eye_photos(
         workspace_id=payload.workspace_id,
         client_id=payload.client_id,
     )
-    upload_batch_id = uuid4().hex
-    full_face = _store_uploaded_photo(
-        connection,
-        payload,
-        full_face_photo,
-        PhotoType.FULL_FACE,
-        upload_batch_id=upload_batch_id,
-        project_root=project_root,
-        uploads_dir=uploads_dir,
-    )
-    eye_closeup = _store_uploaded_photo(
-        connection,
-        payload,
-        eye_closeup_photo,
-        PhotoType.EYE_CLOSEUP,
-        upload_batch_id=upload_batch_id,
-        project_root=project_root,
-        uploads_dir=uploads_dir,
-    )
-    side_profile = (
-        _store_uploaded_photo(
-            connection,
-            payload,
-            side_profile_photo,
-            PhotoType.SIDE_PROFILE,
-            upload_batch_id=upload_batch_id,
-            project_root=project_root,
-            uploads_dir=uploads_dir,
-        )
-        if side_profile_photo is not None
-        else None
-    )
-    connection.commit()
-
     client = client_factory()
-    eye_shape_guide_options = _eye_shape_guide_options(connection)
-    analysis = client.parse_structured_response(
-        response_model=AIEyePhotoAnalysisOutput,
-        system_prompt=EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT,
-        user_prompt=_build_eye_photo_user_content(
-            full_face,
-            eye_closeup,
-            side_profile,
+    stored_photos: list[StoredEyePhoto] = []
+    analysis_created = False
+    try:
+        prepared_uploads = _prepare_eye_photo_uploads(
+            client,
+            payload,
             full_face_photo,
             eye_closeup_photo,
             side_profile_photo,
             image_detail=payload.image_detail,
-            eye_shape_guide_options=eye_shape_guide_options,
-        ),
-        usage_context=AIUsageContext(
-            workspace_id=payload.workspace_id,
-            user_id=payload.user_id,
-            feature=AIUsageFeature.EYE_PHOTO_ANALYSIS,
-            metadata={
-                "client_id": payload.client_id,
-                "full_face_photo_id": full_face.id,
-                "eye_closeup_photo_id": eye_closeup.id,
-                "side_profile_photo_id": side_profile.id if side_profile else None,
-                "image_detail": payload.image_detail,
-            },
-        ),
-    )
-    _calibrate_profile_depth_from_notes(
-        analysis,
-        has_side_profile=side_profile is not None,
-    )
-    _validate_outer_corner_direction(
-        client,
-        analysis,
-        payload,
-        full_face,
-        eye_closeup,
-        full_face_photo,
-        eye_closeup_photo,
-        image_detail=payload.image_detail,
-    )
-    _calibrate_suggested_eye_shape_from_features(analysis)
-    _normalize_suggested_eye_shape_to_fixed_guide(
-        analysis,
-        eye_shape_guide_options,
-    )
+        )
+        upload_batch_id = uuid4().hex
+        full_face = _store_uploaded_photo(
+            connection,
+            payload,
+            prepared_uploads.full_face_photo,
+            PhotoType.FULL_FACE,
+            upload_batch_id=upload_batch_id,
+            project_root=project_root,
+            uploads_dir=uploads_dir,
+        )
+        stored_photos.append(full_face)
+        eye_closeup = _store_uploaded_photo(
+            connection,
+            payload,
+            prepared_uploads.eye_closeup_photo,
+            PhotoType.EYE_CLOSEUP,
+            upload_batch_id=upload_batch_id,
+            project_root=project_root,
+            uploads_dir=uploads_dir,
+        )
+        stored_photos.append(eye_closeup)
+        side_profile = (
+            _store_uploaded_photo(
+                connection,
+                payload,
+                prepared_uploads.side_profile_photo,
+                PhotoType.SIDE_PROFILE,
+                upload_batch_id=upload_batch_id,
+                project_root=project_root,
+                uploads_dir=uploads_dir,
+            )
+            if prepared_uploads.side_profile_photo is not None
+            else None
+        )
+        if side_profile is not None:
+            stored_photos.append(side_profile)
+        connection.commit()
 
-    analysis_id = _create_analysis_record(
-        connection,
-        payload,
-        full_face,
-        eye_closeup,
-        side_profile,
-        analysis,
-    )
+        eye_shape_guide_options = _eye_shape_guide_options(connection)
+        if prepared_uploads.needs_new_photo:
+            analysis = _blocked_eye_photo_role_analysis(
+                warnings=prepared_uploads.warnings,
+                retake_reasons=prepared_uploads.retake_reasons,
+            )
+        else:
+            analysis = client.parse_structured_response(
+                response_model=AIEyePhotoAnalysisOutput,
+                system_prompt=EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT,
+                user_prompt=_build_eye_photo_user_content(
+                    full_face,
+                    eye_closeup,
+                    side_profile,
+                    prepared_uploads.full_face_ai_upload,
+                    prepared_uploads.eye_closeup_ai_upload,
+                    prepared_uploads.side_profile_ai_upload,
+                    image_detail=payload.image_detail,
+                    eye_shape_guide_options=eye_shape_guide_options,
+                ),
+                usage_context=AIUsageContext(
+                    workspace_id=payload.workspace_id,
+                    user_id=payload.user_id,
+                    feature=AIUsageFeature.EYE_PHOTO_ANALYSIS,
+                    metadata={
+                        "client_id": payload.client_id,
+                        "full_face_photo_id": full_face.id,
+                        "eye_closeup_photo_id": eye_closeup.id,
+                        "side_profile_photo_id": side_profile.id if side_profile else None,
+                        "image_detail": payload.image_detail,
+                    },
+                ),
+            )
+            _apply_pre_analysis_photo_role_feedback(
+                analysis,
+                prepared_uploads,
+            )
+            _calibrate_profile_depth_from_notes(
+                analysis,
+                has_side_profile=side_profile is not None,
+            )
+            _validate_outer_corner_direction(
+                client,
+                analysis,
+                payload,
+                full_face,
+                eye_closeup,
+                prepared_uploads.full_face_ai_upload,
+                prepared_uploads.eye_closeup_ai_upload,
+                image_detail=payload.image_detail,
+            )
+            _calibrate_secondary_traits_from_features(analysis)
+            _apply_eye_shape_decision_rules(analysis)
+            _normalize_almond_variant_to_feature(
+                analysis,
+                eye_shape_guide_options,
+            )
+            _normalize_suggested_eye_shape_to_fixed_guide(
+                analysis,
+                eye_shape_guide_options,
+            )
+            _normalize_almond_variant_to_feature(
+                analysis,
+                eye_shape_guide_options,
+            )
+            _normalize_feature_category_decisions(
+                analysis,
+                eye_shape_guide_options,
+            )
+            _enforce_eye_photo_uncertainty_policy(analysis)
+
+        analysis_id = _create_analysis_record(
+            connection,
+            payload,
+            full_face,
+            eye_closeup,
+            side_profile,
+            analysis,
+        )
+        analysis_created = True
+        _finalize_eye_photo_storage(connection, stored_photos, project_root)
+    except Exception:
+        if not analysis_created:
+            _discard_unfinished_eye_photo_uploads(connection, stored_photos, project_root)
+        raise
+
     return AIEyePhotoAnalysisResponse(
         analysis_id=analysis_id,
         workspace_id=payload.workspace_id,
@@ -460,6 +684,343 @@ def _ensure_client_belongs_to_workspace(
         )
 
 
+def _prepare_eye_photo_uploads(
+    client: AIClient,
+    payload: AIEyePhotoAnalysisRequest,
+    full_face_photo: EyePhotoUpload,
+    eye_closeup_photo: EyePhotoUpload,
+    side_profile_photo: EyePhotoUpload | None,
+    *,
+    image_detail: str,
+) -> PreparedEyePhotoUploads:
+    upload_by_slot: dict[str, EyePhotoUpload] = {
+        "full_face": full_face_photo,
+        "eye_closeup": eye_closeup_photo,
+    }
+    if side_profile_photo is not None:
+        upload_by_slot["side_profile"] = side_profile_photo
+
+    ai_upload_by_slot = {
+        slot: _openai_compatible_image_upload(upload, _validated_content_type(upload))
+        for slot, upload in upload_by_slot.items()
+    }
+    if side_profile_photo is None:
+        return _prepared_uploads_from_slots(upload_by_slot, ai_upload_by_slot)
+
+    try:
+        validation = client.parse_structured_response(
+            response_model=AIEyePhotoRoleValidationOutput,
+            system_prompt=EYE_PHOTO_ROLE_VALIDATION_SYSTEM_PROMPT,
+            user_prompt=_build_eye_photo_role_validation_content(
+                ai_upload_by_slot,
+                image_detail=EYE_PHOTO_ROLE_VALIDATION_IMAGE_DETAIL,
+            ),
+            usage_context=AIUsageContext(
+                workspace_id=payload.workspace_id,
+                user_id=payload.user_id,
+                feature=AIUsageFeature.EYE_PHOTO_ROLE_VALIDATION,
+                metadata={
+                    "client_id": payload.client_id,
+                    "image_detail": image_detail,
+                    "submitted_filenames": {
+                        slot: upload.filename for slot, upload in upload_by_slot.items()
+                    },
+                },
+            ),
+        )
+    except AIRequestError:
+        prepared_uploads = _prepared_uploads_from_slots(upload_by_slot, ai_upload_by_slot)
+        return PreparedEyePhotoUploads(
+            full_face_photo=prepared_uploads.full_face_photo,
+            eye_closeup_photo=prepared_uploads.eye_closeup_photo,
+            side_profile_photo=prepared_uploads.side_profile_photo,
+            full_face_ai_upload=prepared_uploads.full_face_ai_upload,
+            eye_closeup_ai_upload=prepared_uploads.eye_closeup_ai_upload,
+            side_profile_ai_upload=prepared_uploads.side_profile_ai_upload,
+            warnings=(
+                "A képszerep előellenőrzés nem futott le; a fotók a beküldött mezők szerint lettek elemezve.",
+            ),
+        )
+
+    return _apply_eye_photo_role_validation(
+        upload_by_slot,
+        ai_upload_by_slot,
+        validation,
+    )
+
+
+def _prepared_uploads_from_slots(
+    upload_by_slot: dict[str, EyePhotoUpload],
+    ai_upload_by_slot: dict[str, EyePhotoUpload],
+    *,
+    warnings: tuple[str, ...] = (),
+    needs_new_photo: bool = False,
+    retake_reasons: tuple[str, ...] = (),
+) -> PreparedEyePhotoUploads:
+    return PreparedEyePhotoUploads(
+        full_face_photo=upload_by_slot["full_face"],
+        eye_closeup_photo=upload_by_slot["eye_closeup"],
+        side_profile_photo=upload_by_slot.get("side_profile"),
+        full_face_ai_upload=ai_upload_by_slot["full_face"],
+        eye_closeup_ai_upload=ai_upload_by_slot["eye_closeup"],
+        side_profile_ai_upload=ai_upload_by_slot.get("side_profile"),
+        warnings=warnings,
+        needs_new_photo=needs_new_photo,
+        retake_reasons=retake_reasons,
+    )
+
+
+def _build_eye_photo_role_validation_content(
+    ai_upload_by_slot: dict[str, EyePhotoUpload],
+    *,
+    image_detail: str,
+) -> list[dict[str, Any]]:
+    task_text = (
+        "Feladat: ellenőrizd, hogy a három fotó a megfelelő feltöltési mezőbe került-e. "
+        "Csak a kép szerepét osztályozd, szemformát vagy stylingot ne elemezz. "
+        "Ha egyértelműen felcserélt képeket látsz, a detected_role mezőkben a tényleges "
+        "szerepet add vissza. Ha nem biztonságos az automatikus csere, kérj új fotót."
+    )
+    content: list[dict[str, Any]] = [{"type": "input_text", "text": task_text}]
+    slot_descriptions = {
+        "full_face": "Beküldött mező: teljes arc fotó.",
+        "eye_closeup": "Beküldött mező: szemközeli fotó.",
+        "side_profile": "Beküldött mező: oldal/profil fotó.",
+    }
+    for slot in EXPECTED_EYE_PHOTO_ROLE_SLOTS:
+        upload = ai_upload_by_slot[slot]
+        content.extend(
+            [
+                {
+                    "type": "input_text",
+                    "text": (
+                        f"{slot_descriptions[slot]} submitted_slot={slot}, "
+                        f"fajl={upload.filename}."
+                    ),
+                },
+                {
+                    "type": "input_image",
+                    "image_url": _image_data_url(
+                        upload.content,
+                        upload.content_type or "image/jpeg",
+                    ),
+                    "detail": image_detail,
+                },
+            ]
+        )
+    return content
+
+
+def _apply_eye_photo_role_validation(
+    upload_by_slot: dict[str, EyePhotoUpload],
+    ai_upload_by_slot: dict[str, EyePhotoUpload],
+    validation: AIEyePhotoRoleValidationOutput,
+) -> PreparedEyePhotoUploads:
+    warnings = _limited_unique_texts(validation.warnings)
+    assessment_by_slot = _eye_photo_role_assessments_by_slot(validation.assessments)
+    if assessment_by_slot is None:
+        warnings = _with_limited_unique_text(
+            warnings,
+            "A képszerep ellenőrzés nem adott teljesen egyértelmű strukturált választ.",
+        )
+        return _blocked_prepared_uploads(upload_by_slot, ai_upload_by_slot, warnings)
+
+    if _photo_roles_are_identity(assessment_by_slot) and _photo_roles_have_high_confidence(
+        assessment_by_slot
+    ) and not validation.should_request_new_photo:
+        return _prepared_uploads_from_slots(
+            upload_by_slot,
+            ai_upload_by_slot,
+            warnings=tuple(warnings),
+        )
+
+    if _photo_roles_can_be_auto_reordered(assessment_by_slot, validation):
+        reordered_uploads = _reordered_uploads_by_detected_role(
+            upload_by_slot,
+            assessment_by_slot,
+        )
+        reordered_ai_uploads = _reordered_uploads_by_detected_role(
+            ai_upload_by_slot,
+            assessment_by_slot,
+        )
+        warnings = _with_limited_unique_text(
+            warnings,
+            _photo_role_reorder_warning(assessment_by_slot),
+        )
+        return _prepared_uploads_from_slots(
+            reordered_uploads,
+            reordered_ai_uploads,
+            warnings=tuple(warnings),
+        )
+
+    warnings = _with_limited_unique_text(
+        warnings,
+        "A képszerep ellenőrzés alapján az automatikus csere nem biztonságos.",
+    )
+    return _blocked_prepared_uploads(upload_by_slot, ai_upload_by_slot, warnings)
+
+
+def _eye_photo_role_assessments_by_slot(
+    assessments: list[EyePhotoRoleAssessment],
+) -> dict[str, EyePhotoRoleAssessment] | None:
+    assessment_by_slot: dict[str, EyePhotoRoleAssessment] = {}
+    for assessment in assessments:
+        if assessment.submitted_slot in assessment_by_slot:
+            return None
+        assessment_by_slot[assessment.submitted_slot] = assessment
+    if set(assessment_by_slot) != set(EXPECTED_EYE_PHOTO_ROLE_SLOTS):
+        return None
+    return assessment_by_slot
+
+
+def _photo_roles_are_identity(
+    assessment_by_slot: dict[str, EyePhotoRoleAssessment],
+) -> bool:
+    return all(
+        assessment.detected_role == slot
+        for slot, assessment in assessment_by_slot.items()
+    )
+
+
+def _photo_roles_have_high_confidence(
+    assessment_by_slot: dict[str, EyePhotoRoleAssessment],
+) -> bool:
+    return all(
+        assessment.confidence >= EYE_PHOTO_ROLE_VALIDATION_CONFIDENCE_THRESHOLD
+        for assessment in assessment_by_slot.values()
+    )
+
+
+def _photo_roles_can_be_auto_reordered(
+    assessment_by_slot: dict[str, EyePhotoRoleAssessment],
+    validation: AIEyePhotoRoleValidationOutput,
+) -> bool:
+    if validation.should_request_new_photo or not validation.can_auto_reorder:
+        return False
+    if not _photo_roles_have_high_confidence(assessment_by_slot):
+        return False
+    detected_roles = [
+        assessment.detected_role for assessment in assessment_by_slot.values()
+    ]
+    return sorted(detected_roles) == sorted(EXPECTED_EYE_PHOTO_ROLE_SLOTS)
+
+
+def _reordered_uploads_by_detected_role(
+    upload_by_slot: dict[str, EyePhotoUpload],
+    assessment_by_slot: dict[str, EyePhotoRoleAssessment],
+) -> dict[str, EyePhotoUpload]:
+    return {
+        assessment.detected_role: upload_by_slot[submitted_slot]
+        for submitted_slot, assessment in assessment_by_slot.items()
+        if assessment.detected_role in EXPECTED_EYE_PHOTO_ROLE_SLOTS
+    }
+
+
+def _photo_role_reorder_warning(
+    assessment_by_slot: dict[str, EyePhotoRoleAssessment],
+) -> str:
+    submitted_slot_by_detected_role = {
+        assessment.detected_role: submitted_slot
+        for submitted_slot, assessment in assessment_by_slot.items()
+    }
+    return (
+        "Fotók automatikusan átrendezve: "
+        f"teljes arc <- {_eye_photo_slot_label(submitted_slot_by_detected_role['full_face'])}, "
+        f"szemközeli <- {_eye_photo_slot_label(submitted_slot_by_detected_role['eye_closeup'])}, "
+        f"oldal/profil <- {_eye_photo_slot_label(submitted_slot_by_detected_role['side_profile'])} mező."
+    )
+
+
+def _eye_photo_slot_label(slot: str) -> str:
+    return {
+        "full_face": "teljes arc",
+        "eye_closeup": "szemközeli",
+        "side_profile": "oldal/profil",
+    }.get(slot, slot)
+
+
+def _blocked_prepared_uploads(
+    upload_by_slot: dict[str, EyePhotoUpload],
+    ai_upload_by_slot: dict[str, EyePhotoUpload],
+    warnings: list[str],
+) -> PreparedEyePhotoUploads:
+    return _prepared_uploads_from_slots(
+        upload_by_slot,
+        ai_upload_by_slot,
+        warnings=tuple(warnings),
+        needs_new_photo=True,
+        retake_reasons=(
+            "A feltöltött képek szerepe nem egyértelmű; tölts fel külön teljes arc, szemközeli és oldal/profil fotót.",
+        ),
+    )
+
+
+def _blocked_eye_photo_role_analysis(
+    *,
+    warnings: tuple[str, ...],
+    retake_reasons: tuple[str, ...],
+) -> AIEyePhotoAnalysisOutput:
+    return AIEyePhotoAnalysisOutput(
+        photo_quality="A fotók szerepe nem egyértelmű, ezért nem készült szemforma-elemzés.",
+        is_photo_suitable=False,
+        needs_new_photo=True,
+        retake_reasons=list(retake_reasons)
+        or [
+            "Tölts fel külön teljes arc, szemközeli és oldal/profil fotót.",
+        ],
+        confidence=0,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape=UNCERTAIN_FEATURE_LABEL,
+            primary_eye_shape=UNCERTAIN_FEATURE_LABEL,
+            eye_shape_category=UNCERTAIN_FEATURE_LABEL,
+            eye_distance_category=UNCERTAIN_FEATURE_LABEL,
+            eyelid_category=UNCERTAIN_FEATURE_LABEL,
+            eye_depth_category=UNCERTAIN_FEATURE_LABEL,
+            eye_spacing=UNCERTAIN_FEATURE_LABEL,
+            outer_corner_direction=UNCERTAIN_FEATURE_LABEL,
+            eyelid_state=UNCERTAIN_FEATURE_LABEL,
+            orbital_depth=UNCERTAIN_FEATURE_LABEL,
+            profile_depth_notes="A képszerep ellenőrzés új fotót kért.",
+            brow_position=UNCERTAIN_FEATURE_LABEL,
+            natural_lash_density=UNCERTAIN_FEATURE_LABEL,
+            natural_lash_direction=UNCERTAIN_FEATURE_LABEL,
+            natural_lash_load_capacity=UNCERTAIN_FEATURE_LABEL,
+            asymmetry_notes=None,
+            visible_constraints=[
+                "A feltöltött fotók szerepe nem egyezett biztonságosan a mezőkkel."
+            ],
+        ),
+        warnings=list(warnings),
+    )
+
+
+def _apply_pre_analysis_photo_role_feedback(
+    analysis: AIEyePhotoAnalysisOutput,
+    prepared_uploads: PreparedEyePhotoUploads,
+) -> None:
+    for warning in prepared_uploads.warnings:
+        _append_warning(analysis.warnings, warning)
+    if not prepared_uploads.needs_new_photo:
+        return
+    analysis.needs_new_photo = True
+    analysis.is_photo_suitable = False
+    for reason in prepared_uploads.retake_reasons:
+        _append_retake_reason(analysis.retake_reasons, reason)
+
+
+def _limited_unique_texts(values: list[str]) -> list[str]:
+    output: list[str] = []
+    for value in values:
+        output = _with_limited_unique_text(output, value)
+    return output
+
+
+def _with_limited_unique_text(values: list[str], value: str) -> list[str]:
+    if value not in values and len(values) < 8:
+        return [*values, value]
+    return values
+
+
 def _store_uploaded_photo(
     connection: sqlite3.Connection,
     payload: AIEyePhotoAnalysisRequest,
@@ -482,11 +1043,30 @@ def _store_uploaded_photo(
     target_path = target_dir / f"{photo_type.value}{_extension_for_upload(upload, content_type)}"
     target_path.write_bytes(upload.content)
     relative_path = _project_relative_path(target_path, project_root)
+    thumbnail = _create_eye_photo_thumbnail(
+        upload,
+        content_type,
+        target_dir=target_dir,
+        photo_type=photo_type,
+        project_root=project_root,
+    )
+    retained_path = thumbnail.file_path if thumbnail is not None else relative_path
     metadata = {
         "ai_feature": AIUsageFeature.EYE_PHOTO_ANALYSIS.value,
-        "content_type": content_type,
-        "original_filename": upload.filename,
-        "size_bytes": len(upload.content),
+        "content_type": (
+            thumbnail.content_type if thumbnail is not None else content_type
+        ),
+        "original_content_type": content_type,
+        "original_file_path": relative_path,
+        "original_size_bytes": len(upload.content),
+        "retained_file_kind": "thumbnail" if thumbnail is not None else "none",
+        "size_bytes": thumbnail.size_bytes if thumbnail is not None else 0,
+        "storage_policy": "delete_original_after_analysis",
+        "thumbnail_content_type": (
+            thumbnail.content_type if thumbnail is not None else None
+        ),
+        "thumbnail_path": thumbnail.file_path if thumbnail is not None else None,
+        "thumbnail_size_bytes": thumbnail.size_bytes if thumbnail is not None else None,
         "upload_batch_id": upload_batch_id,
     }
     connection.execute(
@@ -503,7 +1083,7 @@ def _store_uploaded_photo(
         (
             payload.workspace_id,
             payload.client_id,
-            relative_path,
+            retained_path,
             photo_type.value,
             json.dumps(metadata, ensure_ascii=False, sort_keys=True),
         ),
@@ -512,10 +1092,134 @@ def _store_uploaded_photo(
     return StoredEyePhoto(
         id=photo_id,
         photo_type=photo_type,
-        file_path=relative_path,
+        file_path=retained_path,
         content_type=content_type,
         size_bytes=len(upload.content),
+        original_file_path=relative_path,
+        thumbnail_path=thumbnail.file_path if thumbnail is not None else None,
+        thumbnail_content_type=thumbnail.content_type if thumbnail is not None else None,
+        thumbnail_size_bytes=thumbnail.size_bytes if thumbnail is not None else None,
     )
+
+
+def _create_eye_photo_thumbnail(
+    upload: EyePhotoUpload,
+    content_type: str,
+    *,
+    target_dir: Path,
+    photo_type: PhotoType,
+    project_root: Path,
+) -> EyePhotoThumbnail | None:
+    try:
+        from PIL import Image, ImageOps, UnidentifiedImageError
+        from pillow_heif import register_heif_opener
+    except ImportError:
+        return None
+
+    if content_type in HEIC_EYE_PHOTO_CONTENT_TYPES:
+        register_heif_opener()
+
+    try:
+        with Image.open(BytesIO(upload.content)) as image:
+            thumbnail_image = ImageOps.exif_transpose(image)
+            thumbnail_image.thumbnail(
+                (
+                    EYE_PHOTO_THUMBNAIL_MAX_SIDE_PX,
+                    EYE_PHOTO_THUMBNAIL_MAX_SIDE_PX,
+                ),
+                Image.Resampling.LANCZOS,
+            )
+            if thumbnail_image.mode not in {"RGB", "L"}:
+                thumbnail_image = thumbnail_image.convert("RGB")
+
+            webp_path = target_dir / f"{photo_type.value}-thumbnail.webp"
+            try:
+                thumbnail_image.save(
+                    webp_path,
+                    format="WEBP",
+                    quality=EYE_PHOTO_THUMBNAIL_QUALITY,
+                    method=6,
+                )
+                thumbnail_path = webp_path
+                thumbnail_content_type = "image/webp"
+            except OSError:
+                jpeg_path = target_dir / f"{photo_type.value}-thumbnail.jpg"
+                thumbnail_image.save(
+                    jpeg_path,
+                    format="JPEG",
+                    quality=EYE_PHOTO_THUMBNAIL_QUALITY,
+                    optimize=True,
+                )
+                thumbnail_path = jpeg_path
+                thumbnail_content_type = "image/jpeg"
+    except (OSError, UnidentifiedImageError, ValueError):
+        return None
+
+    return EyePhotoThumbnail(
+        file_path=_project_relative_path(thumbnail_path, project_root),
+        content_type=thumbnail_content_type,
+        size_bytes=thumbnail_path.stat().st_size,
+    )
+
+
+def _finalize_eye_photo_storage(
+    connection: sqlite3.Connection,
+    photos: list[StoredEyePhoto],
+    project_root: Path,
+) -> None:
+    for photo in photos:
+        row = connection.execute(
+            """
+            SELECT metadata_json
+            FROM photos
+            WHERE id = ?
+            """,
+            (photo.id,),
+        ).fetchone()
+        metadata = _json_mapping(row["metadata_json"]) if row is not None else {}
+        metadata.pop("original_filename", None)
+        metadata.pop("original_file_path", None)
+        metadata["original_file_deleted"] = True
+        metadata["storage_policy"] = "delete_original_after_analysis"
+        metadata["retained_file_kind"] = (
+            "thumbnail" if photo.thumbnail_path is not None else "none"
+        )
+        metadata["content_type"] = photo.thumbnail_content_type
+        metadata["size_bytes"] = photo.thumbnail_size_bytes or 0
+        retained_path = photo.thumbnail_path or f"data/uploads/deleted/photo-{photo.id}"
+        connection.execute(
+            """
+            UPDATE photos
+            SET
+                file_path = ?,
+                metadata_json = ?
+            WHERE id = ?
+            """,
+            (
+                retained_path,
+                json.dumps(metadata, ensure_ascii=False, sort_keys=True),
+                photo.id,
+            ),
+        )
+
+    connection.commit()
+    for photo in photos:
+        _delete_local_photo_file(photo.original_file_path, project_root)
+
+
+def _discard_unfinished_eye_photo_uploads(
+    connection: sqlite3.Connection,
+    photos: list[StoredEyePhoto],
+    project_root: Path,
+) -> None:
+    for photo in photos:
+        connection.execute("DELETE FROM photos WHERE id = ?", (photo.id,))
+    connection.commit()
+
+    for photo in photos:
+        _delete_local_photo_file(photo.original_file_path, project_root)
+        if photo.thumbnail_path is not None:
+            _delete_local_photo_file(photo.thumbnail_path, project_root)
 
 
 def _validated_content_type(upload: EyePhotoUpload) -> str:
@@ -526,12 +1230,41 @@ def _validated_content_type(upload: EyePhotoUpload) -> str:
             f"{upload.filename} is larger than the 12 MB local prototype limit."
         )
 
-    content_type = upload.content_type or mimetypes.guess_type(upload.filename)[0]
+    content_type = _content_type_for_upload(upload)
     if content_type is None or content_type.lower() not in ALLOWED_EYE_PHOTO_CONTENT_TYPES:
         raise EyePhotoAnalysisInputError(
             f"{upload.filename} must be a JPEG, PNG, WebP, HEIC or HEIF image."
         )
     return content_type.lower()
+
+
+def _content_type_for_upload(upload: EyePhotoUpload) -> str | None:
+    raw_content_type = (
+        upload.content_type.split(";")[0].strip().lower()
+        if upload.content_type
+        else None
+    )
+    guessed_content_type = mimetypes.guess_type(upload.filename)[0]
+    suffix_content_type = _content_type_for_suffix(upload.filename)
+    if raw_content_type in {None, "", "application/octet-stream", "binary/octet-stream"}:
+        if guessed_content_type:
+            return guessed_content_type.lower()
+        return suffix_content_type or raw_content_type
+    if raw_content_type == "image/jpg":
+        return "image/jpeg"
+    return raw_content_type
+
+
+def _content_type_for_suffix(filename: str) -> str | None:
+    suffix = Path(filename).suffix.lower()
+    return {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".heic": "image/heic",
+        ".heif": "image/heif",
+    }.get(suffix)
 
 
 def _extension_for_upload(upload: EyePhotoUpload, content_type: str) -> str:
@@ -543,6 +1276,56 @@ def _extension_for_upload(upload: EyePhotoUpload, content_type: str) -> str:
     if suffix in {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}:
         return suffix
     return ".img"
+
+
+def _openai_compatible_image_upload(
+    upload: EyePhotoUpload,
+    content_type: str,
+) -> EyePhotoUpload:
+    if content_type in OPENAI_EYE_PHOTO_CONTENT_TYPES:
+        return EyePhotoUpload(
+            filename=upload.filename,
+            content_type=content_type,
+            content=upload.content,
+        )
+    if content_type in HEIC_EYE_PHOTO_CONTENT_TYPES:
+        return _convert_heic_to_jpeg_upload(upload)
+    raise EyePhotoAnalysisInputError(
+        f"{upload.filename} is not in an OpenAI-compatible image format."
+    )
+
+
+def _convert_heic_to_jpeg_upload(upload: EyePhotoUpload) -> EyePhotoUpload:
+    try:
+        from PIL import Image, ImageOps, UnidentifiedImageError
+        from pillow_heif import register_heif_opener
+    except ImportError as exc:
+        raise EyePhotoAnalysisInputError(
+            "HEIC/HEIF image support is not installed on the backend."
+        ) from exc
+
+    register_heif_opener()
+    try:
+        with Image.open(BytesIO(upload.content)) as image:
+            normalized_image = ImageOps.exif_transpose(image)
+            if normalized_image.mode not in {"RGB", "L"}:
+                normalized_image = normalized_image.convert("RGB")
+            output = BytesIO()
+            normalized_image.save(output, format="JPEG", quality=92, optimize=True)
+    except UnidentifiedImageError as exc:
+        raise EyePhotoAnalysisInputError(
+            f"{upload.filename} is not a valid HEIC/HEIF image."
+        ) from exc
+    except OSError as exc:
+        raise EyePhotoAnalysisInputError(
+            f"{upload.filename} could not be converted from HEIC/HEIF to JPEG."
+        ) from exc
+
+    return EyePhotoUpload(
+        filename=f"{Path(upload.filename).stem or 'eye-photo'}.jpg",
+        content_type="image/jpeg",
+        content=output.getvalue(),
+    )
 
 
 def _resolved_upload_root(uploads_dir: Path | None, project_root: Path) -> Path:
@@ -573,36 +1356,66 @@ def _build_eye_photo_user_content(
     eye_shape_guide_options: tuple[EyeShapeGuideOption, ...],
 ) -> list[dict[str, Any]]:
     side_profile_text = (
-        f"Oldal/profil foto ID: {side_profile.id}, fajl: {side_profile.file_path}\n"
+        f"Oldal/profil fotó ID: {side_profile.id}, fajl: {side_profile.file_path}\n"
         if side_profile is not None
-        else "Oldal/profil foto: nincs feltoltve\n"
+        else "Oldal/profil fotó: nincs feltöltve\n"
     )
     task_text = (
-        "Feladat: elemezd a feltoltott fotokat muszempilla styling elokesziteshez.\n"
-        f"Teljes arc foto ID: {full_face.id}, fajl: {full_face.file_path}\n"
-        f"Szemkozeli foto ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}\n"
+        "Feladat: elemezd a feltöltött fotókat muszempilla styling előkészítéshez.\n"
+        f"Teljes arc fotó ID: {full_face.id}, fajl: {full_face.file_path}\n"
+        f"Szemközeli fotó ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}\n"
         f"{side_profile_text}\n"
-        "Add vissza a feltetelezett szemformat az ai_suggested_eye_shape mezoben. "
-        "Az ai_suggested_eye_shape erteke pontosan az alabbi fix EyeShapeGuide "
-        "cimkek egyike vagy tobb eleme legyen: "
-        f"{_eye_shape_options_prompt(eye_shape_guide_options)}. "
-        "Ha kombinacio kell, a fix cimkeket ' + ' jellel valaszd el, peldaul: "
-        "szomoru/lefele ivelo szem + mandula szem. Ne irj ebbe a mezobe sajat, "
-        "osszetett vagy magyarazatos szemforma-nevet. "
-        "A szakmai dontes alapja elsosorban a kulso szemzug iranya, "
-        "szemallast/tavolsag, szemhej takarasa, szemoldok helyzete, termeszetes "
-        "pillaallomany becsult surusege, iranya es teherbirasa, valamint a lathato "
-        "aszimmetria legyen. A kulso szemzug iranyat a belso es kulso szemzug "
-        "egymashoz viszonyitott magassagabol allapitsd meg; ne keverd ossze a "
-        "szemoldok, szemhejredo vagy pillairany felfele futo vonalaval. "
-        "A melyen ulo vagy kidulledo/protruding szem megitelesehez "
-        "elsosorban az oldal/profil fotot hasznald. Ha van ertelmezheto oldal/profil "
-        "foto, az orbital_depth mezoben adj ovatos kategorias dontest: melyen ulo vagy "
-        "melyebben ulo, semleges/nem feltuno, kidulledo/protruding. Csak akkor legyen "
-        "nem megallapithato, ha a profilkep hianyzik, nem profil szogu, a szem nem "
-        "latszik, vagy a minoseg/takaras tenyleg megakadalyozza. Ilyenkor ezt tedd be "
+        "Add vissza a feltetelezett fő szemformat a primary_eye_shape mezőben, "
+        "és normal esetben ugyanezt az értéket add az ai_suggested_eye_shape mezőben. "
+        "Az ai_suggested_eye_shape erteke pontosan az alabbi fix elsődleges "
+        "EyeShapeGuide cimkek egyike vagy tobb eleme legyen: "
+        f"{_primary_eye_shape_options_prompt(eye_shape_guide_options)}. "
+        "A mandula altípusok nem elsődleges címkék, hanem a mandula szemformán "
+        "belüli finomítások: "
+        f"{_almond_variant_options_prompt(eye_shape_guide_options)}. "
+        "Ha mandula az alapforma, a primary_eye_shape és ai_suggested_eye_shape "
+        "mezőbe mandula szem kerüljön, az almond_variant mezőbe pedig a legjobb "
+        "mandula altípus: laposabb mandula, szabályos/normál mandula vagy "
+        "kerekebb mandula. "
+        "Minden kategóriához adj külön döntést. Csak akkor válassz normál "
+        "kategóriát, ha a képen tényleg látszik a semleges/arányos állapot; "
+        "ha a kategória fotó alapján nem dönthető el, írd ezt: nem megállapítható. "
+        "A választható kategóriák: "
+        "eye_shape_category: mandula szem, kerek szem, kicsi/keskeny szem, "
+        "szomorú/lefelé ívelő szem, felfelé ívelő szem, aszimmetrikus szem "
+        "vagy alacsony szemöldök, illetve nem megállapítható. "
+        "eye_distance_category: közel ülő szem, normál szemköz, távol ülő szem "
+        "vagy nem megállapítható. "
+        "eyelid_category: normál/látszó szemhéj, rejtett szemhéjú vagy "
+        "megereszkedett szemhéj, illetve nem megállapítható. "
+        "eye_depth_category: mélyen ülő szem, normál mélységű szem, kidülledő szem "
+        "vagy nem megállapítható. "
+        "Ha kettő vagy több kategória nem megállapítható, a confidence ne legyen "
+        "magasabb 0.65-nél, és írd be a konkrét okot a visible_constraints vagy "
+        "warnings listába. "
+        "Ha kombinacio kell, a fix cimkeket ' + ' jellel válaszd el, peldaul: "
+        "szomorú/lefelé ívelő szem + mandula szem. Ne irj ebbe a mezőbe saját, "
+        "osszetett vagy magyarázatos szemforma-nevet. Enyhe lefelé záródást, "
+        "enyhe mélyebb profilt, szemhéj-ráülést vagy aszimmetriát ne fő címkének "
+        "válassz, hanem tedd a secondary_traits listába rövid magyar leírással. "
+        "A szakmai döntés alapja elsősorban a külső szemzug iránya, "
+        "szemállást/távolság, szemhéj takarasa, szemöldök helyzete, természetes "
+        "pillaállomány becsult sűrűsege, iránya es teherbirasa, valamint a látható "
+        "aszimmetria legyen. Az asymmetry_notes mezőt mindig töltsd ki: írd le, "
+        "ha nincs látható eltérés, ha enyhe bal-jobb különbség látszik, vagy ha "
+        "olyan aszimmetria merül fel, amelyre a szakembernek styling előtt külön "
+        "figyelnie kell. A külső szemzug irányat a belső es külső szemzug "
+        "egymashoz viszonyitótt magassagabol allapitsd meg; ne keverd ossze a "
+        "szemöldök, szemhéjredo vagy pilláirány felfelé futo vonalaval. "
+        "A mélyen ülő vagy kidülledő/protruding szem megitelesehez "
+        "elsősorban az oldal/profil fotót használd. Ha van értelmezhető oldal/profil "
+        "fotó, az orbital_depth mezőben adj óvatos kategóriás döntést: mélyen ülő vagy "
+        "mélyebben ülő, enyhén mélyebb profiljegy, semleges/nem feltuno, "
+        "kidülledő/protruding. Csak akkor legyen "
+        "nem megállapítható, ha a profilkep hiányzik, nem profil szogu, a szem nem "
+        "látszik, vagy a minőség/takaras tényleg megakadalyozza. Ilyenkor ezt tedd be "
         "a visible_constraints vagy warnings koze is. "
-        "Ha barmely foto nem alkalmas megbizhato elemzesre, needs_new_photo legyen true "
+        "Ha barmely fotó nem alkalmas megbízható elemzesre, needs_new_photo legyen true "
         "es a retake_reasons legyen konkret, gyakorlatias lista."
     )
     content = [
@@ -610,29 +1423,35 @@ def _build_eye_photo_user_content(
         {
             "type": "input_text",
             "text": (
-                f"KEP 1 - teljes arc foto. ID: {full_face.id}, fajl: {full_face.file_path}. "
-                "Ezt az aranyokhoz, szemkoz/tavolsaghoz es aszimmetriahoz hasznald."
+                f"KEP 1 - teljes arc fotó. ID: {full_face.id}, fajl: {full_face.file_path}. "
+                "Ezt az aranyokhoz, szemköz/távolsághoz es aszimmetriához használd."
             ),
         },
         {
             "type": "input_image",
-            "image_url": _image_data_url(full_face_upload.content, full_face.content_type),
+            "image_url": _image_data_url(
+                full_face_upload.content,
+                full_face_upload.content_type or full_face.content_type,
+            ),
             "detail": image_detail,
         },
         {
             "type": "input_text",
             "text": (
-                f"KEP 2 - szemkozeli foto. ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}. "
-                "Ezt a szemhej, kulso szemzug, termeszetes pillaallomany, pillairany "
-                "es lathato takaras elemzesehez hasznald. Kulso szemzugnal a belso "
+                f"KEP 2 - szemközeli fotó. ID: {eye_closeup.id}, fajl: {eye_closeup.file_path}. "
+                "Ezt a szemhéj, külső szemzug, természetes pillaállomány, pilláirány "
+                "es látható takaras elemzesehez használd. Külső szemzugnal a belső "
                 "szemzughoz kepest nezd, hogy a lateralis szemzug magasabban, azonos "
-                "magassagban vagy lejjebb van-e; szemoldok- vagy szemhejredo-iv nem "
-                "szamit felfele tarto szemzugnak."
+                "magassagban vagy lejjebb van-e; szemöldök- vagy szemhéjredo-ív nem "
+                "szamit felfelé tartó szemzugnak."
             ),
         },
         {
             "type": "input_image",
-            "image_url": _image_data_url(eye_closeup_upload.content, eye_closeup.content_type),
+            "image_url": _image_data_url(
+                eye_closeup_upload.content,
+                eye_closeup_upload.content_type or eye_closeup.content_type,
+            ),
             "detail": image_detail,
         },
     ]
@@ -642,22 +1461,23 @@ def _build_eye_photo_user_content(
                 {
                     "type": "input_text",
                     "text": (
-                        f"KEP 3 - oldal/profil foto. ID: {side_profile.id}, "
-                        f"fajl: {side_profile.file_path}. Ezt hasznald elsoleges "
-                        "forraskent az orbital_depth es profile_depth_notes mezokhoz. "
-                        "Ha a szem es az orbitalis perem latszik, adj ovatos melyseg "
-                        "kategorias dontest, ne hagyd nem megallapithato erteken pusztan "
-                        "azert, mert nem tokeletes a kep. Ha a szemoldokcsont vagy "
-                        "orbitalis perem elore all es a szem a perem alatt/mogott hat, "
-                        "az styling szempontbol legalabb enyhen/melyebben ulo irany, "
-                        "nem semleges."
+                        f"KEP 3 - oldal/profil fotó. ID: {side_profile.id}, "
+                        f"fajl: {side_profile.file_path}. Ezt használd elsődleges "
+                        "forráskent az orbital_depth es profile_depth_notes mezőkhoz. "
+                        "Ha a szem es az orbitalis perem látszik, adj óvatos melyseg "
+                        "kategóriás döntést, ne hagyd nem megállapítható értéken pusztan "
+                        "azert, mert nem tokeletes a kep. Ha a szemöldökcsont vagy "
+                        "orbitalis perem előre all es a szem a perem alatt/mogott hat, "
+                        "az styling szempontbol lehet enyhe/mérsékelt mélyebb profiljel, "
+                        "de csak erős és egyértelmű esetben legyen fő mélyen ülő "
+                        "szemforma-címke."
                     ),
                 },
                 {
                     "type": "input_image",
                     "image_url": _image_data_url(
                         side_profile_upload.content,
-                        side_profile.content_type,
+                        side_profile_upload.content_type or side_profile.content_type,
                     ),
                     "detail": image_detail,
                 },
@@ -705,7 +1525,7 @@ def _validate_outer_corner_direction(
     except AIRequestError:
         _append_warning(
             analysis.warnings,
-            "A kulso szemzug kulon validalasa nem futott le; az alap elemzes maradt ervenyben.",
+            "A külső szemzug külön validalasa nem futott le; az alap elemzes maradt ervenyben.",
         )
         return
 
@@ -722,12 +1542,12 @@ def _build_outer_corner_validation_content(
     image_detail: str,
 ) -> list[dict[str, Any]]:
     task_text = (
-        "Feladat: ellenorizd kifejezetten a kulso szemzug iranyat.\n"
-        f"Fo elemzes jelenlegi outer_corner_direction: {analysis.features.outer_corner_direction}\n"
-        "Ha a jelenlegi irany ellentmond a belso-kulso szemzug valodi viszonyanak, "
-        "should_override_current legyen true. A validated_outer_corner_direction mezoben "
-        "rovid magyar szakmai cimket adj vissza, peldaul: enyhen lefele tarto, "
-        "egyeneshez kozeli, vagy felfele tarto."
+        "Feladat: ellenőrizd kifejezetten a külső szemzug irányat.\n"
+        f"Fő elemzes jelenlegi outer_corner_direction: {analysis.features.outer_corner_direction}\n"
+        "Ha a jelenlegi irány ellentmond a belső-külső szemzug valódi viszonyanak, "
+        "should_override_current legyen true. A validated_outer_corner_direction mezőben "
+        "rövid magyar szakmai cimket adj vissza, peldaul: enyhen lefelé tartó, "
+        "egyeneshez kozeli, vagy felfelé tartó."
     )
     return [
         {"type": "input_text", "text": task_text},
@@ -735,25 +1555,31 @@ def _build_outer_corner_validation_content(
             "type": "input_text",
             "text": (
                 f"KEP 1 - teljes arc kontroll. ID: {full_face.id}, fajl: {full_face.file_path}. "
-                "Csak a fej/kamera doles es szimmetria ovatos kontrolljahoz hasznald."
+                "Csak a fej/kamera doles es szimmetria óvatos kontrolljahoz használd."
             ),
         },
         {
             "type": "input_image",
-            "image_url": _image_data_url(full_face_upload.content, full_face.content_type),
+            "image_url": _image_data_url(
+                full_face_upload.content,
+                full_face_upload.content_type or full_face.content_type,
+            ),
             "detail": image_detail,
         },
         {
             "type": "input_text",
             "text": (
-                f"KEP 2 - szemkozeli fo validacios kep. ID: {eye_closeup.id}, "
-                f"fajl: {eye_closeup.file_path}. Ezen merd a lateralis/kulso szemzugot "
-                "a belso szemzughoz kepest."
+                f"KEP 2 - szemközeli fő validacios kep. ID: {eye_closeup.id}, "
+                f"fajl: {eye_closeup.file_path}. Ezen merd a lateralis/külső szemzugot "
+                "a belső szemzughoz kepest."
             ),
         },
         {
             "type": "input_image",
-            "image_url": _image_data_url(eye_closeup_upload.content, eye_closeup.content_type),
+            "image_url": _image_data_url(
+                eye_closeup_upload.content,
+                eye_closeup_upload.content_type or eye_closeup.content_type,
+            ),
             "detail": image_detail,
         },
     ]
@@ -781,8 +1607,8 @@ def _apply_outer_corner_validation(
     if current_category == "down" and validated_category == "up":
         _append_warning(
             analysis.warnings,
-            "Kulso szemzug validalas elutasitva: az alap lefele tarto iranyt "
-            "a kontroll nem irhatja felul ovatos felfele becslessel.",
+            "Külső szemzug validalas elutasitva: az alap lefelé tartó irányt "
+            "a kontroll nem irhatja felul óvatos felfelé becslessel.",
         )
         return
     if validated_category == "up" and _outer_corner_upturn_rationale_is_weak(
@@ -790,7 +1616,7 @@ def _apply_outer_corner_validation(
     ):
         _append_warning(
             analysis.warnings,
-            "Kulso szemzug validalas elutasitva: a felfele iranyu kontroll "
+            "Külső szemzug validalas elutasitva: a felfelé irányu kontroll "
             "nem volt eleg egyertelmu.",
         )
         return
@@ -799,7 +1625,7 @@ def _apply_outer_corner_validation(
     _append_warning(
         analysis.warnings,
         (
-            "Kulso szemzug validalva: a szemkozeli ellenorzes felulirta az alap "
+            "Külső szemzug validalva: a szemközeli ellenőrzés felulirta az alap "
             f"elemzest ({validation.rationale})."
         ),
     )
@@ -837,27 +1663,22 @@ def _eye_shape_guide_options(
     return options or DEFAULT_EYE_SHAPE_GUIDE_OPTIONS
 
 
-def _eye_shape_options_prompt(
+def _primary_eye_shape_options_prompt(
     options: tuple[EyeShapeGuideOption, ...],
 ) -> str:
-    return "; ".join(option.name_hu for option in options)
-
-
-def _calibrate_suggested_eye_shape_from_features(
-    analysis: AIEyePhotoAnalysisOutput,
-) -> None:
-    calibrated_eye_shape = _calibrated_suggested_eye_shape(
-        analysis.features.ai_suggested_eye_shape,
-        analysis.features.outer_corner_direction,
-        needs_new_photo=analysis.needs_new_photo,
+    return "; ".join(
+        option.name_hu
+        for option in options
+        if option.slug not in ALMOND_VARIANT_SLUGS
     )
-    if calibrated_eye_shape == analysis.features.ai_suggested_eye_shape:
-        return
 
-    analysis.features.ai_suggested_eye_shape = calibrated_eye_shape
-    _append_warning(
-        analysis.warnings,
-        "Szemforma cimke kalibralva: lefele ivelo/szomoru kulso szemzug jel miatt.",
+
+def _almond_variant_options_prompt(
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str:
+    return "; ".join(
+        ALMOND_VARIANT_LABELS[slug]
+        for slug in ("flat_almond", "normal_almond", "round_almond")
     )
 
 
@@ -865,24 +1686,312 @@ def _normalize_suggested_eye_shape_to_fixed_guide(
     analysis: AIEyePhotoAnalysisOutput,
     options: tuple[EyeShapeGuideOption, ...],
 ) -> None:
-    fixed_eye_shape = _fixed_eye_shape_label(
-        analysis.features.ai_suggested_eye_shape,
-        options,
-    )
+    primary_source = _optional_text(analysis.features.primary_eye_shape)
+    suggested_source = _optional_text(analysis.features.ai_suggested_eye_shape)
+    if _feature_text_is_uncertain(primary_source):
+        primary_source = None
+    if _feature_text_is_uncertain(suggested_source):
+        suggested_source = None
+    if primary_source is None and suggested_source is None:
+        analysis.features.primary_eye_shape = UNCERTAIN_FEATURE_LABEL
+        analysis.features.ai_suggested_eye_shape = UNCERTAIN_FEATURE_LABEL
+        return
+    if primary_source is not None and EYE_SHAPE_LABEL_SEPARATOR not in primary_source:
+        fixed_eye_shape = _fixed_primary_eye_shape_label(primary_source, options)
+    else:
+        fixed_eye_shape = _fixed_eye_shape_label(
+            suggested_source,
+            options,
+        )
     if fixed_eye_shape is None:
         _append_warning(
             analysis.warnings,
-            "Szemforma cimke nem illesztheto egyertelmuen a fix EyeShapeGuide listara.",
+            "Szemforma cimke nem illesztheto egyértelműen a fix EyeShapeGuide listara.",
         )
         return
-    if fixed_eye_shape == analysis.features.ai_suggested_eye_shape:
+    if (
+        fixed_eye_shape == analysis.features.ai_suggested_eye_shape
+        and analysis.features.primary_eye_shape == fixed_eye_shape
+    ):
         return
 
+    analysis.features.primary_eye_shape = fixed_eye_shape
     analysis.features.ai_suggested_eye_shape = fixed_eye_shape
     _append_warning(
         analysis.warnings,
         "Szemforma cimke fix EyeShapeGuide opciohoz igazitva.",
     )
+
+
+def _normalize_almond_variant_to_feature(
+    analysis: AIEyePhotoAnalysisOutput,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> None:
+    primary_label, primary_variant_slug = _fold_almond_variant_eye_shape_label(
+        analysis.features.primary_eye_shape,
+        options,
+    )
+    suggested_label, suggested_variant_slug = _fold_almond_variant_eye_shape_label(
+        analysis.features.ai_suggested_eye_shape,
+        options,
+    )
+
+    if primary_label is not None:
+        analysis.features.primary_eye_shape = primary_label
+    if suggested_label is not None:
+        analysis.features.ai_suggested_eye_shape = suggested_label
+
+    variant_slug = (
+        primary_variant_slug
+        or suggested_variant_slug
+        or _almond_variant_slug_from_sources(
+            (
+                analysis.features.almond_variant,
+                analysis.features.primary_eye_shape,
+                analysis.features.ai_suggested_eye_shape,
+                *analysis.features.secondary_traits,
+            ),
+            options,
+        )
+    )
+    if variant_slug is None and (
+        _eye_shape_label_contains_slug(
+            analysis.features.primary_eye_shape,
+            ALMOND_PARENT_SLUG,
+            options,
+        )
+        or _eye_shape_label_contains_slug(
+            analysis.features.ai_suggested_eye_shape,
+            ALMOND_PARENT_SLUG,
+            options,
+        )
+    ):
+        variant_slug = "normal_almond"
+
+    if variant_slug is None:
+        analysis.features.almond_variant = None
+        return
+
+    analysis.features.almond_variant = ALMOND_VARIANT_LABELS[variant_slug]
+    _append_secondary_trait(
+        analysis.features.secondary_traits,
+        ALMOND_VARIANT_TRAITS[variant_slug],
+    )
+
+
+def _normalize_feature_category_decisions(
+    analysis: AIEyePhotoAnalysisOutput,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> None:
+    _normalize_feature_category_decisions_for_set(analysis.features, options)
+
+
+def _enforce_eye_photo_uncertainty_policy(
+    analysis: AIEyePhotoAnalysisOutput,
+) -> None:
+    category_values = (
+        analysis.features.eye_shape_category,
+        analysis.features.eye_distance_category,
+        analysis.features.eyelid_category,
+        analysis.features.eye_depth_category,
+    )
+    uncertain_category_count = sum(
+        _feature_text_is_uncertain(value) for value in category_values
+    )
+    if uncertain_category_count >= 2:
+        analysis.confidence = min(analysis.confidence, 0.65)
+        _append_warning(
+            analysis.warnings,
+            "Több alap kategória nem megállapítható a fotók alapján; az elemzés csak előzetes becslés.",
+        )
+    if not _feature_text_is_uncertain(analysis.features.ai_suggested_eye_shape):
+        return
+
+    analysis.needs_new_photo = True
+    analysis.is_photo_suitable = False
+    analysis.confidence = min(analysis.confidence, 0.45)
+    _append_retake_reason(
+        analysis.retake_reasons,
+        "A szemforma nem állapítható meg biztonságosan; készíts élesebb, frontális szemközeli fotót.",
+    )
+    _append_warning(
+        analysis.warnings,
+        "Az AI nem adott használható szemforma-címkét, ezért styling döntés nem indulhat ebből az elemzésből.",
+    )
+
+
+def _normalize_feature_category_decisions_for_set(
+    features: EyePhotoFeatureSet,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> None:
+    features.eye_shape_category = _fixed_shape_category_label_from_sources(
+        (
+            features.eye_shape_category,
+            features.primary_eye_shape,
+            features.ai_suggested_eye_shape,
+        ),
+        options,
+    )
+    features.eye_distance_category = _fixed_eye_distance_category_label(
+        (features.eye_distance_category, features.eye_spacing),
+        options,
+    )
+    features.eyelid_category = _fixed_eyelid_category_label(
+        (features.eyelid_category, features.eyelid_state, *features.secondary_traits),
+        options,
+    )
+    features.eye_depth_category = _fixed_eye_depth_category_label(
+        (
+            features.eye_depth_category,
+            features.orbital_depth,
+            features.profile_depth_notes,
+            *features.secondary_traits,
+        ),
+        options,
+    )
+
+
+def _fixed_shape_category_label_from_sources(
+    sources: tuple[str | None, ...],
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str:
+    for source in sources:
+        if _feature_text_is_uncertain(source):
+            continue
+        for part in _eye_shape_label_parts(_optional_text(source) or ""):
+            slug = _eye_shape_slug_for_value(part, options)
+            if slug in EYE_SHAPE_CATEGORY_SLUGS:
+                return _option_label_for_slug(slug, options) or part
+    return UNCERTAIN_FEATURE_LABEL
+
+
+def _fixed_eye_distance_category_label(
+    sources: tuple[str | None, ...],
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str:
+    combined_key = _combined_feature_key(sources)
+    if not combined_key or _feature_key_is_uncertain(combined_key):
+        return UNCERTAIN_FEATURE_LABEL
+    if any(term in combined_key for term in ("tavol_ulo", "tavolabb", "wide_set")):
+        return _option_label_for_slug("wide_set", options) or "távol ülő szem"
+    if any(term in combined_key for term in ("kozel_ulo", "kozelebb", "close_set")):
+        return _option_label_for_slug("close_set", options) or "közel ülő szem"
+    if any(
+        term in combined_key
+        for term in (
+            "normal",
+            "normalhoz_kozeli",
+            "atlagos",
+            "aranyos",
+            "szabalyos_szemkoz",
+            "kiegyensulyozott_szemkoz",
+        )
+    ):
+        return _option_label_for_slug("normal", options) or "normál szemköz"
+    return UNCERTAIN_FEATURE_LABEL
+
+
+def _fixed_eyelid_category_label(
+    sources: tuple[str | None, ...],
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str:
+    combined_key = _combined_feature_key(sources)
+    if not combined_key or _feature_key_is_uncertain(combined_key):
+        return UNCERTAIN_FEATURE_LABEL
+    if any(
+        term in combined_key
+        for term in (
+            "megereszkedett",
+            "logo_szemhej",
+            "sagging_lid",
+        )
+    ):
+        return _option_label_for_slug("sagging_lid", options) or "megereszkedett szemhéj"
+    if any(
+        term in combined_key
+        for term in (
+            "reszben_rejtett",
+            "kifejezetten_rejtett",
+            "rejtett_szemhej",
+            "rejtett_szemheju",
+            "kapucnis",
+            "fedett",
+            "takart",
+            "hooded",
+        )
+    ):
+        return _option_label_for_slug("hooded", options) or "rejtett szemhéjú"
+    if any(
+        term in combined_key
+        for term in (
+            "normal_szemhej",
+            "normal_szemheju",
+            "normal_eyelid",
+            "latszo_szemhej",
+            "lathato_szemhej",
+            "lathato_mobil_szemhej",
+            "lathato_szemhejredo",
+            "nyitott_szemhej",
+            "mobil_szemhej_latszik",
+        )
+    ):
+        return _option_label_for_slug("normal_eyelid", options) or "normál/látszó szemhéj"
+    return UNCERTAIN_FEATURE_LABEL
+
+
+def _fixed_eye_depth_category_label(
+    sources: tuple[str | None, ...],
+    options: tuple[EyeShapeGuideOption, ...],
+) -> str:
+    combined_key = _combined_feature_key(sources)
+    if _feature_key_indicates_non_negated_protruding(combined_key):
+        return _option_label_for_slug("protruding", options) or "kidülledő szem"
+    if _is_neutral_profile_depth(combined_key):
+        return _option_label_for_slug("normal_depth", options) or "normál mélységű szem"
+    if _feature_key_indicates_non_negated_deep_set(combined_key):
+        return _option_label_for_slug("deep_set", options) or "mélyen ülő szem"
+    if not combined_key or _feature_key_is_uncertain(combined_key):
+        return UNCERTAIN_FEATURE_LABEL
+    return UNCERTAIN_FEATURE_LABEL
+
+
+def _combined_feature_key(sources: tuple[str | None, ...]) -> str:
+    return _profile_depth_key(
+        " ".join(
+            text
+            for source in sources
+            if (text := _optional_text(source)) is not None
+        )
+    )
+
+
+def _feature_text_is_uncertain(value: str | None) -> bool:
+    return _feature_key_is_uncertain(_profile_depth_key(value))
+
+
+def _feature_key_is_uncertain(value_key: str) -> bool:
+    if not value_key:
+        return True
+    uncertain_terms = (
+        "nem_megallapithato",
+        "nem_ertekelheto",
+        "nem_eleg",
+        "nem_elegendo",
+        "nem_dontheto_el",
+        "nem_lathato",
+        "nem_latszik",
+        "nincs_adat",
+        "nincs_eleg_adat",
+        "hianyzo",
+        "ismeretlen",
+        "bizonytalan",
+        "takaras_miatt_nem",
+        "takart_nem_ertekelheto",
+        "eletlen",
+        "homalyos",
+        "rossz_minoseg",
+    )
+    return any(term in value_key for term in uncertain_terms)
 
 
 def _fixed_eye_shape_label(
@@ -893,6 +2002,16 @@ def _fixed_eye_shape_label(
     if not labels:
         return None
     return EYE_SHAPE_LABEL_SEPARATOR.join(labels)
+
+
+def _fixed_primary_eye_shape_label(
+    value: str | None,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> str | None:
+    labels = _fixed_eye_shape_labels(value, options)
+    if not labels:
+        return None
+    return labels[0]
 
 
 def _fixed_eye_shape_labels(
@@ -912,7 +2031,7 @@ def _fixed_eye_shape_labels(
             return labels
 
     value_key = _profile_depth_key(value)
-    if not value_key:
+    if not value_key or _feature_key_is_uncertain(value_key):
         return []
 
     label_by_key = {
@@ -954,6 +2073,8 @@ def _option_label_for_slug(
     options: tuple[EyeShapeGuideOption, ...],
 ) -> str | None:
     slug_key = _profile_depth_key(slug)
+    if slug_key in ALMOND_VARIANT_SLUGS:
+        return _option_label_for_slug(ALMOND_PARENT_SLUG, options) or "mandula szem"
     for option in options:
         if slug_key in {
             _profile_depth_key(option.slug),
@@ -971,7 +2092,178 @@ def _eye_shape_candidate_slugs(value_key: str) -> list[str]:
     for slug, patterns in EYE_SHAPE_KEYWORD_GROUPS:
         if any(pattern in value_key for pattern in patterns) and slug not in candidates:
             candidates.append(slug)
+    if any(slug in candidates for slug in ALMOND_VARIANT_SLUGS):
+        candidates = [
+            slug for slug in candidates if slug not in {"almond", "round"}
+        ]
     return candidates
+
+
+def _fold_almond_variant_eye_shape_label(
+    value: str | None,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> tuple[str | None, str | None]:
+    value_text = _optional_text(value)
+    if value_text is None:
+        return None, None
+
+    labels: list[str] = []
+    variant_slug: str | None = None
+    for part in _eye_shape_label_parts(value_text):
+        slug = _eye_shape_slug_for_value(part, options)
+        if slug in ALMOND_VARIANT_SLUGS:
+            if variant_slug is None:
+                variant_slug = slug
+            parent_label = _option_label_for_slug(ALMOND_PARENT_SLUG, options)
+            _append_unique_label(labels, parent_label or "mandula szem")
+            continue
+        _append_unique_label(labels, part)
+
+    if not labels:
+        return value_text, variant_slug
+    return EYE_SHAPE_LABEL_SEPARATOR.join(labels), variant_slug
+
+
+def _almond_variant_slug_from_sources(
+    sources: tuple[str | None, ...],
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> str | None:
+    source_keys: list[str] = []
+    for source in sources:
+        source_text = _optional_text(source)
+        if source_text is None:
+            continue
+        source_key = _profile_depth_key(source_text)
+        if source_key:
+            source_keys.append(source_key)
+        slug = _eye_shape_slug_for_value(source_text, options)
+        if slug in ALMOND_VARIANT_SLUGS:
+            return slug
+
+        has_almond_context = "mandula" in source_key or "almond" in source_key
+        if not has_almond_context:
+            continue
+        if any(
+            term in source_key
+            for term in (
+                "kerekebb",
+                "kerekitett",
+                "kerekhez",
+                "nyitottabb",
+                "rounder",
+            )
+        ):
+            return "round_almond"
+        if any(
+            term in source_key
+            for term in (
+                "laposabb",
+                "lapos",
+                "keskenyebb",
+                "szukebb",
+                "flat",
+                "flatter",
+            )
+        ):
+            return "flat_almond"
+        if any(
+            term in source_key
+            for term in (
+                "szabalyos",
+                "normal",
+                "atlagos",
+                "klasszikus",
+                "regular",
+            )
+        ):
+            return "normal_almond"
+    combined_key = "_".join(source_keys)
+    if "mandula" not in combined_key and "almond" not in combined_key:
+        return None
+    if any(
+        term in combined_key
+        for term in (
+            "kerekebb",
+            "kerekitett",
+            "kerekhez",
+            "nyitottabb",
+            "rounder",
+        )
+    ):
+        return "round_almond"
+    if "kerek_szem" in combined_key and any(
+        term in combined_key
+        for term in (
+            "enyhen",
+            "kisse",
+            "nem_dominans",
+            "szemhej_raul",
+            "szemhej_raules",
+            "kulso_harmad",
+            "melyebb",
+            "aszimmetria",
+        )
+    ):
+        return "round_almond"
+    if any(
+        term in combined_key
+        for term in (
+            "laposabb",
+            "lapos",
+            "keskenyebb",
+            "szukebb",
+            "flat",
+            "flatter",
+        )
+    ):
+        return "flat_almond"
+    if any(
+        term in combined_key
+        for term in (
+            "szabalyos",
+            "normal",
+            "atlagos",
+            "klasszikus",
+            "regular",
+        )
+    ):
+        return "normal_almond"
+    return None
+
+
+def _eye_shape_label_contains_slug(
+    value: str | None,
+    slug: str,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> bool:
+    return any(
+        _eye_shape_slug_for_value(part, options) == slug
+        for part in _eye_shape_label_parts(_optional_text(value) or "")
+    )
+
+
+def _eye_shape_slug_for_value(
+    value: str | None,
+    options: tuple[EyeShapeGuideOption, ...] = DEFAULT_EYE_SHAPE_GUIDE_OPTIONS,
+) -> str | None:
+    value_key = _profile_depth_key(value)
+    if not value_key:
+        return None
+
+    for option in options:
+        if value_key in {
+            _profile_depth_key(option.name_hu),
+            _profile_depth_key(option.slug),
+            _profile_depth_key(option.eye_shape_type),
+        }:
+            return option.slug
+
+    alias_slug = EYE_SHAPE_SLUG_ALIASES.get(value_key)
+    if alias_slug is not None:
+        return alias_slug
+
+    candidates = _eye_shape_candidate_slugs(value_key)
+    return candidates[0] if candidates else None
 
 
 def _calibrated_suggested_eye_shape(
@@ -982,14 +2274,33 @@ def _calibrated_suggested_eye_shape(
 ) -> str | None:
     if needs_new_photo:
         return suggested_eye_shape
-    if _outer_corner_direction_category(outer_corner_direction) != "down":
-        return suggested_eye_shape
+    outer_corner_direction_text = _optional_text(outer_corner_direction)
+    outer_corner_category = _outer_corner_direction_category(outer_corner_direction)
+    if not _outer_corner_direction_is_strong_down(outer_corner_direction):
+        if outer_corner_direction_text is None or outer_corner_category == "uncertain":
+            return suggested_eye_shape
+        return _eye_shape_without_downturned_part(suggested_eye_shape)
     if _eye_shape_text_is_downturned(suggested_eye_shape):
         return suggested_eye_shape
     suggested_text = _optional_text(suggested_eye_shape)
     if suggested_text is None:
-        return "szomoru/lefele ivelo szem"
-    return f"szomoru/lefele ivelo szem{EYE_SHAPE_LABEL_SEPARATOR}{suggested_text}"
+        return "szomorú/lefelé ívelő szem"
+    return f"szomorú/lefelé ívelő szem{EYE_SHAPE_LABEL_SEPARATOR}{suggested_text}"
+
+
+def _eye_shape_without_downturned_part(value: str | None) -> str | None:
+    value_text = _optional_text(value)
+    if value_text is None:
+        return None
+    parts = _eye_shape_label_parts(value_text)
+    if len(parts) < 2:
+        return value_text
+    remaining_parts = [
+        part for part in parts if not _eye_shape_text_is_downturned(part)
+    ]
+    if not remaining_parts or len(remaining_parts) == len(parts):
+        return value_text
+    return EYE_SHAPE_LABEL_SEPARATOR.join(remaining_parts)
 
 
 def _eye_shape_text_is_downturned(value: str | None) -> bool:
@@ -1006,6 +2317,12 @@ def _eye_shape_text_is_downturned(value: str | None) -> bool:
 
 def _outer_corner_direction_category(value: str | None) -> str:
     value_key = _profile_depth_key(value)
+    if _outer_corner_downturn_is_negated(value_key):
+        if any(term in value_key for term in ("felfele", "emelkedo", "upturned")):
+            return "up"
+        if any(term in value_key for term in ("egyenes", "vizszintes", "azonos")):
+            return "neutral"
+        return "uncertain"
     if _outer_corner_downturned_appearance(value_key):
         return "down"
     if any(
@@ -1031,10 +2348,26 @@ def _outer_corner_direction_category(value: str | None) -> str:
     return "uncertain"
 
 
+def _outer_corner_downturn_is_negated(value_key: str) -> bool:
+    negated_terms = (
+        "nem_lefele",
+        "nem_lefele_zaro",
+        "nem_lefele_zarodo",
+        "nem_lefele_ivelo",
+        "nem_szomoru",
+        "nem_downturned",
+        "nincs_lefele",
+        "nincs_lefele_zaro",
+        "nincs_lefele_zarodo",
+        "nincs_szomoru",
+    )
+    return any(term in value_key for term in negated_terms)
+
+
 def _outer_corner_downturned_appearance(value_key: str) -> bool:
     sad_eye_terms = (
         "szomoru",
-        "szomorus",
+        "szomorús",
         "lefele_zaro",
         "lefele_huzott",
         "kifele_lefele",
@@ -1048,12 +2381,451 @@ def _outer_corner_downturned_appearance(value_key: str) -> bool:
     return any(term in value_key for term in sad_eye_terms)
 
 
+def _outer_corner_direction_is_strong_down(value: str | None) -> bool:
+    value_key = _profile_depth_key(value)
+    if _outer_corner_direction_category(value) != "down":
+        return False
+    weak_terms = (
+        "alig",
+        "csak_enyhe",
+        "enyhen",
+        "enyhe",
+        "kisse",
+        "kicsit",
+        "picit",
+        "mersekelt",
+        "minimalis",
+        "ovatos",
+        "egyeneshez_kozeli",
+        "egyeneshez_kozel",
+        "inkabb_egyenes",
+        "kozel_egyenes",
+        "egyeneshez",
+        "normalhoz_kozeli",
+        "masodlagos",
+        "nem_fo",
+        "nem_dominans",
+        "nem_eros",
+        "nem_egyertelmu",
+        "nem_hatarozott",
+        "bizonytalan",
+    )
+    strong_qualifiers = (
+        "egyertelmu",
+        "egyertelmuen",
+        "eros",
+        "erosen",
+        "dominans",
+        "tisztan",
+        "jol_lathato",
+        "hatarozott",
+    )
+    negated_strong_qualifiers = (
+        "nem_egyertelmu",
+        "nem_egyertelmuen",
+        "nem_eros",
+        "nem_erosen",
+        "nem_dominans",
+        "nem_tisztan",
+        "nem_jol_lathato",
+        "nem_hatarozott",
+    )
+    has_weak_qualifier = any(term in value_key for term in weak_terms)
+    has_negated_strong_qualifier = any(
+        term in value_key for term in negated_strong_qualifiers
+    )
+    has_strong_qualifier = any(
+        term in value_key for term in strong_qualifiers
+    ) and not has_negated_strong_qualifier
+    if has_weak_qualifier and not has_strong_qualifier:
+        return False
+    strong_terms = (
+        "szomoru",
+        "lefele_zaro",
+        "lefele_zarodo",
+        "lefele_huzott",
+        "kulso_harmad_lefele",
+        "lejjebb",
+        "downturned",
+    )
+    return any(term in value_key for term in strong_terms)
+
+
+def _calibrate_secondary_traits_from_features(
+    analysis: AIEyePhotoAnalysisOutput,
+) -> None:
+    if analysis.needs_new_photo:
+        return
+
+    outer_corner_category = _outer_corner_direction_category(
+        analysis.features.outer_corner_direction
+    )
+    eye_shape_for_secondary_traits = _calibrated_suggested_eye_shape(
+        analysis.features.primary_eye_shape
+        or analysis.features.ai_suggested_eye_shape,
+        analysis.features.outer_corner_direction,
+        needs_new_photo=analysis.needs_new_photo,
+    )
+    analysis.features.secondary_traits = (
+        _secondary_traits_without_contradicted_downturn(
+            analysis.features.secondary_traits,
+            analysis.features.outer_corner_direction,
+        )
+    )
+    if (
+        outer_corner_category == "down"
+        and not _outer_corner_direction_is_strong_down(
+            analysis.features.outer_corner_direction
+        )
+        and not _eye_shape_text_is_downturned(eye_shape_for_secondary_traits)
+    ):
+        _append_secondary_trait(
+            analysis.features.secondary_traits,
+            "enyhe lefelé záródó külső harmad",
+        )
+
+    orbital_depth_key = _profile_depth_key(analysis.features.orbital_depth)
+    if (
+        _profile_depth_is_mildly_deep(orbital_depth_key)
+        and "melyen_ulo" not in _profile_depth_key(
+            eye_shape_for_secondary_traits
+        )
+    ):
+        _append_secondary_trait(
+            analysis.features.secondary_traits,
+            "enyhén mélyebb profiljel",
+        )
+
+
+def _apply_eye_shape_decision_rules(
+    analysis: AIEyePhotoAnalysisOutput,
+) -> None:
+    current_eye_shape = (
+        analysis.features.primary_eye_shape
+        or analysis.features.ai_suggested_eye_shape
+    )
+    decided_eye_shape = _decided_eye_shape_label_from_observations(
+        current_eye_shape,
+        analysis.features.secondary_traits,
+        outer_corner_direction=analysis.features.outer_corner_direction,
+        eyelid_state=analysis.features.eyelid_state,
+        orbital_depth=analysis.features.orbital_depth,
+        profile_depth_notes=analysis.features.profile_depth_notes,
+        brow_position=analysis.features.brow_position,
+        asymmetry_notes=analysis.features.asymmetry_notes,
+        needs_new_photo=analysis.needs_new_photo,
+    )
+    if decided_eye_shape is None or decided_eye_shape == current_eye_shape:
+        return
+
+    analysis.features.primary_eye_shape = decided_eye_shape
+    analysis.features.ai_suggested_eye_shape = decided_eye_shape
+    _append_warning(
+        analysis.warnings,
+        "Szemforma döntési réteg alkalmazva a megfigyelt szemjegyek alapján.",
+    )
+
+
+def _decided_eye_shape_label_from_observations(
+    suggested_eye_shape: str | None,
+    trait_values: list[str],
+    *,
+    outer_corner_direction: str | None = None,
+    eyelid_state: str | None = None,
+    orbital_depth: str | None = None,
+    profile_depth_notes: str | None = None,
+    brow_position: str | None = None,
+    asymmetry_notes: str | None = None,
+    needs_new_photo: bool = False,
+) -> str | None:
+    if needs_new_photo:
+        return suggested_eye_shape
+
+    decided_eye_shape = _calibrated_suggested_eye_shape(
+        suggested_eye_shape,
+        outer_corner_direction,
+        needs_new_photo=needs_new_photo,
+    )
+    decided_eye_shape = _depth_dominant_almond_label_from_feature_values(
+        decided_eye_shape,
+        trait_values,
+        orbital_depth=orbital_depth,
+        profile_depth_notes=profile_depth_notes,
+        brow_position=brow_position,
+        eyelid_state=eyelid_state,
+    )
+    decided_eye_shape = _round_eye_variant_from_feature_values(
+        decided_eye_shape,
+        trait_values,
+        outer_corner_direction=outer_corner_direction,
+        eyelid_state=eyelid_state,
+        orbital_depth=orbital_depth,
+        asymmetry_notes=asymmetry_notes,
+    )
+    return decided_eye_shape
+
+
+def _depth_dominant_almond_label_from_feature_values(
+    suggested_eye_shape: str | None,
+    trait_values: list[str],
+    *,
+    orbital_depth: str | None = None,
+    profile_depth_notes: str | None = None,
+    brow_position: str | None = None,
+    eyelid_state: str | None = None,
+) -> str | None:
+    fixed_labels = _fixed_eye_shape_labels(suggested_eye_shape)
+    if fixed_labels not in (
+        ["mandula szem"],
+        ["kerekebb mandula szem"],
+        ["laposabb mandula szem"],
+        ["szabályos/normál mandula szem"],
+    ):
+        return suggested_eye_shape
+    if not _traits_indicate_elongated_almond_base(trait_values):
+        return suggested_eye_shape
+    if not _features_indicate_depth_dominant_profile(
+        trait_values,
+        orbital_depth=orbital_depth,
+        profile_depth_notes=profile_depth_notes,
+        brow_position=brow_position,
+        eyelid_state=eyelid_state,
+    ):
+        return suggested_eye_shape
+    return f"mélyen ülő szem{EYE_SHAPE_LABEL_SEPARATOR}mandula szem"
+
+
+def _traits_indicate_elongated_almond_base(trait_values: list[str]) -> bool:
+    traits_key = _profile_depth_key(" ".join(trait_values))
+    if not traits_key:
+        return False
+    base_terms = (
+        "alap_forma_nyujtott_mandulas",
+        "alapforma_nyujtott_mandulas",
+        "nyujtott_mandulas_alap",
+        "nyujtott_mandulas",
+        "mandulas_alap",
+    )
+    return any(term in traits_key for term in base_terms)
+
+
+def _features_indicate_depth_dominant_profile(
+    trait_values: list[str],
+    *,
+    orbital_depth: str | None = None,
+    profile_depth_notes: str | None = None,
+    brow_position: str | None = None,
+    eyelid_state: str | None = None,
+) -> bool:
+    feature_values = [
+        *trait_values,
+        orbital_depth,
+        profile_depth_notes,
+        brow_position,
+        eyelid_state,
+    ]
+    feature_key = _profile_depth_key(
+        " ".join(
+            text
+            for value in feature_values
+            if (text := _optional_text(value)) is not None
+        )
+    )
+    if not feature_key:
+        return False
+    if "semleges" in feature_key:
+        return False
+    if _feature_key_indicates_non_negated_protruding(feature_key):
+        return False
+
+    depth_terms = ("melyebb", "melyen", "hatrabb", "mogott", "perem_alatt")
+    profile_structure_terms = (
+        "szemoldokcsont",
+        "orbitalis",
+        "felso_perem",
+        "perem_alatt",
+        "mogott",
+        "szemhez_viszonylag_kozeli",
+        "szemhez_kozeli",
+        "alacsony_szemoldok",
+        "alacsony_szemoldokpozicio",
+        "kozepesen_alacsony_szemoldok",
+    )
+    return any(term in feature_key for term in depth_terms) and any(
+        term in feature_key for term in profile_structure_terms
+    )
+
+
+def _feature_key_indicates_non_negated_protruding(feature_key: str) -> bool:
+    if not any(term in feature_key for term in ("kidulledo", "protruding")):
+        return False
+    if "nem_latszik" in feature_key or "nem_lathato" in feature_key:
+        return False
+    negated_terms = (
+        "nem_kidulledo",
+        "nem_latszik_kidulledo",
+        "nem_lathato_kidulledo",
+        "kidulledo_jel_nem",
+        "kidulledo_jel_nem_latszik",
+        "protruding_jel_nem",
+        "nem_protruding",
+    )
+    return not any(term in feature_key for term in negated_terms)
+
+
+def _feature_key_indicates_non_negated_deep_set(feature_key: str) -> bool:
+    if not any(
+        term in feature_key
+        for term in (
+            "melyen_ulo",
+            "melyebben_ulo",
+            "melyebb",
+            "hatrabb",
+            "perem_alatt",
+            "mogott",
+            "deep_set",
+        )
+    ):
+        return False
+    negated_terms = (
+        "nem_melyen_ulo",
+        "nem_melyebben_ulo",
+        "nem_melyebb",
+        "nincs_melyen_ulo",
+        "nincs_melyebb",
+        "melyen_ulo_jel_nem",
+        "deep_set_jel_nem",
+        "nem_deep_set",
+    )
+    return not any(term in feature_key for term in negated_terms)
+
+
+def _secondary_traits_without_contradicted_downturn(
+    trait_values: list[str],
+    outer_corner_direction: str | None,
+) -> list[str]:
+    outer_corner_category = _outer_corner_direction_category(outer_corner_direction)
+    if outer_corner_category not in {"neutral", "up"}:
+        return trait_values
+    return [
+        trait
+        for trait in trait_values
+        if not _secondary_trait_is_downturned_outer_corner(trait)
+    ]
+
+
+def _secondary_trait_is_downturned_outer_corner(value: str) -> bool:
+    value_key = _profile_depth_key(value)
+    return (
+        any(term in value_key for term in ("lefele", "szomoru", "downturned"))
+        and any(term in value_key for term in ("kulso", "szemzug", "harmad"))
+    )
+
+
+def _round_eye_variant_from_feature_values(
+    suggested_eye_shape: str | None,
+    trait_values: list[str],
+    *,
+    outer_corner_direction: str | None = None,
+    eyelid_state: str | None = None,
+    orbital_depth: str | None = None,
+    asymmetry_notes: str | None = None,
+) -> str | None:
+    fixed_labels = _fixed_eye_shape_labels(suggested_eye_shape)
+    if fixed_labels != ["kerek szem"]:
+        return suggested_eye_shape
+
+    feature_values = [
+        *trait_values,
+        outer_corner_direction,
+        eyelid_state,
+        orbital_depth,
+        asymmetry_notes,
+    ]
+    feature_key = _profile_depth_key(
+        " ".join(
+            text
+            for value in feature_values
+            if (text := _optional_text(value)) is not None
+        )
+    )
+    if not feature_key:
+        return suggested_eye_shape
+
+    strong_round_terms = (
+        "dominans_kerek",
+        "erosen_kerek",
+        "eros_kerek",
+        "egyertelmuen_kerek",
+        "hatarozottan_kerek",
+        "korkoros",
+        "babas",
+        "magas_szemres",
+        "nagyon_nyitott",
+        "jelentosen_nyitott",
+        "felso_es_also_sclera",
+        "sclera",
+    )
+    softening_terms = (
+        "enyhen",
+        "enyhe",
+        "kisse",
+        "kicsit",
+        "mersekelt",
+        "nem_dominans",
+        "nem_eros",
+        "nem_egyertelmu",
+        "egyeneshez_kozeli",
+    )
+    almond_context_terms = (
+        "felfele_tarto",
+        "felfele",
+        "nem_dominans_kulso_szemzug",
+        "szemhej_raul",
+        "szemhej_raules",
+        "kulso_harmad",
+        "melyebb",
+        "profiljegy",
+        "nyitottsagi_elteres",
+        "aszimmetria",
+        "egyeneshez_kozeli",
+    )
+
+    has_strong_round = any(term in feature_key for term in strong_round_terms)
+    has_softening = any(term in feature_key for term in softening_terms)
+    has_almond_context = any(term in feature_key for term in almond_context_terms)
+    if has_strong_round and not has_softening:
+        return suggested_eye_shape
+    if has_softening and has_almond_context:
+        return "kerekebb mandula szem"
+    return suggested_eye_shape
+
+
+def _append_secondary_trait(values: list[str], trait: str) -> None:
+    trait_key = _profile_depth_key(trait)
+    seen = {_profile_depth_key(value) for value in values}
+    if trait_key not in seen and len(values) < 8:
+        values.append(trait)
+
+
+def _profile_depth_is_mildly_deep(value_key: str) -> bool:
+    if not value_key:
+        return False
+    if "nem_megallapithato" in value_key or "semleges" in value_key:
+        return False
+    mild_terms = ("enyhen", "enyhe", "mersekelt", "kisse", "melyebb")
+    deep_terms = ("mely", "melyebb", "hatrabb", "perem_alatt", "mogott")
+    return any(term in value_key for term in mild_terms) and any(
+        term in value_key for term in deep_terms
+    )
+
+
 def _outer_corner_upturn_rationale_is_weak(value: str | None) -> bool:
     value_key = _profile_depth_key(value)
     weak_terms = (
         "kisse",
         "enyhen",
-        "latszik",
+        "látszik",
         "benyomas",
         "perspektiva",
         "torzitott",
@@ -1065,7 +2837,7 @@ def _outer_corner_upturn_rationale_is_weak(value: str | None) -> bool:
         "lateralis",
         "kulso_harmad",
     )
-    if "egyertelmuen" in value_key or "egyertelmu" in value_key:
+    if "egyértelműen" in value_key or "egyertelmu" in value_key:
         return False
     return any(term in value_key for term in weak_terms)
 
@@ -1085,17 +2857,15 @@ def _calibrate_profile_depth_from_notes(
     if not _profile_notes_show_forward_orbital_rim(profile_notes_key):
         return
 
-    analysis.features.orbital_depth = (
-        "enyhen melyebben ulo / melyen ulo irany (profilfoto alapjan)"
-    )
+    analysis.features.orbital_depth = "enyhén mélyebb profiljel (profilfotó alapján)"
     analysis.features.profile_depth_notes = (
-        "Profilkalibracio: az oldalnezeti kep elore allo orbitalis vagy "
-        "szemoldokperem jelet mutat, ezert styling szempontbol enyhen melyebben "
-        "ulo iranyba sorolva; szakmai ellenorzes javasolt."
+        "Profilkalibracio: az oldalnezeti kep előre allo orbitalis vagy "
+        "szemöldökperem jelet mutat, ezert styling szempontbol enyhe mélyebb "
+        "profiljelként kezelve; szakmai ellenőrzés javasolt."
     )
     warning = (
-        "Profil melyseg kalibralva: elore allo orbitalis/szemoldokperem jel miatt "
-        "enyhen melyebben ulo irany."
+        "Profil melyseg kalibralva: előre allo orbitalis/szemöldökperem jel miatt "
+        "enyhe mélyebb profiljel."
     )
     if warning not in analysis.warnings and len(analysis.warnings) < 8:
         analysis.warnings.append(warning)
@@ -1106,11 +2876,30 @@ def _append_warning(warnings: list[str], warning: str) -> None:
         warnings.append(warning)
 
 
+def _append_retake_reason(retake_reasons: list[str], reason: str) -> None:
+    if reason not in retake_reasons and len(retake_reasons) < 8:
+        retake_reasons.append(reason)
+
+
 def _is_neutral_profile_depth(value_key: str) -> bool:
-    return "semleges" in value_key or "nem_feltuno" in value_key
+    neutral_terms = (
+        "semleges",
+        "nem_feltuno",
+        "normal_melyseg",
+        "normal_melysegu",
+        "normal_depth",
+        "atlagos_melyseg",
+        "kiegyensulyozott",
+        "nem_melyen_ulo",
+        "nem_melyebben_ulo",
+        "nem_kidulledo",
+    )
+    return any(term in value_key for term in neutral_terms)
 
 
 def _profile_notes_show_forward_orbital_rim(value_key: str) -> bool:
+    if _profile_key_describes_weak_or_negated_depth(value_key):
+        return False
     rim_terms = (
         "orbitalis_perem",
         "szemoldokcsont",
@@ -1120,17 +2909,34 @@ def _profile_notes_show_forward_orbital_rim(value_key: str) -> bool:
         "brow_ridge",
     )
     forward_terms = (
-        "elore",
-        "elorebb",
         "arnyekos",
         "arnyek_alatt",
         "mogott",
         "perem_alatt",
         "reszben_takart",
+        "hatrabb",
+        "sullyedt",
+        "sullyed",
     )
     return any(term in value_key for term in rim_terms) and any(
         term in value_key for term in forward_terms
     )
+
+
+def _profile_key_describes_weak_or_negated_depth(value_key: str) -> bool:
+    weak_or_negated_terms = (
+        "nem_dominans",
+        "nem_eros",
+        "nem_egyertelmu",
+        "nem_extrem",
+        "nem_melyen_ulo",
+        "nem_melyebben_ulo",
+        "nem_melyebb",
+        "kiegyensulyozott",
+        "semleges",
+        "nem_feltuno",
+    )
+    return any(term in value_key for term in weak_or_negated_terms)
 
 
 def _profile_depth_key(value: str | None) -> str:
@@ -1167,6 +2973,13 @@ def _create_analysis_record(
         "photo_quality": analysis.photo_quality,
         "is_photo_suitable": analysis.is_photo_suitable,
         "ai_suggested_eye_shape": analysis.features.ai_suggested_eye_shape,
+        "primary_eye_shape": analysis.features.primary_eye_shape,
+        "eye_shape_category": analysis.features.eye_shape_category,
+        "almond_variant": analysis.features.almond_variant,
+        "secondary_traits": analysis.features.secondary_traits,
+        "eye_distance_category": analysis.features.eye_distance_category,
+        "eyelid_category": analysis.features.eyelid_category,
+        "eye_depth_category": analysis.features.eye_depth_category,
         "features": features,
     }
     connection.execute(
@@ -1592,6 +3405,10 @@ def _review_response_from_row(row: sqlite3.Row) -> EyePhotoAnalysisReviewRespons
 def _analysis_detail_from_row(row: sqlite3.Row) -> EyePhotoAnalysisDetailResponse:
     eye_features = _json_mapping(row["eye_features_json"])
     suggested_eye_shape = _suggested_eye_shape_from_row(row) or "nincs adat"
+    warnings = _calibrated_detail_warnings(
+        _json_string_list(row["warnings_json"]),
+        suggested_eye_shape,
+    )
     return EyePhotoAnalysisDetailResponse(
         analysis_id=int(row["id"]),
         workspace_id=int(row["workspace_id"]),
@@ -1602,7 +3419,7 @@ def _analysis_detail_from_row(row: sqlite3.Row) -> EyePhotoAnalysisDetailRespons
         status=AnalysisStatus(str(row["status"])),
         image_detail=_image_detail_from_mapping(eye_features),
         photo_quality=_optional_text(eye_features.get("photo_quality"))
-        or "Nincs mentett foto minosegi adat ehhez a regi elemzeshez.",
+        or "Nincs mentett fotó minőségi adat ehhez a regi elemzeshez.",
         is_photo_suitable=(
             _optional_bool(eye_features.get("is_photo_suitable"))
             if "is_photo_suitable" in eye_features
@@ -1616,8 +3433,47 @@ def _analysis_detail_from_row(row: sqlite3.Row) -> EyePhotoAnalysisDetailRespons
         review_status=EyePhotoReviewStatus(str(row["review_status"])),
         reviewer_notes=_optional_text(row["reviewer_notes"]),
         features=_feature_set_from_mapping(eye_features, suggested_eye_shape),
-        warnings=_json_string_list(row["warnings_json"]),
+        warnings=warnings,
+        styling_recommendation=_stored_styling_recommendation_from_row(row),
     )
+
+
+def _stored_styling_recommendation_from_row(
+    row: sqlite3.Row,
+) -> StylingRecommendationResponse | None:
+    payload = _json_mapping(row["recommendations_json"])
+    if not payload:
+        return None
+    try:
+        return StylingRecommendationResponse.model_validate(payload)
+    except ValueError:
+        return None
+
+
+def _calibrated_detail_warnings(
+    warnings: list[str],
+    suggested_eye_shape: str,
+) -> list[str]:
+    if _eye_shape_text_is_downturned(suggested_eye_shape):
+        return warnings
+
+    corrected_warnings: list[str] = []
+    replaced_strong_downturn_warning = False
+    for warning in warnings:
+        if (
+            "Szemforma cimke kalibralva" in warning
+            and "erős lefelé ívelő" in warning
+        ):
+            replaced_strong_downturn_warning = True
+            continue
+        corrected_warnings.append(warning)
+
+    replacement = (
+        "Szemforma cimke kalibralva: enyhe lefelé záródás másodlagos jegyként kezelve."
+    )
+    if replaced_strong_downturn_warning and replacement not in corrected_warnings:
+        corrected_warnings.append(replacement)
+    return corrected_warnings
 
 
 def _styling_readiness_from_row(row: sqlite3.Row) -> EyePhotoAnalysisStylingReadiness:
@@ -1627,6 +3483,10 @@ def _styling_readiness_from_row(row: sqlite3.Row) -> EyePhotoAnalysisStylingRead
     needs_new_photo = bool(row["needs_new_photo"])
     suggested_eye_shape = _suggested_eye_shape_from_row(row)
     corrected_eye_shape = _optional_text(row["human_corrected_eye_shape"])
+    if _feature_text_is_uncertain(suggested_eye_shape):
+        suggested_eye_shape = None
+    if _feature_text_is_uncertain(corrected_eye_shape):
+        corrected_eye_shape = None
 
     can_start_styling = False
     decision_basis = "pending_review"
@@ -1693,11 +3553,66 @@ def _feature_set_from_mapping(
     raw_features = eye_features.get("features")
     features = raw_features if isinstance(raw_features, dict) else eye_features
     visible_constraints = features.get("visible_constraints")
-    return EyePhotoFeatureSet(
+    outer_corner_direction = (
+        _optional_text(features.get("outer_corner_direction")) or "nincs adat"
+    )
+    secondary_traits = _secondary_traits_without_contradicted_downturn(
+        _string_list_from_value(
+            features.get("secondary_traits")
+            if "secondary_traits" in features
+            else eye_features.get("secondary_traits")
+        ),
+        outer_corner_direction,
+    )
+    almond_variant_slug = _almond_variant_slug_from_sources(
+        (
+            _optional_text(features.get("almond_variant")),
+            _optional_text(eye_features.get("almond_variant")),
+            _optional_text(features.get("primary_eye_shape")),
+            _optional_text(features.get("ai_suggested_eye_shape")),
+            _optional_text(eye_features.get("primary_eye_shape")),
+            _optional_text(eye_features.get("ai_suggested_eye_shape")),
+            suggested_eye_shape,
+            *secondary_traits,
+        )
+    )
+    if almond_variant_slug is None and _eye_shape_label_contains_slug(
+        suggested_eye_shape,
+        ALMOND_PARENT_SLUG,
+    ):
+        almond_variant_slug = "normal_almond"
+    if almond_variant_slug is not None:
+        _append_secondary_trait(
+            secondary_traits,
+            ALMOND_VARIANT_TRAITS[almond_variant_slug],
+        )
+    feature_set = EyePhotoFeatureSet(
         ai_suggested_eye_shape=suggested_eye_shape,
+        primary_eye_shape=suggested_eye_shape,
+        eye_shape_category=(
+            _optional_text(features.get("eye_shape_category"))
+            or _optional_text(eye_features.get("eye_shape_category"))
+        ),
+        almond_variant=(
+            ALMOND_VARIANT_LABELS[almond_variant_slug]
+            if almond_variant_slug is not None
+            else None
+        ),
+        secondary_traits=secondary_traits,
+        eye_distance_category=(
+            _optional_text(features.get("eye_distance_category"))
+            or _optional_text(eye_features.get("eye_distance_category"))
+        ),
+        eyelid_category=(
+            _optional_text(features.get("eyelid_category"))
+            or _optional_text(eye_features.get("eyelid_category"))
+        ),
+        eye_depth_category=(
+            _optional_text(features.get("eye_depth_category"))
+            or _optional_text(eye_features.get("eye_depth_category"))
+        ),
         eye_spacing=_optional_text(features.get("eye_spacing")) or "nincs adat",
-        outer_corner_direction=_optional_text(features.get("outer_corner_direction"))
-        or "nincs adat",
+        outer_corner_direction=outer_corner_direction,
         eyelid_state=_optional_text(features.get("eyelid_state")) or "nincs adat",
         orbital_depth=_optional_text(features.get("orbital_depth")),
         profile_depth_notes=_optional_text(features.get("profile_depth_notes")),
@@ -1714,6 +3629,8 @@ def _feature_set_from_mapping(
             else []
         ),
     )
+    _normalize_feature_category_decisions_for_set(feature_set)
+    return feature_set
 
 
 def _image_detail_from_mapping(
@@ -1730,25 +3647,58 @@ def _suggested_eye_shape_from_row(row: sqlite3.Row) -> str | None:
     eye_features = _json_mapping(row["eye_features_json"])
     suggested_eye_shape = suggested_eye_shape or _optional_text(
         eye_features.get("ai_suggested_eye_shape")
+        or eye_features.get("primary_eye_shape")
     )
 
     nested_features = eye_features.get("features")
     if isinstance(nested_features, dict):
         suggested_eye_shape = suggested_eye_shape or _optional_text(
-            nested_features.get("ai_suggested_eye_shape") or nested_features.get("eye_shape")
+            nested_features.get("ai_suggested_eye_shape")
+            or nested_features.get("primary_eye_shape")
+            or nested_features.get("eye_shape")
         )
         outer_corner_direction = _optional_text(
             nested_features.get("outer_corner_direction")
         )
+        secondary_traits = _string_list_from_value(
+            nested_features.get("secondary_traits")
+        )
+        eyelid_state = _optional_text(nested_features.get("eyelid_state"))
+        orbital_depth = _optional_text(nested_features.get("orbital_depth"))
+        profile_depth_notes = _optional_text(
+            nested_features.get("profile_depth_notes")
+        )
+        brow_position = _optional_text(nested_features.get("brow_position"))
+        asymmetry_notes = _optional_text(nested_features.get("asymmetry_notes"))
     else:
         outer_corner_direction = _optional_text(eye_features.get("outer_corner_direction"))
-
-    calibrated_eye_shape = _calibrated_suggested_eye_shape(
-        suggested_eye_shape,
+        secondary_traits = _string_list_from_value(
+            eye_features.get("secondary_traits")
+        )
+        eyelid_state = _optional_text(eye_features.get("eyelid_state"))
+        orbital_depth = _optional_text(eye_features.get("orbital_depth"))
+        profile_depth_notes = _optional_text(eye_features.get("profile_depth_notes"))
+        brow_position = _optional_text(eye_features.get("brow_position"))
+        asymmetry_notes = _optional_text(eye_features.get("asymmetry_notes"))
+    secondary_traits = _secondary_traits_without_contradicted_downturn(
+        secondary_traits,
         outer_corner_direction,
+    )
+
+    calibrated_eye_shape = _decided_eye_shape_label_from_observations(
+        suggested_eye_shape,
+        secondary_traits,
+        outer_corner_direction=outer_corner_direction,
+        eyelid_state=eyelid_state,
+        orbital_depth=orbital_depth,
+        profile_depth_notes=profile_depth_notes,
+        brow_position=brow_position,
+        asymmetry_notes=asymmetry_notes,
         needs_new_photo=bool(row["needs_new_photo"]),
     )
-    return _fixed_eye_shape_label(calibrated_eye_shape) or calibrated_eye_shape
+    fixed_label = _fixed_eye_shape_label(calibrated_eye_shape) or calibrated_eye_shape
+    folded_label, _ = _fold_almond_variant_eye_shape_label(fixed_label)
+    return folded_label
 
 
 def _refreshed_eye_features_json(
@@ -1756,11 +3706,78 @@ def _refreshed_eye_features_json(
     refreshed_label: str,
 ) -> str:
     eye_features = _json_mapping(raw_value)
-    eye_features["ai_suggested_eye_shape"] = refreshed_label
-
     raw_features = eye_features.get("features")
     features = dict(raw_features) if isinstance(raw_features, dict) else {}
+    secondary_traits = _string_list_from_value(
+        features.get("secondary_traits")
+        if "secondary_traits" in features
+        else eye_features.get("secondary_traits")
+    )
+    almond_variant_slug = _almond_variant_slug_from_sources(
+        (
+            _optional_text(features.get("almond_variant")),
+            _optional_text(eye_features.get("almond_variant")),
+            _optional_text(features.get("primary_eye_shape")),
+            _optional_text(features.get("ai_suggested_eye_shape")),
+            _optional_text(eye_features.get("primary_eye_shape")),
+            _optional_text(eye_features.get("ai_suggested_eye_shape")),
+            refreshed_label,
+            *secondary_traits,
+        )
+    )
+    if almond_variant_slug is None and _eye_shape_label_contains_slug(
+        refreshed_label,
+        ALMOND_PARENT_SLUG,
+    ):
+        almond_variant_slug = "normal_almond"
+    if almond_variant_slug is not None:
+        _append_secondary_trait(
+            secondary_traits,
+            ALMOND_VARIANT_TRAITS[almond_variant_slug],
+        )
+    category_feature_set = _feature_set_from_mapping(
+        {
+            **eye_features,
+            "features": {
+                **features,
+                "ai_suggested_eye_shape": refreshed_label,
+                "primary_eye_shape": refreshed_label,
+                "almond_variant": (
+                    ALMOND_VARIANT_LABELS[almond_variant_slug]
+                    if almond_variant_slug is not None
+                    else None
+                ),
+                "secondary_traits": secondary_traits,
+            },
+        },
+        refreshed_label,
+    )
+
+    eye_features["ai_suggested_eye_shape"] = refreshed_label
+    eye_features["primary_eye_shape"] = refreshed_label
+    eye_features["eye_shape_category"] = category_feature_set.eye_shape_category
+    eye_features["almond_variant"] = (
+        ALMOND_VARIANT_LABELS[almond_variant_slug]
+        if almond_variant_slug is not None
+        else None
+    )
+    eye_features["secondary_traits"] = secondary_traits
+    eye_features["eye_distance_category"] = category_feature_set.eye_distance_category
+    eye_features["eyelid_category"] = category_feature_set.eyelid_category
+    eye_features["eye_depth_category"] = category_feature_set.eye_depth_category
+
     features["ai_suggested_eye_shape"] = refreshed_label
+    features["primary_eye_shape"] = refreshed_label
+    features["eye_shape_category"] = category_feature_set.eye_shape_category
+    features["almond_variant"] = (
+        ALMOND_VARIANT_LABELS[almond_variant_slug]
+        if almond_variant_slug is not None
+        else None
+    )
+    features["secondary_traits"] = secondary_traits
+    features["eye_distance_category"] = category_feature_set.eye_distance_category
+    features["eyelid_category"] = category_feature_set.eyelid_category
+    features["eye_depth_category"] = category_feature_set.eye_depth_category
     eye_features["features"] = features
 
     return json.dumps(eye_features, ensure_ascii=False, sort_keys=True)
@@ -1813,6 +3830,12 @@ def _json_string_list(raw_value: Any) -> list[str]:
     if not isinstance(parsed, list):
         return []
     return [str(item) for item in parsed if str(item).strip()]
+
+
+def _string_list_from_value(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
 
 
 def _optional_text(value: Any) -> str | None:

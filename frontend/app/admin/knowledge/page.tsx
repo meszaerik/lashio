@@ -17,7 +17,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Tudasbazis admin",
+  title: "Tudásbázis admin",
 };
 
 type KnowledgeStatus =
@@ -144,8 +144,8 @@ const API_BASE_URL =
 
 const statusOptions: StatusOption[] = [
   { value: "pending_review", label: "Ellenorzesre var", Icon: CircleDot },
-  { value: "approved", label: "Jovahagyva", Icon: CheckCircle2 },
-  { value: "needs_revision", label: "Javitando", Icon: RotateCcw },
+  { value: "approved", label: "Jóváhagyva", Icon: CheckCircle2 },
+  { value: "needs_revision", label: "Javítandó", Icon: RotateCcw },
   { value: "rejected", label: "Elutasitva", Icon: XCircle },
 ];
 
@@ -153,8 +153,8 @@ const typeOptions: TypeOption[] = [
   { value: "styling_rule", label: "Styling szabaly" },
   { value: "eye_shape_rule", label: "Szemforma szabaly" },
   { value: "lashmap_pattern", label: "Lashmap minta" },
-  { value: "curl_recommendation", label: "Iv ajanlas" },
-  { value: "warning", label: "Figyelmeztetes" },
+  { value: "curl_recommendation", label: "Ív ajánlás" },
+  { value: "warning", label: "Figyelmeztetés" },
 ];
 
 const categoryOptions: CategoryOption[] = [
@@ -265,7 +265,7 @@ export default async function KnowledgeAdminPage({
       return (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Backend kapcsolat nem elerheto</h2>
+          <h2>Backend kapcsolat nem elérhető</h2>
           <p>{error}</p>
         </section>
       );
@@ -275,14 +275,14 @@ export default async function KnowledgeAdminPage({
       return (
         <section className="admin-empty-state" aria-live="polite">
           <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Nincs megjelenitheto tudaselem</h2>
-          <p>Az AI kinyeres utan itt jelennek meg az ellenorzesre varo elemek.</p>
+          <h2>Nincs megjelenitheto tudáselem</h2>
+          <p>Az AI kinyeres utan itt jelennek meg az ellenőrzésre varo elemek.</p>
         </section>
       );
     }
 
     return (
-      <section className="knowledge-list" aria-label="Kinyert tudaselemek">
+      <section className="knowledge-list" aria-label="Kinyert tudáselemek">
         {items.map((item) => {
           const categoryLabel = knowledgeCategoryLabel(item);
           return (
@@ -311,10 +311,10 @@ export default async function KnowledgeAdminPage({
                     Review: {item.review_notes}
                   </p>
                 ) : null}
-                <span className="knowledge-open-label">Reszletek</span>
+                <span className="knowledge-open-label">Részletek</span>
               </div>
 
-              <aside className="knowledge-source" aria-label="Forras">
+              <aside className="knowledge-source" aria-label="Forrás">
                 <span>{item.source_document_name ?? "Ismeretlen PDF"}</span>
                 <strong>{item.source_page}. oldal</strong>
                 {item.rendered_page_image_path ? (
@@ -335,20 +335,20 @@ export default async function KnowledgeAdminPage({
           <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
         </Link>
         <div>
-          <p className="eyebrow">Tudasbazis admin</p>
-          <h1 id="knowledge-admin-title">Kinyert tudaselemek</h1>
+          <p className="eyebrow">Tudásbázis admin</p>
+          <h1 id="knowledge-admin-title">Kinyert tudáselemek</h1>
         </div>
-        <div className="admin-count" aria-label="Talalatok">
+        <div className="admin-count" aria-label="Találatok">
           <strong>{items.length}</strong>
           <span>elem</span>
         </div>
       </header>
 
-      <section className="admin-filter-band" aria-label="Tudaselem szurok">
+      <section className="admin-filter-band" aria-label="Tudáselem szűrők">
         <div className="filter-group">
           <div className="filter-heading">
             <ListFilter aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>Statusz</span>
+            <span>Státusz</span>
           </div>
           <div className="filter-scroll">
             <Link
@@ -356,7 +356,7 @@ export default async function KnowledgeAdminPage({
               className="filter-chip"
               href={filterHref({ status: null })}
             >
-              Osszes
+              Összes
             </Link>
             {statusOptions.map(({ value, label, Icon }) => (
               <Link
@@ -375,7 +375,7 @@ export default async function KnowledgeAdminPage({
         <div className="filter-group">
           <div className="filter-heading">
             <Sparkles aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>Tipus</span>
+            <span>Típus</span>
           </div>
           <div className="filter-scroll">
             <Link
@@ -383,7 +383,7 @@ export default async function KnowledgeAdminPage({
               className="filter-chip"
               href={filterHref({ itemType: null })}
             >
-              Osszes
+              Összes
             </Link>
             {typeOptions.map(({ value, label }) => (
               <Link
@@ -409,7 +409,7 @@ export default async function KnowledgeAdminPage({
               className="filter-chip"
               href={categoryHref(null)}
             >
-              Osszes
+              Összes
             </Link>
             {categoryOptions.map(({ value, label }) => (
               <Link
@@ -428,11 +428,11 @@ export default async function KnowledgeAdminPage({
       {hasActiveReviewFilters ? renderKnowledgeList() : null}
 
       {coverage ? (
-        <section className="knowledge-coverage-panel" aria-label="Jovahagyott tudastar allapota">
+        <section className="knowledge-coverage-panel" aria-label="Jóváhagyott tudástár állapota">
           <div className="knowledge-coverage-header">
             <div>
-              <span className="knowledge-type">4.4 elokeszites</span>
-              <h2>Jovahagyott tudastar</h2>
+              <span className="knowledge-type">4.4 elokészites</span>
+              <h2>Jóváhagyott tudástár</h2>
             </div>
             <span
               className={`knowledge-status ${
@@ -442,7 +442,7 @@ export default async function KnowledgeAdminPage({
               }`}
             >
               {coverage.ready_for_styling_recommendation
-                ? "Minimum kesz"
+                ? "Minimum kész"
                 : "Hianyos alap"}
             </span>
           </div>
@@ -450,11 +450,11 @@ export default async function KnowledgeAdminPage({
           <div className="knowledge-coverage-summary">
             <BarChart3 aria-hidden="true" size={19} strokeWidth={1.9} />
             <div>
-              <strong>{coverage.total_approved_count} jovahagyott elem</strong>
+              <strong>{coverage.total_approved_count} jóváhagyott elem</strong>
               <span>
                 {coverage.missing_required_item_types.length === 0
-                  ? "A 4.4 minimum tudastipusai mind rendelkeznek jovahagyott elemmel."
-                  : `Hianyzo minimum: ${coverage.missing_required_item_types
+                  ? "A 4.4 minimum tudástípusai mind rendelkeznek jóváhagyott elemmel."
+                  : `Hiányzó minimum: ${coverage.missing_required_item_types
                       .map((itemType) => typeLabelByValue[itemType])
                       .join(", ")}.`}
               </span>
@@ -474,7 +474,7 @@ export default async function KnowledgeAdminPage({
               >
                 <span>{typeLabelByValue[item.item_type]}</span>
                 <strong>{item.approved_count}</strong>
-                <small>{item.source_document_count} forras PDF</small>
+                <small>{item.source_document_count} forrás PDF</small>
               </Link>
             ))}
           </div>
@@ -482,7 +482,7 @@ export default async function KnowledgeAdminPage({
       ) : coverageResult.error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Jovahagyott tudastar riport nem elerheto</h2>
+          <h2>Jóváhagyott tudástár riport nem elérhető</h2>
           <p>{coverageResult.error}</p>
         </section>
       ) : null}
@@ -507,7 +507,7 @@ export default async function KnowledgeAdminPage({
 
           <div className="knowledge-review-metrics">
             <div>
-              <span>Osszes elem</span>
+              <span>Összes elem</span>
               <strong>{adminReviewReport.total_item_count}</strong>
             </div>
             <div>
@@ -524,7 +524,7 @@ export default async function KnowledgeAdminPage({
             </div>
           </div>
 
-          <div className="knowledge-review-status-row" aria-label="Statusz osszesito">
+          <div className="knowledge-review-status-row" aria-label="Státusz összesito">
             {adminReviewReport.status_counts.map((item) => (
               <Link
                 className={`knowledge-review-status status-${item.status}`}
@@ -545,7 +545,7 @@ export default async function KnowledgeAdminPage({
             <div className="knowledge-review-note">
               <AlertTriangle aria-hidden="true" size={17} strokeWidth={1.9} />
               <span>
-                Hianyzo 4.4 minimum:{" "}
+                Hiányzó 4.4 minimum:{" "}
                 {adminReviewReport.missing_required_item_types
                   .map((itemType) => typeLabelByValue[itemType])
                   .join(", ")}
@@ -556,7 +556,7 @@ export default async function KnowledgeAdminPage({
           {adminReviewReport.issues.length === 0 ? (
             <div className="knowledge-review-empty">
               <ClipboardCheck aria-hidden="true" size={20} strokeWidth={1.9} />
-              <span>Nincs automatikusan jelzett admin teendo.</span>
+              <span>Nincs automatikusan jelzett admin teendő.</span>
             </div>
           ) : (
             <div className="knowledge-review-issue-list">
@@ -566,7 +566,7 @@ export default async function KnowledgeAdminPage({
                   <>
                     <div className="knowledge-review-issue-topline">
                       {isNextReviewTask ? (
-                        <span className="review-next-chip">Kovetkezo</span>
+                        <span className="review-next-chip">Következő</span>
                       ) : null}
                       <span className={`review-severity review-severity-${issue.severity}`}>
                         {reviewSeverityLabelByValue[issue.severity]}
@@ -607,16 +607,16 @@ export default async function KnowledgeAdminPage({
       ) : adminReviewResult.error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Admin review riport nem elerheto</h2>
+          <h2>Admin review riport nem elérhető</h2>
           <p>{adminReviewResult.error}</p>
         </section>
       ) : null}
 
-      <section className="approved-search-section" aria-label="Jovahagyott tudastar kereso">
+      <section className="approved-search-section" aria-label="Jóváhagyott tudástár kereso">
         <div className="approved-search-heading">
           <div>
-            <span className="knowledge-type">Csak jovahagyott</span>
-            <h2>Jovahagyott tudastar</h2>
+            <span className="knowledge-type">Csak jóváhagyott</span>
+            <h2>Jóváhagyott tudástár</h2>
           </div>
           <span className="knowledge-status status-approved">
             {approvedItems.length} elem
@@ -630,23 +630,23 @@ export default async function KnowledgeAdminPage({
             <input name="category" type="hidden" value={activeCategory} />
           ) : null}
           <label className="approved-search-field" htmlFor="approved-q">
-            <span>Kereses</span>
+            <span>Keresés</span>
             <input
               defaultValue={approvedQuery ?? ""}
               id="approved-q"
               name="approved_q"
-              placeholder="Cim, szabaly, forras idezet vagy review jegyzet"
+              placeholder="Cím, szabaly, forrás idézet vagy review jegyzet"
               type="search"
             />
           </label>
           <label className="approved-search-field" htmlFor="approved-item-type">
-            <span>Tipus</span>
+            <span>Típus</span>
             <select
               defaultValue={approvedType ?? ""}
               id="approved-item-type"
               name="approved_item_type"
             >
-              <option value="">Osszes tipus</option>
+              <option value="">Összes típus</option>
               {typeOptions.map(({ value, label }) => (
                 <option key={value} value={value}>
                   {label}
@@ -656,7 +656,7 @@ export default async function KnowledgeAdminPage({
           </label>
           <button className="approved-search-action" type="submit">
             <Search aria-hidden="true" size={17} strokeWidth={1.9} />
-            Kereses
+            Keresés
           </button>
           <Link className="approved-search-reset" href={approvedResetHref()}>
             <RotateCcw aria-hidden="true" size={16} strokeWidth={1.9} />
@@ -667,14 +667,14 @@ export default async function KnowledgeAdminPage({
         {approvedResult.error ? (
           <div className="admin-empty-state approved-search-empty" aria-live="polite">
             <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-            <h2>Jovahagyott tudastar nem elerheto</h2>
+            <h2>Jóváhagyott tudástár nem elérhető</h2>
             <p>{approvedResult.error}</p>
           </div>
         ) : approvedItems.length === 0 ? (
           <div className="admin-empty-state approved-search-empty" aria-live="polite">
             <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
-            <h2>Nincs talalat a jovahagyott tudastarban</h2>
-            <p>Modositsd a keresest vagy a tipus szurot.</p>
+            <h2>Nincs találat a jóváhagyott tudástárban</h2>
+            <p>Módosítsd a keresést vagy a típus szűrőt.</p>
           </div>
         ) : (
           <div className="approved-knowledge-list">
@@ -721,7 +721,7 @@ async function fetchApprovedCoverage(): Promise<{
     if (!response.ok) {
       return {
         coverage: null,
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const coverage = (await response.json()) as ApprovedKnowledgeCoverage;
@@ -729,7 +729,7 @@ async function fetchApprovedCoverage(): Promise<{
   } catch {
     return {
       coverage: null,
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -757,7 +757,7 @@ async function fetchApprovedKnowledgeItems({
     if (!response.ok) {
       return {
         items: [],
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const items = (await response.json()) as ExtractedKnowledgeItem[];
@@ -765,7 +765,7 @@ async function fetchApprovedKnowledgeItems({
   } catch {
     return {
       items: [],
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -782,7 +782,7 @@ async function fetchKnowledgeAdminReviewReport(): Promise<{
     if (!response.ok) {
       return {
         report: null,
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const report = (await response.json()) as KnowledgeReviewReport;
@@ -790,7 +790,7 @@ async function fetchKnowledgeAdminReviewReport(): Promise<{
   } catch {
     return {
       report: null,
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -817,7 +817,7 @@ async function fetchKnowledgeItems(
     if (!response.ok) {
       return {
         items: [],
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const items = (await response.json()) as ExtractedKnowledgeItem[];
@@ -825,7 +825,7 @@ async function fetchKnowledgeItems(
   } catch {
     return {
       items: [],
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -890,5 +890,5 @@ function reviewIssueMeta(issue: KnowledgeReviewIssue): string {
   if (issue.related_item_ids.length > 1) {
     parts.push(`Kapcsolodo elemek: ${issue.related_item_ids.join(", ")}`);
   }
-  return parts.join(" / ") || "Altalanos tudastar teendo";
+  return parts.join(" / ") || "Altalanos tudástár teendő";
 }

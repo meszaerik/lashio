@@ -3,7 +3,7 @@
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { buildClientApiUrl } from "@/lib/client-api";
+import { readApiError } from "@/lib/api-errors";
 
 type CreateStatus = "idle" | "saving" | "saved" | "error";
 
@@ -16,7 +16,8 @@ export function ClientCreateForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const payload = {
       workspace_id: WORKSPACE_ID,
       name: textField(form, "name"),
@@ -38,21 +39,29 @@ export function ClientCreateForm() {
 
     setStatus("saving");
     setMessage("");
-    const response = await fetch(buildClientApiUrl("/clients"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
 
-    if (!response.ok) {
+    let response: Response;
+    try {
+      response = await fetch("/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } catch {
       setStatus("error");
-      setMessage(`API valasz: ${response.status}`);
+      setMessage("A backend jelenleg nem válaszol.");
       return;
     }
 
-    event.currentTarget.reset();
+    if (!response.ok) {
+      setStatus("error");
+      setMessage(await readApiError(response, `API válasz: ${response.status}`));
+      return;
+    }
+
+    formElement.reset();
     setStatus("saved");
-    setMessage("Vendeg mentve.");
+    setMessage("Vendég mentve.");
     router.refresh();
   }
 
@@ -72,15 +81,15 @@ export function ClientCreateForm() {
           <input name="email" type="email" autoComplete="email" />
         </label>
         <label>
-          <span>Kulso rendszer</span>
-          <input name="external_source" placeholder="vendegkezelo" />
+          <span>Külső rendszer</span>
+          <input name="external_source" placeholder="vendégkezelo" />
         </label>
         <label>
-          <span>Kulso vendeg ID</span>
+          <span>Külső vendég ID</span>
           <input name="external_client_id" inputMode="numeric" />
         </label>
         <label>
-          <span>Kulso szalon ID</span>
+          <span>Külső szalon ID</span>
           <input name="external_salon_id" inputMode="numeric" />
         </label>
       </div>
@@ -96,7 +105,7 @@ export function ClientCreateForm() {
         ) : null}
         <button className="review-action-button" disabled={status === "saving"} type="submit">
           <Plus aria-hidden="true" size={15} strokeWidth={1.9} />
-          {status === "saving" ? "Mentes..." : "Vendeg mentese"}
+          {status === "saving" ? "Mentés..." : "Vendég mentése"}
         </button>
       </div>
     </form>

@@ -1,7 +1,7 @@
-# Dreamlashes ONE - Folyamat Leiras
+# Lashio - Folyamat Leiras
 
 ## Attekintes
-A Dreamlashes ONE egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. Fotok alapjan szemformat es styling szempontokat elemez, majd a Dreamlashes oktatasi anyagokbol epitett, jovahagyott szakmai tudasbazis alapjan styling iranyokat es elore elkeszitett lashmap sablonokat ajanl.
+A Lashio egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. Fotok alapjan szemformat es styling szempontokat elemez, majd a Dreamlashes oktatasi anyagokbol epitett, jovahagyott szakmai tudasbazis alapjan styling iranyokat es elore elkeszitett lashmap sablonokat ajanl.
 
 Az app elso korben lokalis fejlesztoi prototipuskent indul, hogy a PDF-ek es abrak mely elemzese, a styling szabalyok kinyerese es a lashmap logika szakmailag validalhato legyen. Ezutan kovetkezik a felhos, elofizeteses verzio.
 
@@ -13,8 +13,8 @@ Az app elso korben lokalis fejlesztoi prototipuskent indul, hogy a PDF-ek es abr
 - **Eles hosting**: Hetzner Cloud VPS, a Vendegkezelo projekt mintajara
 - **Reverse proxy**: Caddy
 - **Publikus edge reteg**: Cloudflare DNS, SSL, WAF, cache es rate limit
-- **Fajltarolas**: prototipusban lokalis fajlrendszer; eles verzioban VPS fajltar vagy kulon objektumtarhely a fotoknak es PDF-eknek
-- **Backup**: napi adatbazis mentest es fajlmentest kell kesziteni kulso tarhelyre; havi Hetzner snapshot javasolt
+- **Fajltarolas**: prototipusban lokalis fajlrendszer; eles verzioban VPS fajltar vagy kulon objektumtarhely az oktatasi PDF-eknek, renderelt oldalaknak, exportoknak es kis thumbnail elonezeteknek. Eredeti vendegfotot csak atmeneti feldolgozasi fajlkent tarolunk.
+- **Backup**: napi adatbazis mentest es fajlmentest kell kesziteni kulso tarhelyre; havi Hetzner snapshot javasolt. Eredeti vendegfotok nem reszei a tartos backup celadatnak.
 - **PDF feldolgozas**: PyMuPDF, pdfplumber, oldalrendereles kepekre, AI-alapu abraelemzes
 - **Tudasbazis kereses**: prototipusban egyszeru keresheto adatbazis; kesobb vektoros kereses a nagyobb szakmai anyaghoz
 
@@ -25,10 +25,11 @@ Az eles rendszer a Vendegkezelo projekthez hasonlo Hetzner-felepitesre keszul:
 - **PostgreSQL nem publikus**, csak a backend eri el helyben vagy belso halozaton.
 - **Caddy** fogadja a webes forgalmat es tovabbitja a megfelelo szolgaltatasnak.
 - **Cloudflare** adja a DNS-t, HTTPS-t, WAF-ot, alap cache-t es kesobb a rate limitet.
-- **Vendegfotok, szemkozeli kepek, oktatasi PDF-ek es renderelt PDF-oldalak** nem keverednek az adatbazisba, hanem fajltarban vannak, az adatbazis csak a fajlok metaadatait es eleresi utjat tarolja.
-- **Backup strategia**: napi `pg_dump` az adatbazisrol, rendszeres fajlmentes a feltoltott kepekrol es tudastar anyagokrol, havi Hetzner snapshot.
+- **Oktatasi PDF-ek, renderelt PDF-oldalak, exportok es kis thumbnail elonezetek** nem keverednek az adatbazisba, hanem fajltarban vannak, az adatbazis csak a fajlok metaadatait es eleresi utjat tarolja.
+- **Vendegfotok** csak az AI elemzes idejere kerulhetnek atmeneti tarhelyre. Az elemzesi folyamat lezarasakor az eredeti teljes arc, szemkozeli es oldal/profil fotok automatikusan torlodnek.
+- **Backup strategia**: napi `pg_dump` az adatbazisrol, rendszeres fajlmentes a tudastar anyagokrol, exportokrol es thumbnail elonezetekrol, havi Hetzner snapshot. Eredeti vendegfotot nem kell es nem szabad tartos backupban orizni.
 
-A Dreamlashes appnal a tarhely fontosabb, mint a Vendegkezelonel, mert sok nagy meretu adat lesz: arc- es szemfotok, elotte/utana kepek, oktatasi PDF-ek, renderelt oldalkepek, AI-kivonatok es lashmap exportok. Ezert az elso eles verzional kulon donteni kell, hogy a fajlok a VPS-en maradjanak-e, vagy kulon objektumtarhelyre keruljenek.
+A Lashio appnal a tarhely fontosabb, mint a Vendegkezelonel, de az MVP tarhelystrategia adatminimalizalasra epul. A nagy eredeti vendegfotok nem maradnak meg; tartosan az adatbazisban levo strukturalt elemzesek, lashmapek, a tudastar anyagok, renderelt PDF-oldalak, exportok es legfeljebb kis thumbnail elonezetek novelik a tarhelyet.
 
 ## Elso Mukodo Workflow
 Az elso korben bizonyitando workflow:
@@ -36,10 +37,11 @@ Az elso korben bizonyitando workflow:
 - vendeg kivalasztasa vagy gyors belso vendeg letrehozasa;
 - teljes arc, szemkozeli es oldal/profil foto feltoltese;
 - AI-alapu styling jellemzok felismerese strukturalt formaban;
+- eredeti feltoltott fotok automatikus torlese az elemzesi folyamat lezarasakor;
 - jovahagyott szakmai tudastar alapjan styling iranyok ajanlasa;
 - az ajanlott styling iranyhoz illo lashmap sablonok rangsorolasa a sablontarbol;
 - valasztott sablon megnyitasa szerkesztheto lashmapkent;
-- lashmap mentese a Dreamlashes vendegprofilhoz.
+- lashmap mentese a Lashio vendegprofilhoz.
 
 Ebben a workflow-ban a sablonvalasztas az alapertelmezett. Szabad AI-lashmap generalas csak kesobbi, ellenorzott bovitmenykent johet, ha a sablontari logika mar megbizhato.
 
@@ -83,7 +85,7 @@ A kinyert elemek strukturalt formatumba kerulnek:
 Minden kinyert elem alapbol **ellenorzesre var** statuszba kerul. Te vagy egy kijelolt szakmai jovahagyo atnezi, javitja, jovahagyja vagy elutasitja. Az eles app csak jovahagyott tudasbazis elemet hasznalhat.
 
 ### 3. AI Styling Elemzes
-A felhasznalo teljes arc fotot, szemkozeli fotot es oldal/profil fotot tolt fel vagy keszit. Az AI elemzi:
+A felhasznalo teljes arc fotot, szemkozeli fotot es oldal/profil fotot tolt fel vagy keszit. Ezek a kepek atmeneti feldolgozasi bemenetek, nem tartos vendegkarton-mellekletek. A felulet roviden jelzi, hogy az eredeti fotok csak az elemzeshez kellenek, utana torlodnek, es nem kerulnek AI trainingbe vagy termekfejlesztesi adatba. Az AI elemzi:
 
 - szemformat
 - szemallast es tavolsagot
@@ -97,8 +99,10 @@ A felhasznalo teljes arc fotot, szemkozeli fotot es oldal/profil fotot tolt fel 
 
 Ha a foto nem eleg eles, rossz szogbol keszult, takarasban van a szem, vagy nem alkalmas szakmai elemzesre, az app uj fotot ker. Melyen ulo szemrol oldal/profil foto nelkul nem adhat magabiztos dontest. Bizonytalan kepbol nem ad magabiztos szakmai dontest.
 
+Az elemzesi folyamat lezarasakor az eredeti feltoltott fotok torlodnek. Tartosan csak a strukturalt elemzes, a szakmai review dontes, a styling/lashmap adatok es szukseg eseten egy kis, metaadatmentes thumbnail maradnak.
+
 ### 4. Styling Ajanlas
-A rendszer a felismert jellemzoket osszeveti a jovahagyott Dreamlashes tudasbazissal. Tobb styling verziot ajanl, peldaul:
+A rendszer a felismert jellemzoket osszeveti a jovahagyott Lashio szakmai tudasbazissal. Tobb styling verziot ajanl, peldaul:
 
 - Doll
 - Cat Eye
@@ -158,15 +162,14 @@ A kesz lashmap vendeghez mentheto. Egy vendeghez tobb lashmap verzio is tartozha
 A vendegprofil tarolja:
 
 - alapadatok
-- teljes arc fotok
-- szemkozeli fotok
-- elotte/utana kepek
 - AI elemzesek
+- dontesi szemforma es review allapot
 - styling ajanlasok
 - mentett lashmapek
 - kedvencek es valasztasok
 - konzultacios jegyzetek
 - allergia, erzekenyseg, preferencia vagy szakmai megjegyzes
+- legfeljebb kis thumbnail elonezetek, eredeti fotok nelkul
 
 ### 8. Styling & Lashmap Tar
 A sablontarban elore letrehozott es sajat sablonok vannak.
@@ -184,8 +187,7 @@ Styling tipus szerinti sablonok:
 
 Szemforma szerinti sablonok:
 
-- laposabb mandula
-- kerekebb mandula
+- mandula szem
 - kerek szem
 - rejtett szemheju
 - melyen ulo
@@ -198,13 +200,15 @@ Szemforma szerinti sablonok:
 - aszimmetrikus szem
 - alacsony szemoldok
 
+A laposabb, szabalyos/normal es kerekebb mandula az AI-felismerest segito altipus, de ugyanarra a mandula szem szakmai szabalyra es sablonlogikara fut vissza.
+
 ### 9. Vendegkezelo SaaS Integracio Kesobb
-Az elso lokalis prototipusban a Dreamlashes ONE sajat belso vendegprofilokat hasznal. Ez szandekos, mert a styling elemzes, lashmap es szakmai jegyzet Dreamlashes-specifikus adat.
+Az elso lokalis prototipusban a Lashio sajat belso vendegprofilokat hasznal. Ez szandekos, mert a styling elemzes, lashmap es szakmai jegyzet Lashio-specifikus adat.
 
 Kesobb a parhuzamosan fejlesztett vendegkezelo SaaS integracioval:
 
 - a vendeg alapadatai atvehetok vagy osszekapcsolhatok;
-- a Dreamlashes vendegprofil tarolhat kulso azonositot, peldaul `external_client_id`;
+- a Lashio vendegprofil tarolhat kulso azonositot, peldaul `external_client_id`;
 - a lashmapek es styling osszefoglalok linkkent vagy rovid metaadatkent visszakerulhetnek a vendegkezelo rendszerbe;
 - a ket rendszer kozotti kapcsolat API-n vagy webhookon keresztul epulhet.
 
@@ -251,10 +255,11 @@ Bizonytalan esetben az AI nem talalgat, hanem jelzi:
 
 ## Adatfolyam
 - Oktatasi PDF-ek -> szoveg + renderelt oldalkepek -> AI elemzes -> ellenorzesre varo szabalyok -> jovahagyott tudasbazis.
-- Felhasznaloi fotok -> AI felismeres -> strukturalt szem- es styling jellemzok -> tudasbazis kereses -> styling ajanlasok.
+- Felhasznaloi fotok -> atmeneti feldolgozas -> AI felismeres -> strukturalt szem- es styling jellemzok -> eredeti fotok torlese -> tudasbazis kereses -> styling ajanlasok.
 - Styling ajanlas -> sablontari lashmap ajanlas -> valasztott sablon masolasa szerkesztheto lashmap adatba -> vizualis kirajzolas -> szerkesztes -> mentes vendeghez.
-- Vendegprofil -> fotok, elemzesek, ajanlott sablonok, lashmapek, jegyzetek es valasztasok.
-- Kesobbi integracio -> Dreamlashes belso vendegprofil es kulso vendegkezelo rekord osszekapcsolasa kulso azonositokkal.
+- Vendegprofil -> strukturalt elemzesek, ajanlott sablonok, lashmapek, jegyzetek, valasztasok es legfeljebb thumbnail elonezetek.
+- Termekfejlesztes -> szemelyhez nem kotheto, aggregalt vagy anonimizalt strukturalt elemzesi/lashmap adatok; vendegfoto nem hasznalhato AI trainingre vagy termekfejlesztesre.
+- Kesobbi integracio -> Lashio belso vendegprofil es kulso vendegkezelo rekord osszekapcsolasa kulso azonositokkal.
 - Elofizetes -> jogosultsagok -> modulok es funkciok elerhetosege.
 
 ## Hibakezeles
@@ -262,5 +267,5 @@ Bizonytalan esetben az AI nem talalgat, hanem jelzi:
 - AI hiba eseten a folyamat ujraprobalhato.
 - Nincs talalat eseten az app sablonokat ajanl, de jelzi, hogy nincs eleg biztos szakmai egyezes.
 - Elofizetesi hiba eseten a felhasznalo ertheto magyar uzenetet kap.
-- Tarhelyhiba eseten a felhasznalo ne veszitsen adatot; a feltoltest ujra lehessen probalni.
-- Szemelyes es vendegfotokat biztonsagosan kell kezelni, mert erzekeny adatnak szamitanak.
+- Tarhelyhiba eseten a felhasznalo ne veszitsen adatot; az atmeneti feltoltest ujra lehessen probalni.
+- Szemelyes adatokat es atmeneti vendegfotokat biztonsagosan kell kezelni. Az eredeti vendegfotok az elemzesi folyamat lezarasakor torlodnek, es nem hasznalhatok AI trainingre vagy termekfejlesztesre.

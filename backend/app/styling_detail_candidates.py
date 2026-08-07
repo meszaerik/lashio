@@ -30,7 +30,7 @@ STYLING_ALIASES: dict[str, tuple[str, ...]] = {
     "anime": ("anime", "tuskes"),
     "eyeliner": ("eyeliner", "tusvonal", "tusos"),
     "sugaras_spiky": ("sugaras", "spiky", "tuskes"),
-    "natur": ("natur", "natural", "termeszetes"),
+    "natur": ("natur", "natural", "természetes"),
 }
 
 STOP_TERMS = {
@@ -40,8 +40,8 @@ STOP_TERMS = {
     "vagy",
     "styling",
     "style",
-    "hatas",
-    "hatasu",
+    "hatás",
+    "hatásu",
     "elosztas",
     "szem",
     "szemforma",
@@ -207,8 +207,8 @@ def _generate_candidate(
         status=KnowledgeItemStatus.PENDING_REVIEW,
         source_quote=_candidate_source_quote(styling, evidence_items),
         review_notes=(
-            "Generalt styling-specifikus jelolt. Csak forrasoldal es szakmai "
-            "tartalom ellenorzese utan hagyd jova, majd linkeld az EyeShapeGuide-hoz."
+            "Generalt styling-specifikus jelolt. Csak forrásoldal es szakmai "
+            "tartalom ellenőrzése utan hagyd jova, majd linkeld az EyeShapeGuide-hoz."
         ),
         metadata=_candidate_metadata(guide, styling, evidence_items, suggested_curls),
     )
@@ -290,35 +290,35 @@ def _candidate_body(
     evidence_lines = _evidence_lines(styling, evidence_items)
     if not evidence_lines:
         evidence_lines = [
-            "Nincs meg kulon stylingnevre illeszkedo linked approved tudaselem; "
+            "Nincs meg külön stylingnevre illeszkedo linked approved tudáselem; "
             "ezt a jeloltet szakmailag ki kell tolteni vagy el kell utasitani."
         ]
 
     curl_text = (
         ", ".join(suggested_curls)
         if suggested_curls
-        else "nincs kulon styling-specifikus iv; a guide-szintu iveket ellenorizd"
+        else "nincs külön styling-specifikus iv; a guide-szintu íveket ellenőrizd"
     )
     safe_guide_curls = _safe_guide_curls(guide)
     guide_curl_text = ", ".join(safe_guide_curls) if safe_guide_curls else "nincs adat"
     guide_parts = [
         f"Szemforma guide: {guide.name_hu}.",
         f"Styling: {styling}.",
-        "Statusz: generalt ellenorzesi jelolt, nem approved szakmai szabaly.",
-        "Styling-specifikus bizonyitek jelolt:",
+        "Statusz: generalt ellenőrzési jelolt, nem approved szakmai szabaly.",
+        "Styling-specifikus bizonyíték jelolt:",
         *[f"- {line}" for line in evidence_lines[:4]],
-        f"Styling-specifikus iv jelolt: {curl_text}.",
-        f"Guide-szintu engedett ivek review-hoz: {guide_curl_text}.",
+        f"Styling-specifikus ív jelolt: {curl_text}.",
+        f"Guide-szintu engedett ívek review-hoz: {guide_curl_text}.",
     ]
     if guide.styling_goal:
         guide_parts.append(f"Guide-szintu cel: {guide.styling_goal}")
     if guide.mapping_direction:
-        guide_parts.append(f"Guide-szintu mapping irany: {guide.mapping_direction}")
+        guide_parts.append(f"Guide-szintu mapping irány: {guide.mapping_direction}")
     if guide.length_logic:
         guide_parts.append(f"Guide-szintu hosszlogika: {guide.length_logic}")
     guide_parts.append(
-        "Review teendo: ellenorizd a forrasoldalt, pontositsd a source_quote mezot, "
-        "es csak valodi styling-specifikus tartalomkent hagyd jova."
+        "Review teendo: ellenőrizd a forrásoldalt, pontosítsd a source_quote mezot, "
+        "es csak valódi styling-specifikus tartalomkent hagyd jova."
     )
     return _truncate_text("\n".join(guide_parts), 1200)
 
@@ -379,8 +379,8 @@ def _refresh_existing_candidate(
             _candidate_body(guide, styling, evidence_items, suggested_curls),
             _candidate_source_quote(styling, evidence_items),
             (
-                "Generalt styling-specifikus jelolt. Csak forrasoldal es szakmai "
-                "tartalom ellenorzese utan hagyd jova, majd linkeld az EyeShapeGuide-hoz."
+                "Generalt styling-specifikus jelolt. Csak forrásoldal es szakmai "
+                "tartalom ellenőrzése utan hagyd jova, majd linkeld az EyeShapeGuide-hoz."
             ),
             json.dumps(
                 _candidate_metadata(guide, styling, evidence_items, suggested_curls),

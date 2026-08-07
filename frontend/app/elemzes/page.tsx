@@ -6,7 +6,7 @@ import { EyePhotoAnalysisForm } from "./EyePhotoAnalysisForm";
 import { EyePhotoValidationReport } from "./EyePhotoValidationReport";
 
 export const metadata: Metadata = {
-  title: "Elemzes",
+  title: "Elemzés",
 };
 
 export default function AnalysisPage() {
@@ -17,8 +17,8 @@ export default function AnalysisPage() {
           <ArrowLeft aria-hidden="true" size={21} strokeWidth={2} />
         </Link>
         <div>
-          <p className="eyebrow">Fotoelemzes</p>
-          <h1 id="analysis-title">Elemzes</h1>
+          <p className="eyebrow">Fotóelemzés</p>
+          <h1 id="analysis-title">Elemzés</h1>
         </div>
         <div className="admin-count">
           <Camera aria-hidden="true" size={18} strokeWidth={2} />
@@ -29,10 +29,10 @@ export default function AnalysisPage() {
       <section className="analysis-intro" aria-label="Szakmai validalas">
         <ShieldCheck aria-hidden="true" size={22} strokeWidth={2} />
         <div>
-          <h2>AI javaslat, szakmai jovahagyassal</h2>
+          <h2>AI javaslat, szakmai jóváhagyással</h2>
           <p>
-            A szemforma itt csak feltetelezett cimke. Styling donteshez a
-            jovahagyott vagy javitott elemzes lesz hasznalhato.
+            A szemforma itt csak feltetelezett címke. Styling döntéshez a
+            jóváhagyott vagy javított elemzés lesz használható.
           </p>
         </div>
       </section>
@@ -40,7 +40,7 @@ export default function AnalysisPage() {
       <Suspense
         fallback={
           <div className="review-editor analysis-form" aria-live="polite">
-            Elemzes felulet betoltese...
+            Elemzés felulet betöltése...
           </div>
         }
       >

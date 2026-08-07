@@ -61,24 +61,24 @@ type ValidationReport = {
 };
 
 const reviewStatusLabels: Record<ReviewStatus, string> = {
-  pending_review: "Ellenorzesre var",
-  approved: "Jovahagyva",
-  corrected: "Javitva",
-  rejected: "Elutasitva",
+  pending_review: "Ellenőrzésre vár",
+  approved: "Jóváhagyva",
+  corrected: "Javítva",
+  rejected: "Elutasítva",
 };
 
 const decisionBasisLabels: Record<string, string> = {
-  human_approved: "AI javaslat jovahagyva",
-  human_corrected: "Emberi javitas",
-  high_confidence_unreviewed: "Magas bizonyossagu, de nem review-zott",
-  pending_review: "Review-re var",
-  rejected: "Elutasitva",
-  needs_new_photo: "Uj foto kell",
-  missing_eye_shape: "Hianyzo dontesi szemforma",
+  human_approved: "AI javaslat jóváhagyva",
+  human_corrected: "Emberi javítás",
+  high_confidence_unreviewed: "Magas bizonyosságú, de nem review-zott",
+  pending_review: "Review-re vár",
+  rejected: "Elutasítva",
+  needs_new_photo: "Új fotó kell",
+  missing_eye_shape: "Hiányzó döntési szemforma",
 };
 
 export function EyePhotoValidationReport() {
-  const [workspaceId, setWorkspaceId] = useState("1");
+  const workspaceId = "1";
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -90,12 +90,13 @@ export function EyePhotoValidationReport() {
     }
     const summary = report.summary;
     return [
-      ["Osszes", summary.total_analyses],
-      ["Review-re var", summary.pending_review_count],
-      ["Javitott", summary.corrected_count],
-      ["Uj foto", summary.needs_new_photo_count],
+      ["Összes", summary.total_analyses],
+      ["Jóváhagyva", summary.approved_count],
+      ["Review-re vár", summary.pending_review_count],
+      ["Javítva", summary.corrected_count],
+      ["Új fotó", summary.needs_new_photo_count],
       ["Styling indulhat", summary.can_start_styling_count],
-      ["AI/ember elteres", summary.ai_human_mismatch_count],
+      ["AI/ember eltérés", summary.ai_human_mismatch_count],
     ] as const;
   }, [report]);
 
@@ -107,7 +108,7 @@ export function EyePhotoValidationReport() {
     }
 
     setIsLoading(true);
-    setMessage("Validacios riport frissitese...");
+    setMessage("Validációs riport frissítése...");
     try {
       const response = await fetch(
         buildClientApiUrl(
@@ -117,15 +118,19 @@ export function EyePhotoValidationReport() {
       );
       if (!response.ok) {
         setMessage(await readApiError(response));
+        setReport(null);
         return;
       }
       const result = (await response.json()) as ValidationReport;
       setReport(result);
       setMessage(
         result.summary.total_analyses > 0
-          ? "Validacios riport frissitve."
-          : "Meg nincs fotoelemzes ehhez a workspace-hez.",
+          ? "Validációs riport frissítve."
+          : "Még nincs fotóelemzés ehhez a workspace-hez.",
       );
+    } catch {
+      setReport(null);
+      setMessage("A validációs riport frissítése nem sikerült. Ellenőrizd a backend kapcsolatot.");
     } finally {
       setIsLoading(false);
     }
@@ -153,19 +158,19 @@ export function EyePhotoValidationReport() {
         },
       }),
     );
-    setMessage(`#${item.analysis_id} elemzes megnyitasa fent...`);
+    setMessage(`#${item.analysis_id} elemzés megnyitasa fent...`);
   }
 
   async function deleteAnalysis(item: ValidationItem) {
     const confirmed = window.confirm(
-      `Toroljem a #${item.analysis_id} elemzest? Ez a muvelet nem vonhato vissza.`,
+      `Toroljem a #${item.analysis_id} elemzést? Ez a művelet nem vonhato vissza.`,
     );
     if (!confirmed) {
       return;
     }
 
     setDeletingAnalysisId(item.analysis_id);
-    setMessage(`#${item.analysis_id} elemzes torlese...`);
+    setMessage(`#${item.analysis_id} elemzés törlése...`);
     try {
       const response = await fetch(
         buildClientApiUrl(
@@ -187,42 +192,45 @@ export function EyePhotoValidationReport() {
         }),
       );
       await refreshReport(String(item.workspace_id));
-      setMessage(`#${item.analysis_id} elemzes torolve.`);
+      setMessage(`#${item.analysis_id} elemzés törölve.`);
     } finally {
       setDeletingAnalysisId(null);
     }
   }
 
   return (
-    <section className="validation-panel" aria-label="Fotoelemzes validacios riport">
+    <section className="validation-panel" aria-label="Fotóelemzés validációs riport">
       <div className="validation-header">
         <div>
-          <span className="knowledge-status">Validacio</span>
-          <h2>Fotoelemzes riport</h2>
+          <span className="knowledge-status">Validáció</span>
+          <h2>Fotóelemzés riport</h2>
         </div>
         <BarChart3 aria-hidden="true" size={22} strokeWidth={2} />
       </div>
 
       <div className="validation-controls">
-        <label className="review-field">
-          <span>Workspace ID</span>
-          <input
-            inputMode="numeric"
-            min="1"
-            onChange={(event) => setWorkspaceId(event.target.value)}
-            type="number"
-            value={workspaceId}
-          />
-        </label>
         <button
           className="review-action-button review-action-primary"
           disabled={isLoading}
           onClick={() => void refreshReport()}
           type="button"
         >
-          <RefreshCw aria-hidden="true" size={17} strokeWidth={2} />
-          Frissites
+          <RefreshCw
+            aria-hidden="true"
+            className={isLoading ? "is-spinning" : undefined}
+            size={17}
+            strokeWidth={2}
+          />
+          {isLoading ? "Frissítés..." : "Frissítés"}
         </button>
+        {message ? (
+          <p
+            aria-live="polite"
+            className={isReportErrorMessage(message) ? "review-message error" : "review-message"}
+          >
+            {message}
+          </p>
+        ) : null}
       </div>
 
       {report ? (
@@ -240,7 +248,7 @@ export function EyePhotoValidationReport() {
             <CheckCircle2 aria-hidden="true" size={18} strokeWidth={2} />
             <div>
               <strong>
-                Atlagos bizonyossag:{" "}
+                Átlagos bizonyosság:{" "}
                 {report.summary.average_confidence === null ||
                 report.summary.average_confidence === undefined
                   ? "nincs adat"
@@ -248,7 +256,7 @@ export function EyePhotoValidationReport() {
               </strong>
               <span>
                 Blokkolt: {report.summary.blocked_count} | warningos:{" "}
-                {report.summary.warning_analysis_count} | ovatos fallback:{" "}
+                {report.summary.warning_analysis_count} | óvatos fallback:{" "}
                 {report.summary.high_confidence_unreviewed_count}
               </span>
             </div>
@@ -265,12 +273,12 @@ export function EyePhotoValidationReport() {
                       </span>
                       {item.needs_new_photo ? (
                         <span className="knowledge-status status-rejected">
-                          Uj foto kell
+                          Új fotó kell
                         </span>
                       ) : null}
                       {item.ai_human_mismatch ? (
                         <span className="knowledge-status status-needs_revision">
-                          AI/ember elteres
+                          AI/ember eltérés
                         </span>
                       ) : null}
                     </div>
@@ -290,16 +298,16 @@ export function EyePhotoValidationReport() {
                     </div>
                     <div>
                       <dt>Emberi</dt>
-                      <dd>{item.human_corrected_eye_shape ?? "nincs javitas"}</dd>
+                      <dd>{item.human_corrected_eye_shape ?? "nincs javítás"}</dd>
                     </div>
                     <div>
-                      <dt>Dontesi</dt>
-                      <dd>{item.effective_eye_shape ?? "nem hasznalhato"}</dd>
+                      <dt>Döntési</dt>
+                      <dd>{item.effective_eye_shape ?? "nem használható"}</dd>
                     </div>
                     <div>
-                      <dt>Jelzes</dt>
+                      <dt>Jelzés</dt>
                       <dd>
-                        {item.warning_count} warning, {item.retake_reason_count} ujrafoto ok
+                        {item.warning_count} warning, {item.retake_reason_count} újrafotó ok
                       </dd>
                     </div>
                   </dl>
@@ -317,7 +325,7 @@ export function EyePhotoValidationReport() {
                       type="button"
                     >
                       <Eye aria-hidden="true" size={17} strokeWidth={2} />
-                      Megnyitas
+                      Megnyitás
                     </button>
                     <button
                       className="review-action-button review-action-danger"
@@ -326,7 +334,7 @@ export function EyePhotoValidationReport() {
                       type="button"
                     >
                       <Trash2 aria-hidden="true" size={17} strokeWidth={2} />
-                      {deletingAnalysisId === item.analysis_id ? "Torles..." : "Torles"}
+                      {deletingAnalysisId === item.analysis_id ? "Törlés..." : "Törlés"}
                     </button>
                   </div>
                 </article>
@@ -334,25 +342,29 @@ export function EyePhotoValidationReport() {
             ) : (
               <div className="source-preview-empty validation-empty">
                 <AlertTriangle aria-hidden="true" size={26} strokeWidth={2} />
-                <p>Meg nincs validalhato fotoelemzes.</p>
+                <p>Még nincs validálható fotóelemzés.</p>
               </div>
             )}
           </div>
         </>
       ) : null}
 
-      {message ? (
-        <p className={message.includes("hiba") ? "review-message error" : "review-message"}>
-          {message}
-        </p>
-      ) : null}
     </section>
   );
 }
 
 function formatConfidence(confidence?: number | null): string {
   if (confidence === null || confidence === undefined) {
-    return "nincs bizonyossag";
+    return "nincs bizonyosság";
   }
   return `${Math.round(confidence * 100)}%`;
+}
+
+function isReportErrorMessage(message: string): boolean {
+  const normalized = message.toLocaleLowerCase("hu-HU");
+  return (
+    normalized.includes("hiba") ||
+    normalized.includes("nem sikerült") ||
+    normalized.includes("nem válaszol")
+  );
 }

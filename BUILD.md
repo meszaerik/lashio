@@ -1,7 +1,7 @@
-# Dreamlashes ONE - Epitesi Utmutato
+# Lashio - Epitesi Utmutato
 
 ## Hogyan Hasznald Ezt A Dokumentumot
-Ez a fajl lepesrol lepesre leirja, hogyan epul fel a Dreamlashes ONE. Minden lepes egy onallo feladat: elvegezzuk, teszteljuk, es csak utana lepunk tovabb.
+Ez a fajl lepesrol lepesre leirja, hogyan epul fel a Lashio. Minden lepes egy onallo feladat: elvegezzuk, teszteljuk, es csak utana lepunk tovabb.
 
 A sorrend szandekosan ugy keszult, hogy eloszor a szakmai mag bizonyuljon mukodokepesnek: PDF-ek, styling abrak, tudasbazis, jovahagyas, lashmap logika. Az elofizeteses SaaS resz csak akkor jon, ha ez a mag mar megbizhato.
 
@@ -47,7 +47,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Alap layout es mobil viewport beallitasa
 - [x] Ures dashboard oldal megjelenitese
 
-**Ellenorzes**: a frontend elindul, telefon meretu nezetben megjelenik egy ures Dreamlashes ONE dashboard.
+**Ellenorzes**: a frontend elindul, telefon meretu nezetben megjelenik egy ures Lashio dashboard.
 
 ### 1.4 Lokalis adatbazis es alap modellek
 - [x] SQLite adatbazis helyenek kijelolese: `data/dreamlashes.sqlite3`
@@ -196,6 +196,15 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 
 **Ellenorzes**: a fotoelemzes nem tekinti vegleges igazsagnak az AI szemforma-cimket, es szakember altal javithato/jovahagyhato dontesi bemenetet ad.
 
+### 4.3b Adatminimalista fotokezeles
+- [ ] Eredeti teljes arc, szemkozeli es oldal/profil fotok automatikus torlese az elemzesi folyamat lezarasakor
+- [ ] Kis, metaadatmentes thumbnail generalasa az elemzes/vendegprofil elonezetehez
+- [ ] Vendegfoto fajlnev, EXIF/GPS es eszkozmetaadat ne maradjon tartos elemzesi vagy tanulasi adatban
+- [ ] Vendegfoto ne legyen felhasznalhato AI trainingre, sajat modell tanitasara vagy termekfejlesztesre
+- [ ] Szemelyhez nem kotheto, aggregalt vagy anonimizalt strukturalt elemzesi/lashmap jelzesek elokeszitese kesobbi rendszerjavitashoz
+
+**Ellenorzes**: az elemzesi folyamat lezarasakor az eredeti kepfajlok eltunnek a tartos tarhelyrol, a vendegprofilon csak strukturalt elemzes, lashmap adat es legfeljebb kis thumbnail marad.
+
 ### 4.4 Styling ajanlas jovahagyott tudasbol
 - [x] Szemforma utmutato admin reteg: EyeShapeGuide adatmodell, CRUD, approved tudaselem kapcsolas
 - [x] Felismert szemjellemzok osszevetese jovahagyott szabalyokkal
@@ -235,9 +244,9 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 
 ## 5. Fazis: Mobil Webapp Felulet
 
-### 5.1 Dreamlashes design rendszer
+### 5.1 Lashio design rendszer
 - [ ] Vilagos es sotet tema beallitasa
-- [ ] Dreamlashes zold paletta alkalmazasa
+- [ ] Lashio zold paletta alkalmazasa
 - [ ] Tipografia es spacing beallitasa
 - [ ] Lucide ikonok hasznalata
 - [ ] Also mobil navigacio
@@ -276,12 +285,12 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [x] Vendeg adatlap
 - [x] Vendegkezelo integracios mezok: `external_source`, `external_client_id`, `external_salon_id`, `integration_status`, `last_synced_at`
 - [x] Azonos nevu vendegek engedese, mert a kesobbi osszemosas kulso ID / telefon / email alapjan tortenik
-- [x] Fotok listaja
 - [x] AI elemzesek listaja
 - [x] Lashmapek listaja
 - [x] Jegyzetek
+- [ ] Elemzesekhez tartozo kis thumbnail elonezetek listaja, eredeti fotok letoltese nelkul
 
-**Ellenorzes**: egy vendeghez tobb lashmap es tobb foto mentheto.
+**Ellenorzes**: egy vendeghez tobb lashmap es tobb strukturalt elemzes mentheto; eredeti fotok nem maradnak meg tartos vendegkarton-mellekletkent.
 
 ### 5.6 Styling & Lashmap Tar
 - [ ] Styling szerinti szurok
@@ -317,10 +326,13 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 ### 6.3 Biztonsagi es adatkezelesi ellenorzes
 - [ ] API kulcs nincs frontendben
 - [ ] Feltoltott fotok nem kerulnek gitbe
+- [ ] Az elemzesi folyamat lezarasakor az eredeti vendegfotok automatikusan torlodnek
+- [ ] Vendegfoto nem kerul AI trainingbe vagy termekfejlesztesi adatba
+- [ ] Aggregalt/anonimizalt rendszerjavitasi adatok nem tartalmaznak nevet, kontaktadatot, vendegazonositot, fajlnevet vagy pontos timestampet
 - [ ] `.env` nincs gitben
-- [ ] Vendegadatok exportalhatoak vagy torolhetoek kesobbi GDPR igenyekhez
+- [ ] Vendegadatok, strukturalt elemzesek, lashmapek es thumbnail elonezetek exportalhatoak vagy torolhetoek kesobbi GDPR igenyekhez
 
-**Ellenorzes**: nincs secret vagy erzekeny foto a verziozott fajlok kozott.
+**Ellenorzes**: nincs secret vagy erzekeny foto a verziozott fajlok kozott, es nincs tartos eredeti vendegfoto-archivum.
 
 ## 7. Fazis: Eles SaaS Elokeszites
 
@@ -336,7 +348,7 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [ ] `docs/deployment.md` reszletes Hetzner terv
 - [ ] Caddy reverse proxy konfiguracio
 - [ ] Cloudflare DNS/SSL/WAF iranyelvek
-- [ ] Backup terv: adatbazis es fajlok
+- [ ] Backup terv: adatbazis, tudastar fajlok, exportok es thumbnail elonezetek; eredeti vendegfotok nelkul
 - [ ] Snapshot terv
 
 **Ellenorzes**: egy fejleszto a deployment dokumentum alapjan fel tudja allitani az eles kornyezetet.
@@ -351,13 +363,13 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 **Ellenorzes**: a rendszer meg tudja kulonboztetni az egyeni es szalon fiokot, es tud elofizetesi statuszt tarolni.
 
 ### 7.4 Vendegkezelo SaaS integracio elokeszitese
-- [ ] Dreamlashes `Client` rekord opcionalis kulso azonositoinak veglegesitese: `external_source`, `external_client_id`
+- [ ] Lashio `Client` rekord opcionalis kulso azonositoinak veglegesitese: `external_source`, `external_client_id`
 - [ ] Eldonteni, melyik rendszer az igazsagforras az alap vendegadatokra
-- [ ] Minimalis integracios szerzodes dokumentalasa: vendeg import/linkeles, Dreamlashes lashmap link visszaadasa, utolso styling metaadat
+- [ ] Minimalis integracios szerzodes dokumentalasa: vendeg import/linkeles, Lashio lashmap link visszaadasa, utolso styling metaadat
 - [ ] API vagy webhook irany kivalasztasa a vendegkezelo SaaS aktualis architekturaja alapjan
 - [ ] Integracios hiba es szetkapcsolas viselkedesenek leirasa
 
-**Ellenorzes**: a Dreamlashes belso vendegprofil onalloan mukodik, de kesobb egyertelmuen osszekotheto a vendegkezelo SaaS rekordjaival.
+**Ellenorzes**: a Lashio belso vendegprofil onalloan mukodik, de kesobb egyertelmuen osszekotheto a vendegkezelo SaaS rekordjaival.
 
 ## 8. Fazis: Vegso Csiszolas
 
@@ -388,4 +400,4 @@ OpenAI API kulcs nem kerulhet gitbe, `.env` fajlba vagy chatbe. A backend indito
 - [ ] Vendeghez mentes mukodik
 - [ ] Alap dashboard es modulok mukodnek
 
-**Ellenorzes**: a Dreamlashes ONE elso prototipusa vegigmutathato egy valodi szakmai demon.
+**Ellenorzes**: a Lashio elso prototipusa vegigmutathato egy valodi szakmai demon.

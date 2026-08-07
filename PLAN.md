@@ -1,7 +1,7 @@
-# Dreamlashes ONE - Implementacios Terv
+# Lashio - Implementacios Terv
 
 ## Projekt Attekintes
-A Dreamlashes ONE egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. A rendszer teljes arc, szemkozeli es oldal/profil fotok alapjan styling ajanlasokat es szerkesztheto lashmapeket keszit.
+A Lashio egy mobilra optimalizalt, elofizeteses webapp muszempilla szakembereknek es szalonoknak. A rendszer teljes arc, szemkozeli es oldal/profil fotok alapjan styling ajanlasokat es szerkesztheto lashmapeket keszit.
 
 A termek legfontosabb erteke nem az altalanos AI-tudas, hanem a Dreamlashes oktatasi anyagokbol epitett, melyen elemzett es emberileg jovahagyott szakmai tudasbazis. Emiatt az elso fejlesztesi cel nem az elofizetes vagy a latvanyos app, hanem a szakmai mag bizonyitasa: PDF-ek, abrak, styling logika, lashmap szabalyok es jovahagyasi folyamat.
 
@@ -33,13 +33,16 @@ Az elso fejlesztesi kor tudatosan nem probal mindent egyszerre megoldani.
 - Nincs szabadon chatelo AI asszisztens, amig a szakmai dontesi motor nincs validalva.
 - A PDF-ekbol kinyert szabalyok nem kerulhetnek eles tudasbazisba emberi jovahagyas nelkul.
 - A lashmap ajanlo elso korben sablonvalaszto: az AI styling jellemzoket es indoklast ad, majd elore elkeszitett lashmap sablonokat rangsorol.
-- A parhuzamos vendegkezelo SaaS integracio nem blokkolja az MVP-t; a Dreamlashes belso vendegprofilja kesobb kulso azonositokkal kapcsolhato ossze.
+- A parhuzamos vendegkezelo SaaS integracio nem blokkolja az MVP-t; a Lashio belso vendegprofilja kesobb kulso azonositokkal kapcsolhato ossze.
+- Eredeti vendegfoto nem marad meg tartosan: az elemzesi folyamat lezarasakor automatikusan torlodik. Tartosan csak strukturalt elemzes, lashmap, jegyzet es legfeljebb kis thumbnail marad.
+- Vendegfoto nem hasznalhato AI trainingre vagy termekfejlesztesre; termekjavitasra csak szemelyhez nem kotheto, aggregalt vagy anonimizalt strukturalt elemzesi/lashmap adatok hasznalhatok.
 
 ## Aktualis MVP Cel
 Az elso valoban bemutathato workflow:
 
-- vendeg kivalasztasa vagy letrehozasa a Dreamlashes belso vendegtaraban;
+- vendeg kivalasztasa vagy letrehozasa a Lashio belso vendegtaraban;
 - fotok feltoltese es AI styling felismeres;
+- eredeti fotok automatikus torlese az elemzesi folyamat lezarasakor;
 - jovahagyott tudastar alapjan styling ajanlas;
 - elore elkeszitett lashmap sablonok ajanlasa a sablontarbol;
 - valasztott sablon szerkesztese;
@@ -95,7 +98,7 @@ Dreamlashes_ONE/
 │   └── tests/                       # Frontend tesztek kesobb
 ├── data/                            # Lokalis fejlesztoi adatok
 │   ├── dreamlashes.sqlite3          # Lokalis SQLite adatbazis
-│   ├── uploads/                     # Feltoltott tesztfotok
+│   ├── uploads/                     # Atmeneti feltoltott tesztfotok es thumbnail elonezetek
 │   ├── rendered-pages/              # PDF oldalak renderelt kepei
 │   └── exports/                     # Lashmap exportok
 ├── knowledge/                       # Tudasbazis forras es kinyert anyag
@@ -119,13 +122,14 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 ### Vendegprofil
 - **Client**: nev, email/telefon opcionalisan, megjegyzes, letrehozas datuma, kesobbi integraciohoz opcionalis `external_source`, `external_client_id`, `external_salon_id`, `integration_status` es `last_synced_at`
 - A `name` nem lehet technikai egyedisegi kulcs, mert a vendegkezelo rendszerben is telefon/email vagy kulso rekordazonosito alapjan tortenik a vendeg ujrahasznositasa.
-- **ClientPhoto**: vendeg, fajl utvonal, tipus: teljes arc / szemkozeli / oldal-profil / elotte / utana, metaadatok
+- **ClientPhoto / AnalysisPhoto**: vendeg, tipus: teljes arc / szemkozeli / oldal-profil / elotte / utana, atmeneti eredeti fajl utvonal az elemzes idejere, opcionalis thumbnail utvonal es metaadatok. Az elemzesi folyamat lezarasakor az eredeti fajl nem marad meg tartosan.
 - **ClientNote**: konzultacios jegyzet, allergia, erzekenyseg, preferencia
 
 ### AI Elemzes
-- **AnalysisSession**: vendeg, feltoltott fotok, statusz, AI bizonyossagi szint
+- **AnalysisSession**: vendeg, atmeneti feltoltott fotok, statusz, AI bizonyossagi szint, foto cleanup allapot
 - **DetectedEyeFeatures**: szemforma, szemallas, szemhej, szemzug irany, szemoldok, orbitalis melyseg oldal/profil fotobol, pillaallomany becsles
 - **StylingRecommendation**: ajanlott styling neve, indoklas, vendegbarat magyarazat, figyelmeztetesek, kapcsolodo tudasbazis szabalyok, ajanlott lashmap sablonok
+- **AggregatedLearningSignal**: szemelyhez nem kotheto, aggregalt vagy anonimizalt szakmai jelzesek a rendszer javitasara, peldaul AI javaslat kontra emberi javitas, styling valasztas, lashmap zona/hossz/iv mintak es ujrafoto okok. Vendegfoto, nev, kontaktadat, fajlnev, pontos timestamp es vendegazonosito nem kerulhet bele.
 
 ### Lashmap
 - **Lashmap**: nev, vendeg, styling tipus, verzio, jegyzet, forras: AI / sablon / kezi
@@ -134,7 +138,7 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 
 ### Kulso Vendegkezelo Kapcsolat Kesobb
 - **ExternalClientLink** vagy a `Client` opcionalis mezoi: kulso rendszer neve, kulso vendegazonosito, utolso szinkron ideje, kapcsolat statusza.
-- A jelenlegi vendegkezelo app `salon_id` + `phone`, majd `email` alapjan keresi a meglevo vendegrekordot; ezt a Dreamlashes kesobbi osszemosasi logikajanak is kovetnie kell.
+- A jelenlegi vendegkezelo app `salon_id` + `phone`, majd `email` alapjan keresi a meglevo vendegrekordot; ezt a Lashio kesobbi osszemosasi logikajanak is kovetnie kell.
 - Az elso MVP-ben eleg a mezok es adatmodell iranyanak kijelolese; valodi API szinkron csak akkor jon, ha a vendegkezelo SaaS oldali API is stabil.
 
 ### Oktatasi Tudasbazis
@@ -176,12 +180,13 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 - PDF oldalkepek es szovegek AI-alapu elemzese strukturalt kimenettel.
 - Styling szabalyok es lashmap mintak kinyerese ellenorzesre.
 - Demo fotoelemzes strukturalt kimenettel.
+- Eredeti vendegfotok automatikus torlese az elemzesi folyamat lezarasakor, opcionalis kis thumbnail generalasaval.
 - Styling ajanlas jovahagyott tudasbazis alapjan.
 - Lashmap sablonajanlas jovahagyott tudastar es sablon metaadatok alapjan.
 - Kesobbi bovitmenykent strukturalt lashmap generalas, ha a sablonvalaszto workflow mar validalt.
 
 ### 5. Fazis: Mobil Webapp Felulet
-- Dreamlashes zoldes design rendszer.
+- Lashio zoldes design rendszer.
 - Vilagos es sotet mod.
 - Fooldal / Dashboard.
 - AI Styling Elemzes kepernyo.
@@ -216,6 +221,7 @@ Az elso lokalis prototipusban ez egyszerusitett lehet, akar demo felhasznaloval.
 - A PDF/abra feldolgozasnal minden AI eredmeny emberi jovahagyasra var.
 - API kulcs, token, jelszo es barmilyen secret nem kerulhet frontendbe vagy gitbe.
 - A felhasznaloi es vendegfotok erzekeny adatnak szamitanak.
+- Eredeti vendegfotot csak atmeneti feldolgozasi fajlkent kezelunk, es nem hasznalunk AI trainingre vagy termekfejlesztesre.
 - Minden fontos dontest dokumentalunk az `AGENTS.md`, `PLAN.md` vagy `BUILD.md` fajlokban.
 
 ## Elso MVP Sikerkriterium

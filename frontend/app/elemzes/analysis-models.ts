@@ -17,6 +17,13 @@ export type StylingType =
 
 export type EyePhotoFeatureSet = {
   ai_suggested_eye_shape: string;
+  primary_eye_shape?: string | null;
+  eye_shape_category?: string | null;
+  almond_variant?: string | null;
+  secondary_traits?: string[];
+  eye_distance_category?: string | null;
+  eyelid_category?: string | null;
+  eye_depth_category?: string | null;
   eye_spacing: string;
   outer_corner_direction: string;
   eyelid_state: string;
@@ -58,6 +65,7 @@ export type AnalysisResponse = {
   side_profile_photo_id?: number | null;
   features: EyePhotoFeatureSet;
   warnings: string[];
+  styling_recommendation?: StylingRecommendationResponse | null;
 };
 
 export type ReviewResponse = {
@@ -91,6 +99,8 @@ export type StylingRecommendationOption = {
   rationale: string;
   guest_explanation: string;
   recommended_curls: string[];
+  conditional_curls?: string[];
+  avoid_curls?: string[];
   length_logic?: string | null;
   mapping_direction?: string | null;
   preferred_effect?: string | null;
@@ -112,6 +122,7 @@ export type StylingRecommendationResponse = {
   recommended_stylings: string[];
   avoid_stylings: string[];
   recommended_curls: string[];
+  conditional_curls?: string[];
   avoid_curls: string[];
   length_logic?: string | null;
   mapping_direction?: string | null;
@@ -146,6 +157,7 @@ export type LashmapTemplateRecommendationOption = {
   template_name: string;
   styling_type: StylingType;
   eye_shape_type: string;
+  eye_distance_type: string;
   rationale: string;
   guest_explanation: string;
   warnings: string[];
@@ -205,19 +217,19 @@ export type AnalysisDeletedEventDetail = {
 };
 
 export const reviewStatusLabels: Record<ReviewStatus, string> = {
-  pending_review: "Ellenorzesre var",
-  approved: "Jovahagyva",
-  corrected: "Javitva",
-  rejected: "Elutasitva",
+  pending_review: "Ellenőrzésre vár",
+  approved: "Jóváhagyva",
+  corrected: "Javítva",
+  rejected: "Elutasítva",
 };
 
 export const recommendationStatusLabels: Record<
   StylingRecommendationStatus,
   string
 > = {
-  ready: "Ajanlas kesz",
-  caution: "Ovatos ajanlas",
-  fallback: "Ovatos fallback",
+  ready: "Ajánlás kész",
+  caution: "Óvatos ajánlás",
+  fallback: "Óvatos fallback",
   blocked: "Blokkolva",
 };
 
@@ -225,9 +237,9 @@ export const templateRecommendationStatusLabels: Record<
   LashmapTemplateRecommendationStatus,
   string
 > = {
-  ready: "Sablonajanlas kesz",
-  caution: "Ovatos sablonajanlas",
-  fallback: "Ovatos fallback",
+  ready: "Sablonajánlás kész",
+  caution: "Óvatos sablonajánlás",
+  fallback: "Óvatos fallback",
   blocked: "Blokkolva",
 };
 

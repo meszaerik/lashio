@@ -14,8 +14,11 @@ import {
   EyeShapeGuide,
   EyeShapeGuideStatus,
   curlOptions,
+  guideCategoryForEyeShapeType,
+  guideCategoryLabelForEyeShapeType,
   guideStatusLabelByValue,
   guideStatusOptions,
+  guideTypeLabelForCategory,
   knowledgeTypeLabelByValue,
   listToMultiline,
   multilineToList,
@@ -76,7 +79,7 @@ export function EyeShapeGuideEditor({
   const [reviewNotes, setReviewNotes] = useState(guide.review_notes ?? "");
   const [selectedKnowledgeItemId, setSelectedKnowledgeItemId] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [message, setMessage] = useState("Mentesre kesz.");
+  const [message, setMessage] = useState("Mentésre kész.");
   const [isError, setIsError] = useState(false);
 
   useEffect(() => {
@@ -106,7 +109,7 @@ export function EyeShapeGuideEditor({
     setWarnings(listToMultiline(guide.warnings));
     setReviewNotes(guide.review_notes ?? "");
     setSelectedKnowledgeItemId("");
-    setMessage("Mentesre kesz.");
+    setMessage("Mentésre kész.");
     setIsError(false);
   }, [guide]);
 
@@ -118,6 +121,9 @@ export function EyeShapeGuideEditor({
     () => approvedKnowledgeItems.filter((item) => !linkedKnowledgeIds.has(item.id)),
     [approvedKnowledgeItems, linkedKnowledgeIds],
   );
+  const guideCategory = guideCategoryForEyeShapeType(eyeShapeType);
+  const guideCategoryLabel = guideCategoryLabelForEyeShapeType(eyeShapeType);
+  const guideTypeLabel = guideTypeLabelForCategory(guideCategory);
 
   useEffect(() => {
     if (
@@ -141,7 +147,7 @@ export function EyeShapeGuideEditor({
 
     if (!nextName || !nextSlug || !nextType) {
       setIsError(true);
-      setMessage("A nev, slug es eye_shape_type kotelezo.");
+      setMessage("A név, slug és típus kitöltése kötelező.");
       return;
     }
 
@@ -153,7 +159,7 @@ export function EyeShapeGuideEditor({
 
     setIsSaving(true);
     setIsError(false);
-    setMessage("Mentes folyamatban...");
+    setMessage("Mentés folyamatban...");
 
     try {
       const response = await fetch(
@@ -185,17 +191,17 @@ export function EyeShapeGuideEditor({
 
       if (!response.ok) {
         setIsError(true);
-        setMessage(`API valasz: ${response.status}`);
+        setMessage(`API válasz: ${response.status}`);
         return;
       }
 
       const updated = (await response.json()) as EyeShapeGuide;
       setCurrentGuide(updated);
-      setMessage("Modositasok mentve.");
+      setMessage("Módosítások mentve.");
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -205,13 +211,13 @@ export function EyeShapeGuideEditor({
     const knowledgeItemId = Number.parseInt(selectedKnowledgeItemId, 10);
     if (!Number.isInteger(knowledgeItemId) || knowledgeItemId < 1) {
       setIsError(true);
-      setMessage("Valassz jovahagyott tudaselemet.");
+      setMessage("Válassz jóváhagyott tudáselemet.");
       return;
     }
 
     setIsSaving(true);
     setIsError(false);
-    setMessage("Forras linkelese folyamatban...");
+    setMessage("Forrás linkelése folyamatban...");
 
     try {
       const response = await fetch(
@@ -227,17 +233,17 @@ export function EyeShapeGuideEditor({
 
       if (!response.ok) {
         setIsError(true);
-        setMessage(`API valasz: ${response.status}`);
+        setMessage(`API válasz: ${response.status}`);
         return;
       }
 
       const updated = (await response.json()) as EyeShapeGuide;
       setCurrentGuide(updated);
-      setMessage("Approved tudaselem kapcsolva.");
+      setMessage("Approved tudáselem kapcsolva.");
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -246,7 +252,7 @@ export function EyeShapeGuideEditor({
   async function unlinkKnowledgeItem(knowledgeItemId: number) {
     setIsSaving(true);
     setIsError(false);
-    setMessage("Forras link torlese folyamatban...");
+    setMessage("Forrás link törlése folyamatban...");
 
     try {
       const response = await fetch(
@@ -259,17 +265,17 @@ export function EyeShapeGuideEditor({
 
       if (!response.ok) {
         setIsError(true);
-        setMessage(`API valasz: ${response.status}`);
+        setMessage(`API válasz: ${response.status}`);
         return;
       }
 
       const updated = (await response.json()) as EyeShapeGuide;
       setCurrentGuide(updated);
-      setMessage("Forras link torolve.");
+      setMessage("Forrás link törölve.");
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -304,13 +310,13 @@ export function EyeShapeGuideEditor({
   }
 
   async function deleteGuide() {
-    if (!window.confirm(`Torolheto ez az utmutato: ${currentGuide.name_hu}?`)) {
+    if (!window.confirm(`Törölhető ez az útmutató: ${currentGuide.name_hu}?`)) {
       return;
     }
 
     setIsSaving(true);
     setIsError(false);
-    setMessage("Torles folyamatban...");
+    setMessage("Törlés folyamatban...");
 
     try {
       const response = await fetch(
@@ -320,7 +326,7 @@ export function EyeShapeGuideEditor({
 
       if (!response.ok) {
         setIsError(true);
-        setMessage(`API valasz: ${response.status}`);
+        setMessage(`API válasz: ${response.status}`);
         return;
       }
 
@@ -328,7 +334,7 @@ export function EyeShapeGuideEditor({
       router.refresh();
     } catch {
       setIsError(true);
-      setMessage("A backend jelenleg nem valaszol.");
+      setMessage("A backend jelenleg nem válaszol.");
     } finally {
       setIsSaving(false);
     }
@@ -341,11 +347,12 @@ export function EyeShapeGuideEditor({
           <span className={`knowledge-status status-${status}`}>
             {guideStatusLabelByValue[status]}
           </span>
+          <span className="knowledge-category">{guideCategoryLabel}</span>
           <span className="knowledge-type">{currentGuide.slug}</span>
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-name-hu">Magyar nev</label>
+          <label htmlFor="guide-name-hu">Magyar név</label>
           <input
             id="guide-name-hu"
             onChange={(event) => setNameHu(event.target.value)}
@@ -363,7 +370,7 @@ export function EyeShapeGuideEditor({
             />
           </div>
           <div className="review-field">
-            <label htmlFor="guide-eye-shape-type">Eye shape type</label>
+            <label htmlFor="guide-eye-shape-type">{guideTypeLabel}</label>
             <input
               id="guide-eye-shape-type"
               onChange={(event) => setEyeShapeType(event.target.value)}
@@ -373,7 +380,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-status">Statusz</label>
+          <label htmlFor="guide-status">Státusz</label>
           <select
             className="analysis-select"
             id="guide-status"
@@ -389,7 +396,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-recognition-notes">Hogyan ismerheto fel</label>
+          <label htmlFor="guide-recognition-notes">Hogyan ismerhető fel</label>
           <textarea
             id="guide-recognition-notes"
             onChange={(event) => setRecognitionNotes(event.target.value)}
@@ -398,7 +405,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-styling-goal">Styling cel</label>
+          <label htmlFor="guide-styling-goal">Styling cél</label>
           <textarea
             className="short-textarea"
             id="guide-styling-goal"
@@ -409,7 +416,7 @@ export function EyeShapeGuideEditor({
 
         <div className="guide-editor-two-column">
           <MultiChoicePicker
-            legend="Ajanlott stylingok"
+            legend="Ajánlott stylingok"
             name="guide-recommended-stylings"
             disabledValues={avoidStylings}
             onChange={updateRecommendedStylings}
@@ -417,7 +424,7 @@ export function EyeShapeGuideEditor({
             value={recommendedStylings}
           />
           <MultiChoicePicker
-            legend="Kerulendo stylingok"
+            legend="Kerülendő stylingok"
             name="guide-avoid-stylings"
             disabledValues={recommendedStylings}
             onChange={updateAvoidStylings}
@@ -428,7 +435,7 @@ export function EyeShapeGuideEditor({
 
         <div className="guide-editor-two-column">
           <MultiChoicePicker
-            legend="Ajanlott ivek"
+            legend="Ajánlott ívek"
             name="guide-recommended-curls"
             disabledValues={avoidCurls}
             onChange={updateRecommendedCurls}
@@ -436,7 +443,7 @@ export function EyeShapeGuideEditor({
             value={recommendedCurls}
           />
           <MultiChoicePicker
-            legend="Kerulendo ivek"
+            legend="Kerülendő ívek"
             name="guide-avoid-curls"
             disabledValues={recommendedCurls}
             onChange={updateAvoidCurls}
@@ -446,7 +453,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-length-logic">Meretlogika / hossz elosztas</label>
+          <label htmlFor="guide-length-logic">Méretlogika / hossz elosztás</label>
           <textarea
             id="guide-length-logic"
             onChange={(event) => setLengthLogic(event.target.value)}
@@ -455,7 +462,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-mapping-direction">Epitesi irany es hangsuly</label>
+          <label htmlFor="guide-mapping-direction">Építési irány és hangsúly</label>
           <textarea
             id="guide-mapping-direction"
             onChange={(event) => setMappingDirection(event.target.value)}
@@ -464,7 +471,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-preferred-effect">Elonyben reszesitett hatas</label>
+          <label htmlFor="guide-preferred-effect">Előnyben részesített hatás</label>
           <textarea
             className="short-textarea"
             id="guide-preferred-effect"
@@ -474,7 +481,7 @@ export function EyeShapeGuideEditor({
         </div>
 
         <div className="review-field">
-          <label htmlFor="guide-warnings">Figyelmeztetesek</label>
+          <label htmlFor="guide-warnings">Figyelmeztetések</label>
           <textarea
             className="short-textarea"
             id="guide-warnings"
@@ -500,7 +507,7 @@ export function EyeShapeGuideEditor({
             type="submit"
           >
             <Save aria-hidden="true" size={17} strokeWidth={1.9} />
-            Mentes
+            Mentés
           </button>
           <button
             className="review-action-button review-action-reject"
@@ -509,7 +516,7 @@ export function EyeShapeGuideEditor({
             type="button"
           >
             <Trash2 aria-hidden="true" size={17} strokeWidth={1.9} />
-            Torles
+            Törlés
           </button>
         </div>
 
@@ -522,14 +529,14 @@ export function EyeShapeGuideEditor({
         <div className="source-preview-topline">
           <LinkIcon aria-hidden="true" size={19} strokeWidth={1.9} />
           <div className="source-preview-title">
-            <strong>Kapcsolt approved tudaselemek</strong>
-            <span>{currentGuide.linked_knowledge_items.length} forraselem</span>
+            <strong>Kapcsolt approved tudáselemek</strong>
+            <span>{currentGuide.linked_knowledge_items.length} forráselem</span>
           </div>
         </div>
 
         <form className="approved-search-form guide-source-search">
           <label className="approved-search-field" htmlFor="guide-knowledge-q">
-            <span>Approved kereses</span>
+            <span>Approved keresés</span>
             <input
               defaultValue={knowledgeQuery ?? ""}
               id="guide-knowledge-q"
@@ -538,7 +545,7 @@ export function EyeShapeGuideEditor({
             />
           </label>
           <button className="approved-search-action" type="submit">
-            Kereses
+            Keresés
           </button>
         </form>
 
@@ -550,7 +557,7 @@ export function EyeShapeGuideEditor({
             value={selectedKnowledgeItemId}
           >
             {availableKnowledgeItems.length === 0 ? (
-              <option value="">Nincs valaszthato approved elem</option>
+              <option value="">Nincs választható approved elem</option>
             ) : (
               availableKnowledgeItems.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -566,13 +573,13 @@ export function EyeShapeGuideEditor({
             type="button"
           >
             <LinkIcon aria-hidden="true" size={17} strokeWidth={1.9} />
-            Kapcsolas
+            Kapcsolás
           </button>
         </div>
 
         {currentGuide.linked_knowledge_items.length === 0 ? (
           <div className="source-preview-empty guide-source-empty">
-            <p>Nincs kapcsolt approved tudaselem.</p>
+            <p>Nincs kapcsolt approved tudáselem.</p>
           </div>
         ) : (
           <div className="guide-linked-list">
@@ -597,7 +604,7 @@ export function EyeShapeGuideEditor({
                   type="button"
                 >
                   <Unlink aria-hidden="true" size={16} strokeWidth={1.9} />
-                  Link torlese
+                  Link törlése
                 </button>
               </article>
             ))}
@@ -676,7 +683,7 @@ function MultiChoicePicker({
               key={option.value}
               title={
                 isDisabled
-                  ? "Mar a masik listaban ki van valasztva."
+                  ? "Már a másik listában ki van választva."
                   : undefined
               }
             >

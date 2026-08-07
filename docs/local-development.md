@@ -1,14 +1,14 @@
-# Dreamlashes ONE - Local Development
+# Lashio - Local Development
 
 Ez a projekt jelenlegi, bevalt lokalis inditasi rendje. Ezt hasznald minden uj fejlesztoi session elejen.
 
 ## Portok
 
 - Frontend: `http://127.0.0.1:3002`
-- DreamLashes backend: `http://127.0.0.1:8010`
+- Lashio backend: `http://127.0.0.1:8010`
 - Elemzes oldal: `http://127.0.0.1:3002/elemzes`
 
-Ne hasznald a `8000` portot DreamLashes backendhez. A gepen masik lokalis app is foglalhatja vagy ujraindithatja azt a portot.
+Ne hasznald a `8000` portot Lashio backendhez. A gepen masik lokalis app is foglalhatja vagy ujraindithatja azt a portot.
 
 ## Secret kezeles
 
@@ -34,6 +34,7 @@ A script:
 - nem irja ki a kulcsot;
 - indulaskor lefuttatja az adatbazis sema frissiteset demo adat feluliras nelkul;
 - `OPENAI_EYE_PHOTO_ANALYSIS_MODEL=gpt-5.5` modellel indul;
+- `OPENAI_EYE_PHOTO_TIMEOUT_SECONDS=90` timeouttal futtatja a tobbkepes fotoelemzest;
 - alapbol `127.0.0.1:8010` porton inditja a FastAPI backendet.
 
 Sikeres indulasnal ilyesmit kell latni:
@@ -75,6 +76,8 @@ Korlatozasok:
 - melyen ulo szem megitelesehez az oldal/profil foto kotelezo a szakmai validacios korben;
 - a frontend kozvetlenul a `8010` backendnek kuldi a foto feltoltest;
 - a Next dev szerver `32mb` proxy limitet hasznal, de a foto feltoltesnel nem erre tamaszkodunk.
+- Termekdontes: az eredeti vendegfotok nem maradnak meg tartosan. A kovetkezo adatkezelesi implementacios feladat az elemzesi folyamat lezarasakor torteno automatikus eredeti-foto torles es a kis, metaadatmentes thumbnail elonezet.
+- Vendegfoto nem hasznalhato AI trainingre, sajat modell tanitasara vagy termekfejlesztesre; fejleszteshez csak szemelyhez nem kotheto, aggregalt vagy anonimizalt strukturalt elemzesi/lashmap adatok hasznalhatok.
 
 ## Review workflow
 
@@ -111,7 +114,7 @@ Frontend:
 open http://127.0.0.1:3002/elemzes
 ```
 
-Ha a `8000` porton kapsz valaszt, az nem feltetlenul DreamLashes. A DreamLashes backend celportja jelenleg `8010`.
+Ha a `8000` porton kapsz valaszt, az nem feltetlenul Lashio. A Lashio backend celportja jelenleg `8010`.
 
 ## PDF tudaselem batch kinyeres
 

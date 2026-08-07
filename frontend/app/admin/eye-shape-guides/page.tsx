@@ -4,10 +4,12 @@ import {
   BookOpenCheck,
   CheckCircle2,
   CircleDot,
+  Eye,
   FileText,
   ListFilter,
   Plus,
   RotateCcw,
+  Ruler,
   Search,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -18,11 +20,13 @@ import {
   EyeShapeGuideStatus,
   EyeShapeGuideSummary,
   buildApiUrl,
+  guideCategoryForEyeShapeType,
+  guideCategoryLabelForEyeShapeType,
   guideStatusLabelByValue,
 } from "@/lib/eye-shape-guides";
 
 export const metadata: Metadata = {
-  title: "Szemforma utmutatok",
+  title: "Szemforma, szemtávolság, szemhéj és szemmélység útmutatók",
 };
 
 type SearchParams = {
@@ -41,9 +45,21 @@ type StatusOption = {
 };
 
 const statusOptions: StatusOption[] = [
-  { value: "draft", label: "Vazlat", Icon: CircleDot },
-  { value: "needs_revision", label: "Javitando", Icon: RotateCcw },
-  { value: "approved", label: "Jovahagyva", Icon: CheckCircle2 },
+  { value: "draft", label: "Vázlat", Icon: CircleDot },
+  { value: "needs_revision", label: "Javítandó", Icon: RotateCcw },
+  { value: "approved", label: "Jóváhagyva", Icon: CheckCircle2 },
+];
+
+const almondVariantGuideSlugs = new Set([
+  "flat_almond",
+  "normal_almond",
+  "round_almond",
+]);
+
+const almondVariantLabels = [
+  "laposabb",
+  "szabályos/normál",
+  "kerekebb",
 ];
 
 export default async function EyeShapeGuideAdminPage({
@@ -53,6 +69,19 @@ export default async function EyeShapeGuideAdminPage({
   const activeStatus = parseStatus(firstParam(params.status));
   const query = normalizeQuery(firstParam(params.q));
   const { guides, error } = await fetchEyeShapeGuides(activeStatus, query);
+  const visibleGuides = guides.filter((guide) => !isAlmondVariantGuide(guide));
+  const eyeShapeGuides = visibleGuides.filter(
+    (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "eye_shape",
+  );
+  const eyeDistanceGuides = visibleGuides.filter(
+    (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "eye_distance",
+  );
+  const eyelidGuides = visibleGuides.filter(
+    (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "eyelid",
+  );
+  const eyeDepthGuides = visibleGuides.filter(
+    (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "eye_depth",
+  );
 
   function filterHref(next: {
     status?: EyeShapeGuideStatus | null;
@@ -78,31 +107,33 @@ export default async function EyeShapeGuideAdminPage({
           <ArrowLeft aria-hidden="true" size={19} strokeWidth={1.9} />
         </Link>
         <div>
-          <p className="eyebrow">Szemforma utmutatok</p>
-          <h1 id="eye-shape-guides-title">EyeShapeGuide admin</h1>
+          <p className="eyebrow">Szakmai útmutatók</p>
+          <h1 id="eye-shape-guides-title">
+            Szemforma, szemtávolság, szemhéj és szemmélység
+          </h1>
         </div>
-        <div className="admin-count" aria-label="Talalatok">
-          <strong>{guides.length}</strong>
-          <span>guide</span>
+        <div className="admin-count" aria-label="Találatok">
+          <strong>{visibleGuides.length}</strong>
+          <span>útmutató</span>
         </div>
       </header>
 
-      <section className="guide-admin-actions" aria-label="Szemforma utmutato muveletek">
+      <section className="guide-admin-actions" aria-label="Útmutató műveletek">
         <Link className="review-action-button review-action-primary" href="/admin/eye-shape-guides/new">
           <Plus aria-hidden="true" size={17} strokeWidth={1.9} />
-          Uj utmutato
+          Új útmutató
         </Link>
         <Link className="review-action-button" href="/admin/knowledge">
           <BookOpenCheck aria-hidden="true" size={17} strokeWidth={1.9} />
-          Jovahagyott tudastar
+          Jóváhagyott tudástár
         </Link>
       </section>
 
-      <section className="admin-filter-band" aria-label="Szemforma utmutato szurok">
+      <section className="admin-filter-band" aria-label="Útmutató szűrők">
         <div className="filter-group">
           <div className="filter-heading">
             <ListFilter aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>Statusz</span>
+            <span>Státusz</span>
           </div>
           <div className="filter-scroll">
             <Link
@@ -110,7 +141,7 @@ export default async function EyeShapeGuideAdminPage({
               className="filter-chip"
               href={filterHref({ status: null })}
             >
-              Osszes
+              Összes
             </Link>
             {statusOptions.map(({ value, label, Icon }) => (
               <Link
@@ -129,22 +160,22 @@ export default async function EyeShapeGuideAdminPage({
         <form className="approved-search-form guide-search-form">
           {activeStatus ? <input name="status" type="hidden" value={activeStatus} /> : null}
           <label className="approved-search-field" htmlFor="guide-q">
-            <span>Kereses</span>
+            <span>Keresés</span>
             <input
               defaultValue={query ?? ""}
               id="guide-q"
               name="q"
-              placeholder="Szemforma, slug vagy styling cel"
+              placeholder="Szemforma, szemtávolság, szemhéj, szemmélység, slug vagy styling cél"
               type="search"
             />
           </label>
           <button className="approved-search-action" type="submit">
             <Search aria-hidden="true" size={17} strokeWidth={1.9} />
-            Kereses
+            Keresés
           </button>
           <Link className="approved-search-reset" href={filterHref({ q: null })}>
             <RotateCcw aria-hidden="true" size={16} strokeWidth={1.9} />
-            Torles
+            Törlés
           </Link>
         </form>
       </section>
@@ -152,41 +183,121 @@ export default async function EyeShapeGuideAdminPage({
       {error ? (
         <section className="admin-empty-state" aria-live="polite">
           <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Backend kapcsolat nem elerheto</h2>
+          <h2>Backend kapcsolat nem elérhető</h2>
           <p>{error}</p>
         </section>
-      ) : guides.length === 0 ? (
+      ) : visibleGuides.length === 0 ? (
         <section className="admin-empty-state" aria-live="polite">
           <FileText aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Nincs szemforma utmutato</h2>
-          <p>Modositsd a keresest vagy hozz letre uj utmutatot.</p>
+          <h2>Nincs útmutató</h2>
+          <p>Módosítsd a keresést vagy hozz létre új útmutatót.</p>
         </section>
       ) : (
-        <section className="guide-list" aria-label="Szemforma utmutatok">
-          {guides.map((guide) => (
-            <Link
-              className="guide-card"
-              href={`/admin/eye-shape-guides/${guide.id}`}
-              key={guide.id}
-            >
-              <div className="guide-card-topline">
-                <span className={`knowledge-status status-${guide.status}`}>
-                  {guideStatusLabelByValue[guide.status]}
-                </span>
-                <span className="knowledge-type">{guide.slug}</span>
-              </div>
-              <h2>{guide.name_hu}</h2>
-              <p>{guide.styling_goal ?? "Meg kitoltendo szakmai vazlat."}</p>
-              <div className="guide-card-meta">
-                <span>{guide.linked_knowledge_item_count} approved forraselem</span>
-                <span>{sourcePageSummary(guide)}</span>
-              </div>
-            </Link>
-          ))}
-        </section>
+        <div className="guide-group-stack">
+          {eyeShapeGuides.length > 0 ? (
+            <GuideGroup
+              guides={eyeShapeGuides}
+              icon="eye"
+              title="Szemformák"
+            />
+          ) : null}
+
+          {eyeDistanceGuides.length > 0 ? (
+            <GuideGroup
+              guides={eyeDistanceGuides}
+              icon="ruler"
+              title="Szemtávolság"
+            />
+          ) : null}
+
+          {eyelidGuides.length > 0 ? (
+            <GuideGroup
+              guides={eyelidGuides}
+              icon="eyelid"
+              title="Szemhéj"
+            />
+          ) : null}
+
+          {eyeDepthGuides.length > 0 ? (
+            <GuideGroup
+              guides={eyeDepthGuides}
+              icon="eye_depth"
+              title="Szemmélység"
+            />
+          ) : null}
+        </div>
       )}
     </main>
   );
+}
+
+function GuideGroup({
+  guides,
+  icon,
+  title,
+}: {
+  guides: EyeShapeGuideSummary[];
+  icon: "eye" | "ruler" | "eyelid" | "eye_depth";
+  title: string;
+}) {
+  const Icon = icon === "ruler" ? Ruler : Eye;
+
+  return (
+    <section className="guide-group-section" aria-label={title}>
+      <div className="guide-group-heading">
+        <Icon aria-hidden="true" size={18} strokeWidth={1.9} />
+        <h2>{title}</h2>
+        <span>{guides.length} útmutató</span>
+      </div>
+
+      <div className="guide-list">
+        {guides.map((guide) => (
+          <Link
+            className="guide-card"
+            href={`/admin/eye-shape-guides/${guide.id}`}
+            key={guide.id}
+          >
+            <div className="guide-card-topline">
+              <span className={`knowledge-status status-${guide.status}`}>
+                {guideStatusLabelByValue[guide.status]}
+              </span>
+              <span className="knowledge-category">
+                {guideCategoryLabelForEyeShapeType(guide.eye_shape_type)}
+              </span>
+              <span className="knowledge-type">{guide.slug}</span>
+            </div>
+            <h2>{guide.name_hu}</h2>
+            <p>{guide.styling_goal ?? "Még kitöltendő szakmai vázlat."}</p>
+            {isAlmondGuide(guide) ? (
+              <div className="guide-almond-variants" aria-label="Mandula felismerési altípusok">
+                <span>Felismerési altípusok</span>
+                <div>
+                  {almondVariantLabels.map((label) => (
+                    <small key={label}>{label}</small>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="guide-card-meta">
+              <span>{guide.linked_knowledge_item_count} approved forráselem</span>
+              <span>{sourcePageSummary(guide)}</span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function isAlmondVariantGuide(guide: EyeShapeGuideSummary): boolean {
+  return (
+    almondVariantGuideSlugs.has(guide.slug) ||
+    almondVariantGuideSlugs.has(guide.eye_shape_type)
+  );
+}
+
+function isAlmondGuide(guide: EyeShapeGuideSummary): boolean {
+  return guide.slug === "almond" || guide.eye_shape_type === "almond";
 }
 
 async function fetchEyeShapeGuides(
@@ -206,7 +317,7 @@ async function fetchEyeShapeGuides(
     if (!response.ok) {
       return {
         guides: [],
-        error: `API valasz: ${response.status}`,
+        error: `API válasz: ${response.status}`,
       };
     }
     const guides = (await response.json()) as EyeShapeGuideSummary[];
@@ -214,7 +325,7 @@ async function fetchEyeShapeGuides(
   } catch {
     return {
       guides: [],
-      error: "A FastAPI backend jelenleg nem valaszol.",
+      error: "A FastAPI backend jelenleg nem válaszol.",
     };
   }
 }
@@ -236,7 +347,7 @@ function parseStatus(value: string | undefined): EyeShapeGuideStatus | undefined
 
 function sourcePageSummary(guide: EyeShapeGuideSummary): string {
   if (guide.source_pages.length === 0) {
-    return "Nincs forrasoldal link";
+    return "Nincs forrásoldal link";
   }
   const firstPage = guide.source_pages[0];
   const firstPageLabel = `${firstPage.source_document_name}, ${firstPage.source_page}. oldal`;

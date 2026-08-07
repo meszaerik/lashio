@@ -29,6 +29,7 @@ MODEL_TOKEN_PRICES_USD_PER_1M: dict[str, ModelTokenPrice] = {
 AI_FEATURE_CREDIT_COSTS: dict[AIUsageFeature, int] = {
     AIUsageFeature.SMOKE_TEST: 0,
     AIUsageFeature.PDF_PAGE_ANALYSIS: 2,
+    AIUsageFeature.EYE_PHOTO_ROLE_VALIDATION: 0,
     AIUsageFeature.EYE_PHOTO_ANALYSIS: 2,
     AIUsageFeature.STYLING_RECOMMENDATION: 1,
     AIUsageFeature.LASHMAP_GENERATION: 1,

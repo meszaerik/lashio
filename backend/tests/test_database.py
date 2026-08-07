@@ -32,6 +32,7 @@ from app.knowledge import (
 from app.lashmaps import create_lashmap, get_lashmap, list_lashmaps, update_lashmap
 from app.main import create_app
 from app.models import (
+    EyeDistanceType,
     EyeShapeGuideStatus,
     EyeShapeGuideUpdate,
     EyeShapeType,
@@ -48,7 +49,10 @@ from app.models import (
     SourceDocumentStatus,
     StylingType,
 )
-from app.templates import list_lashmap_templates
+from app.templates import get_lashmap_template, list_lashmap_templates
+
+
+EXPECTED_BUILTIN_TEMPLATE_COUNT = 70
 
 
 def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> None:
@@ -84,7 +88,7 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
             JOIN workspaces ON workspaces.id = clients.workspace_id
             WHERE clients.name = ?
             """,
-            ("Demo Vendeg",),
+            ("Demo Vendég",),
         ).fetchone()
         counts = table_counts(connection)
         demo_extracted_items = list_extracted_knowledge_items(connection)
@@ -94,7 +98,7 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
     finally:
         connection.close()
 
-    expected_template_count = len(StylingType) * len(EyeShapeType)
+    expected_template_count = EXPECTED_BUILTIN_TEMPLATE_COUNT
     assert demo_user["name"] == "Demo Szakember"
     assert demo_client["workspace_name"] == "Dreamlashes Demo Studio"
     assert counts["users"] == 1
@@ -102,25 +106,44 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
     assert counts["lashmaps"] == 1
     assert counts["knowledge_items"] == 1
     assert counts["lashmap_templates"] == expected_template_count
-    assert counts["eye_shape_guides"] == 11
+    assert counts["eye_shape_guides"] == 16
     assert counts["eye_shape_guide_knowledge_links"] == 0
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
     assert counts["extracted_knowledge_items"] == 5
     assert len(lashmap_templates) == expected_template_count
-    assert len(eye_shape_guides) == 11
+    assert all(
+        template.eye_shape_type != EyeShapeType.ASYMMETRIC
+        for template in lashmap_templates
+    )
+    assert all(
+        template.eye_shape_type not in {EyeShapeType.CLOSE_SET, EyeShapeType.WIDE_SET}
+        for template in lashmap_templates
+    )
+    assert {template.eye_distance_type for template in lashmap_templates} == {
+        EyeDistanceType.CLOSE_SET,
+        EyeDistanceType.NORMAL,
+        EyeDistanceType.WIDE_SET,
+    }
+    assert len(eye_shape_guides) == 16
     assert {guide.slug for guide in eye_shape_guides} >= {
         "wide_set",
         "close_set",
+        "normal",
+        "normal_eyelid",
+        "normal_depth",
         "almond",
         "upturned",
+        "hooded",
+        "low_brow",
     }
     assert lashmap_templates[0].is_builtin is True
     assert lashmap_templates[0].metadata == {
         "seed": "built_in_template_catalog",
-        "version": 2,
+        "version": 4,
         "manual_review_required": True,
+        "symmetry_policy": "templates_are_symmetric_starting_points",
     }
     assert len(lashmap_templates[0].zones) == 4
     assert lashmap_templates[0].zones[0].start_percent == 0
@@ -159,8 +182,8 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["workspaces"] == 1
     assert counts["clients"] == 1
     assert counts["lashmaps"] == 1
-    assert counts["lashmap_templates"] == len(StylingType) * len(EyeShapeType)
-    assert counts["eye_shape_guides"] == 11
+    assert counts["lashmap_templates"] == EXPECTED_BUILTIN_TEMPLATE_COUNT
+    assert counts["eye_shape_guides"] == 16
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
@@ -260,18 +283,18 @@ def test_eye_shape_guides_save_fields_and_link_only_approved_items(tmp_path: Pat
             connection,
             wide_set_guide.id,
             EyeShapeGuideUpdate(
-                recognition_notes="A ket szem kozotti tavolsag lathatoan nagyobb.",
+                recognition_notes="A ket szem kozotti távolság láthatóan nagyobb.",
                 styling_goal="Optikailag kozeliteni kell a tekintetet.",
                 recommended_stylings=["Squirrel", "Doll"],
-                avoid_stylings=["eros kulso Cat Eye"],
+                avoid_stylings=["eros külső Cat Eye"],
                 recommended_curls=["C", "CC"],
-                avoid_curls=["tul eros kulso D"],
-                length_logic="A hossz ne fusson ki tul erosen a kulso sarokra.",
-                mapping_direction="Belso es kozepso zona kapjon tobb hangsulyt.",
-                preferred_effect="kozelito, harmonizalo hatas",
-                warnings=["Ne szelesitse tovabb optikailag a szemallast."],
+                avoid_curls=["túl eros külső D"],
+                length_logic="A hossz ne fusson ki túl erosen a külső sarokra.",
+                mapping_direction="Belső es középso zóna kapjön tobb hangsulyt.",
+                preferred_effect="közelítő, harmonizalo hatás",
+                warnings=["Ne szélesítse tovabb optikailag a szemállást."],
                 status=EyeShapeGuideStatus.NEEDS_REVISION,
-                review_notes="Elso szakmai vaz, forraslink ellenorzes utan jovahagyhato.",
+                review_notes="Első szakmai vaz, forráslink ellenőrzés utan jóváhagyható.",
             ),
         )
         linked = add_eye_shape_guide_knowledge_link(
@@ -296,7 +319,7 @@ def test_eye_shape_guides_save_fields_and_link_only_approved_items(tmp_path: Pat
 
     assert updated.status == EyeShapeGuideStatus.NEEDS_REVISION
     assert updated.recommended_stylings == ["Squirrel", "Doll"]
-    assert updated.warnings == ["Ne szelesitse tovabb optikailag a szemallast."]
+    assert updated.warnings == ["Ne szélesítse tovabb optikailag a szemállást."]
     assert [item.id for item in linked.linked_knowledge_items] == [approved_item.id]
     assert [page.model_dump() for page in linked.source_pages] == [
         {
@@ -362,7 +385,7 @@ def test_eye_shape_guides_api_crud_and_linking(tmp_path: Path, monkeypatch) -> N
         get_settings.cache_clear()
 
     assert list_response.status_code == 200
-    assert len(list_response.json()) == 11
+    assert len(list_response.json()) == 16
     assert create_response.status_code == 201
     assert created["slug"] == "test_shape"
     assert patch_response.status_code == 200
@@ -425,17 +448,64 @@ def test_list_lashmap_templates_filters_by_styling_and_eye_shape(tmp_path: Path)
             styling_type=StylingType.CAT_EYE,
             eye_shape_type=EyeShapeType.ROUND,
         )
+        close_set_templates = list_lashmap_templates(
+            connection,
+            styling_type=StylingType.CAT_EYE,
+            eye_shape_type=EyeShapeType.ROUND,
+            eye_distance_type=EyeDistanceType.CLOSE_SET,
+        )
+        wide_set_templates = list_lashmap_templates(
+            connection,
+            styling_type=StylingType.CAT_EYE,
+            eye_shape_type=EyeShapeType.ROUND,
+            eye_distance_type=EyeDistanceType.WIDE_SET,
+        )
+        normal_templates = list_lashmap_templates(
+            connection,
+            styling_type=StylingType.CAT_EYE,
+            eye_shape_type=EyeShapeType.ROUND,
+            eye_distance_type=EyeDistanceType.NORMAL,
+        )
+        almond_templates = list_lashmap_templates(
+            connection,
+            styling_type=StylingType.CAT_EYE,
+            eye_shape_type=EyeShapeType.ALMOND,
+            eye_distance_type=EyeDistanceType.NORMAL,
+        )
+        asymmetric_templates = list_lashmap_templates(
+            connection,
+            eye_shape_type=EyeShapeType.ASYMMETRIC,
+        )
     finally:
         connection.close()
 
-    assert len(cat_eye_templates) == len(EyeShapeType)
+    assert len(cat_eye_templates) == 6
     assert {template.styling_type for template in cat_eye_templates} == {StylingType.CAT_EYE}
-    assert len(round_eye_templates) == len(StylingType)
+    assert len(round_eye_templates) == 6
     assert {template.eye_shape_type for template in round_eye_templates} == {EyeShapeType.ROUND}
-    assert len(combined_templates) == 1
-    assert combined_templates[0].name == "Cat Eye - kerek"
-    assert combined_templates[0].styling_type == StylingType.CAT_EYE
-    assert combined_templates[0].eye_shape_type == EyeShapeType.ROUND
+    assert len(combined_templates) == 2
+    assert {template.eye_distance_type for template in combined_templates} == {
+        EyeDistanceType.CLOSE_SET,
+        EyeDistanceType.NORMAL,
+    }
+    assert len(close_set_templates) == 1
+    assert len(normal_templates) == 1
+    assert len(almond_templates) == 1
+    assert wide_set_templates == []
+    assert asymmetric_templates == []
+    assert close_set_templates[0].name == "Cat Eye - kerek - közel ülő"
+    assert close_set_templates[0].styling_type == StylingType.CAT_EYE
+    assert close_set_templates[0].eye_shape_type == EyeShapeType.ROUND
+    assert close_set_templates[0].eye_distance_type == EyeDistanceType.CLOSE_SET
+    assert normal_templates[0].name == "Cat Eye - kerek - normál"
+    assert normal_templates[0].styling_type == StylingType.CAT_EYE
+    assert normal_templates[0].eye_shape_type == EyeShapeType.ROUND
+    assert normal_templates[0].eye_distance_type == EyeDistanceType.NORMAL
+    assert (
+        almond_templates[0].name
+        == "Cat Eye - mandula - normál"
+    )
+    assert almond_templates[0].eye_shape_type == EyeShapeType.ALMOND
 
 
 def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> None:
@@ -450,7 +520,8 @@ def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> Non
             "/templates/lashmaps",
             params={
                 "styling_type": StylingType.EYELINER.value,
-                "eye_shape_type": EyeShapeType.HOODED.value,
+                "eye_shape_type": EyeShapeType.ROUND.value,
+                "eye_distance_type": EyeDistanceType.CLOSE_SET.value,
             },
         )
     finally:
@@ -460,16 +531,19 @@ def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> Non
     payload = response.json()
     assert len(payload) == 1
     template = payload[0]
-    assert template["name"] == "Eyeliner - rejtett szemheju"
+    assert template["name"] == "Eyeliner - kerek - közel ülő"
     assert template["styling_type"] == "eyeliner"
-    assert template["eye_shape_type"] == "hooded"
+    assert template["eye_shape_type"] == "round"
+    assert template["eye_distance_type"] == "close_set"
     assert template["map_notes"] == (
-        "Technikai indulo zonavaz. Kezi szakmai sablonfinomitas szukseges."
+        "Szimmetrikus sablon. Bal-jobb eltérés csak konkrét vendég "
+        "lashmap szerkesztésekor kerüljön bele."
     )
     assert template["metadata"] == {
         "manual_review_required": True,
         "seed": "built_in_template_catalog",
-        "version": 2,
+        "symmetry_policy": "templates_are_symmetric_starting_points",
+        "version": 4,
     }
     assert len(template["zones"]) == 4
     assert template["zones"][0]["start_percent"] == 0
@@ -477,6 +551,62 @@ def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> Non
     assert "manual_review_required" in template["recommendation_tags"]
     assert template["is_asymmetric"] is False
     assert template["left_zones"] is None
+
+
+def test_lashmap_template_api_updates_builtin_template_and_preserves_manual_edit(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        list_response = client.get(
+            "/templates/lashmaps",
+            params={
+                "styling_type": StylingType.CAT_EYE.value,
+                "eye_shape_type": EyeShapeType.ROUND.value,
+                "eye_distance_type": EyeDistanceType.CLOSE_SET.value,
+            },
+        )
+        assert list_response.status_code == 200
+        template = list_response.json()[0]
+        zones = template["zones"]
+        zones[0]["length_mm"] = 9
+
+        response = client.patch(
+            f"/templates/lashmaps/{template['id']}",
+            json={
+                "name": "Fő Cat Eye - kerek próba",
+                "map_notes": "Kézzel finomított fő sablon.",
+                "zones": zones,
+            },
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["name"] == "Fő Cat Eye - kerek próba"
+    assert payload["map_notes"] == "Kézzel finomított fő sablon."
+    assert payload["zones"][0]["length_mm"] == 9
+    assert payload["metadata"]["manual_template_edit"] is True
+    assert payload["metadata"]["manual_template_edit_source"] == "template_editor"
+
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    connection = connect(database_url)
+    try:
+        preserved_template = get_lashmap_template(connection, int(template["id"]))
+    finally:
+        connection.close()
+
+    assert preserved_template.name == "Fő Cat Eye - kerek próba"
+    assert preserved_template.map_notes == "Kézzel finomított fő sablon."
+    assert preserved_template.zones[0].length_mm == 9
+    assert preserved_template.metadata["manual_template_edit"] is True
 
 
 def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> None:
@@ -492,7 +622,7 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
             JOIN workspaces ON workspaces.id = clients.workspace_id
             WHERE clients.name = ?
             """,
-            ("Demo Vendeg",),
+            ("Demo Vendég",),
         ).fetchone()
         payload = LashmapCreate(
             workspace_id=int(demo_context["workspace_id"]),
@@ -500,11 +630,11 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
             name="Mentett Wet lashmap",
             styling_type=StylingType.WET,
             source=LashmapSource.MANUAL,
-            notes="Kezzel rogzitett teszt lashmap.",
+            notes="Kezzel rögzített teszt lashmap.",
             zones=[
                 {
                     "zone_index": 1,
-                    "name": "1. zona",
+                    "name": "1. zóna",
                     "start_percent": 0,
                     "end_percent": 25,
                     "length_mm": 8,
@@ -512,7 +642,7 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
                 },
                 {
                     "zone_index": 2,
-                    "name": "2. zona",
+                    "name": "2. zóna",
                     "start_percent": 25,
                     "end_percent": 50,
                     "length_mm": 10,
@@ -520,7 +650,7 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
                 },
                 {
                     "zone_index": 3,
-                    "name": "3. zona",
+                    "name": "3. zóna",
                     "start_percent": 50,
                     "end_percent": 75,
                     "length_mm": 11,
@@ -528,7 +658,7 @@ def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> No
                 },
                 {
                     "zone_index": 4,
-                    "name": "4. zona",
+                    "name": "4. zóna",
                     "start_percent": 75,
                     "end_percent": 100,
                     "length_mm": 9,
@@ -572,7 +702,7 @@ def test_list_lashmaps_filters_by_source_and_styling(tmp_path: Path) -> None:
             JOIN workspaces ON workspaces.id = clients.workspace_id
             WHERE clients.name = ?
             """,
-            ("Demo Vendeg",),
+            ("Demo Vendég",),
         ).fetchone()
         demo_lashmap = list_lashmaps(connection)[0]
         create_lashmap(
@@ -580,7 +710,7 @@ def test_list_lashmaps_filters_by_source_and_styling(tmp_path: Path) -> None:
             LashmapCreate(
                 workspace_id=int(demo_context["workspace_id"]),
                 client_id=int(demo_context["client_id"]),
-                name="Sajat Wet vendeg lashmap",
+                name="Saját Wet vendég lashmap",
                 styling_type=StylingType.WET,
                 source=LashmapSource.MANUAL,
                 notes=None,
@@ -592,7 +722,7 @@ def test_list_lashmaps_filters_by_source_and_styling(tmp_path: Path) -> None:
             LashmapCreate(
                 workspace_id=int(demo_context["workspace_id"]),
                 client_id=int(demo_context["client_id"]),
-                name="Sajat Wet lashmap sablon",
+                name="Saját Wet lashmap sablon",
                 styling_type=StylingType.WET,
                 source=LashmapSource.TEMPLATE,
                 notes=None,
@@ -610,10 +740,10 @@ def test_list_lashmaps_filters_by_source_and_styling(tmp_path: Path) -> None:
         connection.close()
 
     assert [lashmap.name for lashmap in manual_lashmaps] == [
-        "Sajat Wet vendeg lashmap"
+        "Saját Wet vendég lashmap"
     ]
     assert [lashmap.name for lashmap in wet_templates] == [
-        "Sajat Wet lashmap sablon"
+        "Saját Wet lashmap sablon"
     ]
 
 
@@ -633,7 +763,7 @@ def test_update_lashmap_saves_manual_zone_edits(tmp_path: Path) -> None:
             demo_lashmap.id,
             LashmapUpdate(
                 name="Modositott Cat Eye lashmap",
-                notes="Vendeghez mentett kezi modositas.",
+                notes="Vendéghez mentett kezi modositas.",
                 zones=edited_zones,
             ),
         )
@@ -642,9 +772,86 @@ def test_update_lashmap_saves_manual_zone_edits(tmp_path: Path) -> None:
         connection.close()
 
     assert updated.name == "Modositott Cat Eye lashmap"
-    assert updated.notes == "Vendeghez mentett kezi modositas."
+    assert updated.notes == "Vendéghez mentett kezi modositas."
     assert reopened.zones[2].length_mm == 12
     assert reopened.zones[2].curl == "D"
+
+
+def test_update_lashmap_can_move_to_client_in_same_workspace(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_lashmap = list_lashmaps(connection)[0]
+        connection.execute(
+            """
+            INSERT INTO clients (workspace_id, name, email, phone)
+            VALUES (?, 'Masik Vendég', 'masik@dreamlashes.local', '+36 30 111 1111')
+            """,
+            (demo_lashmap.workspace_id,),
+        )
+        target_client_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.commit()
+
+        updated = update_lashmap(
+            connection,
+            demo_lashmap.id,
+            LashmapUpdate(client_id=target_client_id),
+        )
+        reopened = get_lashmap(connection, demo_lashmap.id)
+    finally:
+        connection.close()
+
+    assert updated.client_id == target_client_id
+    assert reopened.client_id == target_client_id
+
+
+def test_update_lashmap_rejects_client_from_other_workspace(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        demo_lashmap = list_lashmaps(connection)[0]
+        owner_user_id = int(
+            connection.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO workspaces (name, type, owner_user_id)
+            VALUES ('Masik Studio', 'individual', ?)
+            """,
+            (owner_user_id,),
+        )
+        other_workspace_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO clients (workspace_id, name, email, phone)
+            VALUES (?, 'Idegen Vendég', 'idegen@dreamlashes.local', '+36 30 222 2222')
+            """,
+            (other_workspace_id,),
+        )
+        other_client_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.commit()
+
+        with pytest.raises(ValueError, match="does not belong to workspace"):
+            update_lashmap(
+                connection,
+                demo_lashmap.id,
+                LashmapUpdate(client_id=other_client_id),
+            )
+        reopened = get_lashmap(connection, demo_lashmap.id)
+    finally:
+        connection.close()
+
+    assert reopened.client_id == demo_lashmap.client_id
 
 
 def test_update_lashmap_saves_subzones(tmp_path: Path) -> None:
@@ -734,7 +941,7 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
             JOIN workspaces ON workspaces.id = clients.workspace_id
             WHERE clients.name = ?
             """,
-            ("Demo Vendeg",),
+            ("Demo Vendég",),
         ).fetchone()
     finally:
         connection.close()
@@ -749,7 +956,7 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
         "zones": [
             {
                 "zone_index": 1,
-                "name": "1. zona",
+                "name": "1. zóna",
                 "start_percent": 0,
                 "end_percent": 25,
                 "length_mm": 8,
@@ -757,7 +964,7 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
             },
             {
                 "zone_index": 2,
-                "name": "2. zona",
+                "name": "2. zóna",
                 "start_percent": 25,
                 "end_percent": 50,
                 "length_mm": 10,
@@ -765,7 +972,7 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
             },
             {
                 "zone_index": 3,
-                "name": "3. zona",
+                "name": "3. zóna",
                 "start_percent": 50,
                 "end_percent": 75,
                 "length_mm": 11,
@@ -773,7 +980,7 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
             },
             {
                 "zone_index": 4,
-                "name": "4. zona",
+                "name": "4. zóna",
                 "start_percent": 75,
                 "end_percent": 100,
                 "length_mm": 9,
@@ -802,7 +1009,7 @@ def test_lashmap_api_creates_and_reopens_client_lashmap(
     assert create_response.status_code == 201
     assert created["name"] == "API Squirrel lashmap"
     assert created["styling_type"] == "squirrel"
-    assert created["zones"][1]["name"] == "2. zona"
+    assert created["zones"][1]["name"] == "2. zóna"
     assert created["zones"][1]["length_mm"] == 10
 
     assert detail_response.status_code == 200
@@ -841,8 +1048,8 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
                 "name": "Anna Teszt",
                 "email": "anna@example.local",
                 "phone": "+36 30 111 1111",
-                "notes": "Erzekeny szem, ovatos kulso zona.",
-                "external_source": "vendegkezelo",
+                "notes": "Erzekeny szem, óvatos külső zóna.",
+                "external_source": "vendégkezelo",
                 "external_client_id": "42",
                 "external_salon_id": "1",
                 "integration_status": "linked",
@@ -856,8 +1063,8 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
                 "name": "Anna Teszt",
                 "email": "masik-anna@example.local",
                 "phone": "+36 30 222 2222",
-                "notes": "Azonos nev, mas vendegkezelo rekord.",
-                "external_source": "vendegkezelo",
+                "notes": "Azonos nev, mas vendégkezelo rekord.",
+                "external_source": "vendégkezelo",
                 "external_client_id": "43",
                 "external_salon_id": "1",
                 "integration_status": "imported",
@@ -884,11 +1091,11 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
                 "name": "Anna Squirrel lashmap",
                 "styling_type": StylingType.SQUIRREL.value,
                 "source": LashmapSource.TEMPLATE.value,
-                "notes": "Vendegprofil teszt lashmap.",
+                "notes": "Vendégprofil teszt lashmap.",
                 "zones": [
                     {
                         "zone_index": 1,
-                        "name": "1. zona",
+                        "name": "1. zóna",
                         "start_percent": 0,
                         "end_percent": 25,
                         "length_mm": 7,
@@ -896,7 +1103,7 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
                     },
                     {
                         "zone_index": 2,
-                        "name": "2. zona",
+                        "name": "2. zóna",
                         "start_percent": 25,
                         "end_percent": 50,
                         "length_mm": 9,
@@ -904,7 +1111,7 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
                     },
                     {
                         "zone_index": 3,
-                        "name": "3. zona",
+                        "name": "3. zóna",
                         "start_percent": 50,
                         "end_percent": 75,
                         "length_mm": 10,
@@ -912,7 +1119,7 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
                     },
                     {
                         "zone_index": 4,
-                        "name": "4. zona",
+                        "name": "4. zóna",
                         "start_percent": 75,
                         "end_percent": 100,
                         "length_mm": 9,
@@ -931,7 +1138,7 @@ def test_clients_api_creates_updates_and_lists_client_lashmaps(
     assert create_response.status_code == 201
     assert same_name_response.status_code == 201
     assert created["name"] == "Anna Teszt"
-    assert created["external_source"] == "vendegkezelo"
+    assert created["external_source"] == "vendégkezelo"
     assert created["external_client_id"] == "42"
     assert created["external_salon_id"] == "1"
     assert created["integration_status"] == "linked"
@@ -967,7 +1174,7 @@ def test_client_photos_api_lists_photos_for_client(
         connection.execute(
             """
             INSERT INTO clients (workspace_id, name, email, phone, notes)
-            VALUES (?, 'Masik Fotos Vendeg', NULL, NULL, NULL)
+            VALUES (?, 'Masik Fotós Vendég', NULL, NULL, NULL)
             """,
             (workspace_id,),
         )
@@ -986,7 +1193,7 @@ def test_client_photos_api_lists_photos_for_client(
                 client_id,
                 "data/uploads/eye-closeup.png",
                 "eye_closeup",
-                '{"content_type":"image/png","original_filename":"szemkozeli.png","size_bytes":654,"upload_batch_id":"batch-1"}',
+                '{"content_type":"image/png","original_filename":"szemközeli.png","size_bytes":654,"upload_batch_id":"batch-1"}',
                 "2026-07-06 10:01:00",
             ),
             (
@@ -1073,6 +1280,146 @@ def test_client_photos_api_lists_photos_for_client(
     assert payload[0]["source_analysis_id"] == analysis_id
 
 
+def test_client_photo_image_api_serves_stored_photo(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    photo_path = tmp_path / "data" / "uploads" / "client-photo.png"
+    photo_path.parent.mkdir(parents=True)
+    photo_path.write_bytes(b"stored-photo")
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO photos (
+                workspace_id,
+                client_id,
+                file_path,
+                photo_type,
+                metadata_json
+            )
+            VALUES (?, ?, ?, 'full_face', ?)
+            """,
+            (
+                workspace_id,
+                client_id,
+                "data/uploads/client-photo.png",
+                '{"content_type":"image/png","original_filename":"eredeti.png"}',
+            ),
+        )
+        photo_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        response = client.get(
+            f"/clients/{client_id}/photos/{photo_id}/image",
+            params={"workspace_id": workspace_id},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.content == b"stored-photo"
+    assert response.headers["content-type"] == "image/png"
+    assert "inline" in response.headers["content-disposition"]
+    assert "eredeti.png" in response.headers["content-disposition"]
+
+
+def test_client_photo_image_api_prefers_thumbnail(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    original_path = tmp_path / "data" / "uploads" / "original-photo.png"
+    thumbnail_path = tmp_path / "data" / "uploads" / "thumbnail-photo.webp"
+    original_path.parent.mkdir(parents=True)
+    original_path.write_bytes(b"original-photo")
+    thumbnail_path.write_bytes(b"thumbnail-photo")
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        connection.execute(
+            """
+            INSERT INTO photos (
+                workspace_id,
+                client_id,
+                file_path,
+                photo_type,
+                metadata_json
+            )
+            VALUES (?, ?, ?, 'full_face', ?)
+            """,
+            (
+                workspace_id,
+                client_id,
+                "data/uploads/original-photo.png",
+                """
+                {
+                    "content_type": "image/png",
+                    "size_bytes": 0,
+                    "thumbnail_content_type": "image/webp",
+                    "thumbnail_path": "data/uploads/thumbnail-photo.webp",
+                    "thumbnail_size_bytes": 15
+                }
+                """,
+            ),
+        )
+        photo_id = int(
+            connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        image_response = client.get(
+            f"/clients/{client_id}/photos/{photo_id}/image",
+            params={"workspace_id": workspace_id},
+        )
+        list_response = client.get(
+            f"/clients/{client_id}/photos",
+            params={"workspace_id": workspace_id},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert image_response.status_code == 200
+    assert image_response.content == b"thumbnail-photo"
+    assert image_response.headers["content-type"] == "image/webp"
+    assert "inline" in image_response.headers["content-disposition"]
+    assert "teljes-arc-elonezet.webp" in image_response.headers["content-disposition"]
+    assert list_response.status_code == 200
+    assert list_response.json()[0]["content_type"] == "image/webp"
+    assert list_response.json()[0]["size_bytes"] == 15
+    assert list_response.json()[0]["original_filename"] is None
+
+
 def test_lashmap_api_updates_and_saves_copy_as_template(
     tmp_path: Path,
     monkeypatch,
@@ -1104,7 +1451,7 @@ def test_lashmap_api_updates_and_saves_copy_as_template(
             "/lashmaps/1",
             json={
                 "name": "API-val modositott lashmap",
-                "notes": "Vendeghez mentett API modositas.",
+                "notes": "Vendéghez mentett API modositas.",
                 "zones": edited_zones,
                 "is_asymmetric": True,
                 "left_zones": left_zones,
@@ -1151,8 +1498,8 @@ def test_lashmap_api_updates_and_saves_copy_as_template(
     assert template_response.status_code == 201
     assert template_response.json()["source"] == "template"
     assert template_response.json()["name"] == "API-val modositott lashmap sablon"
-    assert template_response.json()["is_asymmetric"] is True
-    assert template_response.json()["left_zones"][0]["curl"] == "D"
+    assert template_response.json()["is_asymmetric"] is False
+    assert template_response.json()["left_zones"] is None
 
     assert template_list_response.status_code == 200
     assert {item["name"] for item in template_list_response.json()} == {
@@ -1477,7 +1824,7 @@ def test_extract_registered_source_page_texts_marks_empty_pages(tmp_path: Path) 
 
 def test_extract_registered_source_page_texts_is_idempotent(tmp_path: Path) -> None:
     database_url = _prepare_rendered_source_document(tmp_path, page_count=1)
-    page_text = "Elso verzio"
+    page_text = "Első verzio"
 
     def fake_text_extractor(pdf_path: Path, page_number: int) -> str:
         return page_text
@@ -1541,7 +1888,7 @@ def test_create_extracted_knowledge_item_preserves_source_page_links(tmp_path: P
     try:
         extract_registered_source_page_texts(
             connection,
-            page_text_extractor=lambda pdf_path, page_number: "Cat eye rovid belso ivvel.",
+            page_text_extractor=lambda pdf_path, page_number: "Cat eye rövid belső ivvel.",
             project_root=tmp_path,
         )
         document = list_source_documents(connection)[0]
@@ -1551,8 +1898,8 @@ def test_create_extracted_knowledge_item_preserves_source_page_links(tmp_path: P
             source_page=1,
             item_type=KnowledgeItemType.STYLING_RULE,
             title="Cat eye alap szabaly",
-            body="A cat eye kulso iranyba nyujtja a tekintetet.",
-            source_quote="Cat eye rovid belso ivvel.",
+            body="A cat eye külső irányba nyujtja a tekintetet.",
+            source_quote="Cat eye rövid belső ivvel.",
             metadata={"confidence": "manual-test"},
         )
         listed = list_extracted_knowledge_items(connection)
@@ -1595,8 +1942,8 @@ def test_list_extracted_knowledge_items_filters_by_status_and_type(tmp_path: Pat
             source_page=2,
             item_type=KnowledgeItemType.CURL_RECOMMENDATION,
             status=KnowledgeItemStatus.NEEDS_REVISION,
-            title="Iv ajanlas",
-            body="Iv tartalom.",
+            title="Ív ajánlás",
+            body="Ív tartalom.",
         )
         create_extracted_knowledge_item(
             connection,
@@ -1697,7 +2044,7 @@ def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: P
             status=KnowledgeItemStatus.APPROVED,
             title="TitleKulcs cat eye szabaly",
             body="Styling tartalom.",
-            review_notes="ReviewKulcs forras alapjan elfogadva.",
+            review_notes="ReviewKulcs forrás alapjan elfogadva.",
         )
         create_extracted_knowledge_item(
             connection,
@@ -1716,7 +2063,7 @@ def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: P
             status=KnowledgeItemStatus.APPROVED,
             title="Terhelesi figyelmeztetes",
             body="Figyelmezteto tartalom.",
-            source_quote="QuoteKulcs forras idezet.",
+            source_quote="QuoteKulcs forrás idézet.",
         )
         create_extracted_knowledge_item(
             connection,
@@ -1733,7 +2080,7 @@ def test_list_approved_knowledge_items_filters_status_type_and_query(tmp_path: P
             source_page=2,
             item_type=KnowledgeItemType.WARNING,
             status=KnowledgeItemStatus.NEEDS_REVISION,
-            title="BodyKulcs javitando elem",
+            title="BodyKulcs javítandó elem",
             body="Nem jelenhet meg.",
         )
         create_extracted_knowledge_item(
@@ -1796,7 +2143,7 @@ def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> 
     try:
         extract_registered_source_page_texts(
             connection,
-            page_text_extractor=lambda pdf_path, page_number: "Cat eye forras idezet.",
+            page_text_extractor=lambda pdf_path, page_number: "Cat eye forrás idézet.",
             project_root=tmp_path,
         )
         document = list_source_documents(connection)[0]
@@ -1814,10 +2161,10 @@ def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> 
             item.id,
             {
                 "status": KnowledgeItemStatus.APPROVED,
-                "title": "Cat eye jovahagyott szabaly",
-                "body": "A kulso harmad hosszabb lehet, ha nem huzza le a szemet.",
-                "source_quote": "Cat eye forras idezet.",
-                "review_notes": "Forrasoldal alapjan helyes, approved maradhat.",
+                "title": "Cat eye jóváhagyott szabaly",
+                "body": "A külső harmad hosszabb lehet, ha nem huzza le a szemet.",
+                "source_quote": "Cat eye forrás idézet.",
+                "review_notes": "Forrásoldal alapjan helyes, approved maradhat.",
             },
         )
         fetched = get_extracted_knowledge_item(connection, item.id)
@@ -1830,12 +2177,12 @@ def test_update_extracted_knowledge_item_saves_review_fields(tmp_path: Path) -> 
         connection.close()
 
     assert updated.status == KnowledgeItemStatus.APPROVED
-    assert updated.title == "Cat eye jovahagyott szabaly"
-    assert updated.body == "A kulso harmad hosszabb lehet, ha nem huzza le a szemet."
-    assert updated.source_quote == "Cat eye forras idezet."
-    assert updated.review_notes == "Forrasoldal alapjan helyes, approved maradhat."
+    assert updated.title == "Cat eye jóváhagyott szabaly"
+    assert updated.body == "A külső harmad hosszabb lehet, ha nem huzza le a szemet."
+    assert updated.source_quote == "Cat eye forrás idézet."
+    assert updated.review_notes == "Forrásoldal alapjan helyes, approved maradhat."
     assert fetched.status == KnowledgeItemStatus.APPROVED
-    assert fetched.review_notes == "Forrasoldal alapjan helyes, approved maradhat."
+    assert fetched.review_notes == "Forrásoldal alapjan helyes, approved maradhat."
     assert image_path is not None
     assert image_path.name == "page-0001.png"
 
@@ -1866,7 +2213,7 @@ def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch
             source_page=2,
             item_type=KnowledgeItemType.WARNING,
             status=KnowledgeItemStatus.APPROVED,
-            title="Jovahagyott figyelmeztetes",
+            title="Jóváhagyott figyelmeztetes",
             body="Figyelmezteto tartalom.",
         )
     finally:
@@ -1896,7 +2243,7 @@ def test_extracted_knowledge_items_api_filters_items(tmp_path: Path, monkeypatch
             "source_page": 2,
             "item_type": "warning",
             "status": "approved",
-            "title": "Jovahagyott figyelmeztetes",
+            "title": "Jóváhagyott figyelmeztetes",
             "body": "Figyelmezteto tartalom.",
             "source_quote": None,
             "review_notes": None,
@@ -1994,7 +2341,7 @@ def test_approved_knowledge_items_api_matches_approved_search(
             source_page=1,
             item_type=KnowledgeItemType.STYLING_RULE,
             status=KnowledgeItemStatus.APPROVED,
-            title="Jovahagyott styling",
+            title="Jóváhagyott styling",
             body="Masik approved elem.",
         )
         create_extracted_knowledge_item(
@@ -2005,7 +2352,7 @@ def test_approved_knowledge_items_api_matches_approved_search(
             status=KnowledgeItemStatus.APPROVED,
             title="API keresett figyelmeztetes",
             body="APIKulcs approved tartalom.",
-            source_quote="Forras idezet APIKulcs.",
+            source_quote="Forrás idézet APIKulcs.",
         )
         expected = list_approved_knowledge_items(
             connection,
@@ -2058,7 +2405,7 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
             item_type=KnowledgeItemType.STYLING_RULE,
             status=KnowledgeItemStatus.APPROVED,
             title="Dupla cat eye szabaly",
-            body="Rovid.",
+            body="Rövid.",
         )
         create_extracted_knowledge_item(
             connection,
@@ -2068,10 +2415,10 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
             status=KnowledgeItemStatus.APPROVED,
             title="Dupla cat eye szabaly",
             body=(
-                "Ez a warning akkor hasznos, ha a kulso szemzug lefele tart, "
-                "mert ilyenkor ovatosabb kulso hossz kell."
+                "Ez a warning akkor hasznos, ha a külső szemzug lefelé tart, "
+                "mert ilyenkor óvatosabb külső hossz kell."
             ),
-            source_quote="rovid",
+            source_quote="rövid",
         )
         create_extracted_knowledge_item(
             connection,
@@ -2089,7 +2436,7 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
             item_type=KnowledgeItemType.EYE_SHAPE_RULE,
             status=KnowledgeItemStatus.PENDING_REVIEW,
             title="Pending szemforma",
-            body="Meg ellenorizni kell.",
+            body="Meg ellenőrizni kell.",
         )
         create_extracted_knowledge_item(
             connection,
@@ -2097,8 +2444,8 @@ def test_knowledge_admin_review_report_flags_review_queue_items(tmp_path: Path) 
             source_page=2,
             item_type=KnowledgeItemType.CURL_RECOMMENDATION,
             status=KnowledgeItemStatus.NEEDS_REVISION,
-            title="Javitando iv",
-            body="Iv ajanlas pontositas kell.",
+            title="Javítandó iv",
+            body="Ív ajánlás pontosítás kell.",
         )
 
         report = get_knowledge_admin_review_report(connection, issue_limit=5)
@@ -2211,7 +2558,7 @@ def test_extracted_knowledge_item_detail_patch_and_image_api(
             status=KnowledgeItemStatus.PENDING_REVIEW,
             title="Draft szemforma szabaly",
             body="Eredeti draft.",
-            source_quote="Eredeti idezet.",
+            source_quote="Eredeti idézet.",
         )
     finally:
         connection.close()
@@ -2225,10 +2572,10 @@ def test_extracted_knowledge_item_detail_patch_and_image_api(
             f"/knowledge/extracted-items/{item.id}",
             json={
                 "status": "needs_revision",
-                "title": "Javitando szemforma szabaly",
+                "title": "Javítandó szemforma szabaly",
                 "body": "Pontosabb indoklas kell.",
                 "source_quote": "",
-                "review_notes": "Az idezet nem eleg eros a cimhez.",
+                "review_notes": "Az idézet nem eleg eros a cimhez.",
             },
         )
         image_response = client.get(f"/knowledge/rendered-pages/{item.rendered_page_id}/image")
@@ -2248,10 +2595,10 @@ def test_extracted_knowledge_item_detail_patch_and_image_api(
         "source_page": 1,
         "item_type": "eye_shape_rule",
         "status": "needs_revision",
-        "title": "Javitando szemforma szabaly",
+        "title": "Javítandó szemforma szabaly",
         "body": "Pontosabb indoklas kell.",
         "source_quote": None,
-        "review_notes": "Az idezet nem eleg eros a cimhez.",
+        "review_notes": "Az idézet nem eleg eros a cimhez.",
         "source_document_name": "Alap oktatas",
         "rendered_page_image_path": "data/rendered-pages/source-1-alap-oktatas/page-0001.png",
         "metadata": {},

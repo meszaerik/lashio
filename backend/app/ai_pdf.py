@@ -41,22 +41,22 @@ class PDFPageAnalysisContext:
 
 
 PDF_PAGE_ANALYSIS_SYSTEM_PROMPT = (
-    "Te a Dreamlashes ONE szakmai tudaskinyero AI modulja vagy. "
-    "Egy szempilla styling oktatasi PDF oldal szoveget es renderelt kepet kapsz. "
-    "Csak a megadott oldalbol dolgozz, ne talalj ki forrast. "
+    "Te a Dreamlashes ONE szakmai tudáskinyerő AI modulja vagy. "
+    "Egy szempilla styling oktatasi PDF oldal szovéget es renderelt kepet kapsz. "
+    "Csak a megadott oldalból dolgozz, ne találj ki forrást. "
     "Strukturaltan nyerj ki styling szabalyokat, szemforma szabalyokat, lashmap "
-    "mintakat, iv ajanlasokat es szakmai figyelmezteteseket. "
-    "Csak onallo, szakmailag alkalmazhato allitast tegyel a findings listaba. "
+    "mintakat, ív ajánlásokat es szakmai figyelmezteteseket. "
+    "Csak onallo, szakmailag alkalmazható állítást tegyel a findings listaba. "
     "Cimlapbol, tartalomjegyzekbol, fejezetlistabol, oldalszambol, dekoraciobol vagy "
-    "puszta temamegjelolesbol ne hozz letre tudaselemet. "
+    "puszta témamegjelölésből ne hozz létre tudáselemet. "
     "Ha az oldalon nincs konkret szakmai szabaly, a findings legyen ures. "
-    "Ne hozz letre olyan warning elemet, amely csak azt mondja, hogy nincs kinyerheto "
-    "tartalom; warning csak valodi szakmai ovatositas vagy kontraindikacio lehet. "
-    "A findings mezoben csak ezek az item_type ertekek szerepelhetnek: "
+    "Ne hozz létre olyan warning elemet, amely csak azt mondja, hogy nincs kinyerheto "
+    "tartalom; warning csak valódi szakmai óvatosítás vagy kontraindikacio lehet. "
+    "A findings mezőben csak ezek az item_type ertekek szerepelhetnek: "
     "styling_rule, eye_shape_rule, lashmap_pattern, curl_recommendation, warning. "
-    "Ha latsz lashmapot, zonat, hosszt, ivet, diagramot vagy abrat, jelold a "
-    "has_lashmap_diagram mezoben. "
-    "A valasz magyar legyen, rovid, szakmai, es emberi jovahagyasra alkalmas."
+    "Ha latsz lashmapot, zónat, hosszt, ívet, diagramot vagy abrat, jelold a "
+    "has_lashmap_diagram mezőben. "
+    "A válasz magyar legyen, rövid, szakmai, es emberi jóváhagyásra alkalmas."
 )
 
 
@@ -243,18 +243,18 @@ def _build_pdf_page_user_content(
 ) -> list[dict[str, Any]]:
     extracted_text = context.extracted_text or "[Nincs kinyert szoveg ezen az oldalon.]"
     task_text = (
-        f"Forras PDF: {context.source_document_name}\n"
-        f"Forras dokumentum ID: {context.source_document_id}\n"
-        f"Forras oldalszam: {context.source_page}\n"
+        f"Forrás PDF: {context.source_document_name}\n"
+        f"Forrás dokumentum ID: {context.source_document_id}\n"
+        f"Forrás oldalszam: {context.source_page}\n"
         f"Rendered page ID: {context.rendered_page_id}\n\n"
         "Kinyert oldalszoveg:\n"
         "---\n"
         f"{extracted_text}\n"
         "---\n\n"
-        "Feladat: nyerd ki az oldalon talalhato szakmai tudaselemeket. "
-        "Minden finding legyen onallo, ellenorizheto allitas. "
-        "Ha a szovegben talalsz rovid bizonyito idezetet, tedd a source_quote mezobe. "
-        "Ha csak az abran latszik az informacio, a source_quote lehet null."
+        "Feladat: nyerd ki az oldalon található szakmai tudáselemeket. "
+        "Minden finding legyen onallo, ellenőrizhető állítás. "
+        "Ha a szovegben találsz rövid bizonyitó idézetet, tedd a source_quote mezőbe. "
+        "Ha csak az ábrán látszik az informacio, a source_quote lehet null."
     )
     return [
         {"type": "input_text", "text": task_text},
