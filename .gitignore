@@ -35,6 +35,12 @@ data/rendered-pages/*
 data/exports/*
 !data/exports/.gitkeep
 
+# Eye classifier calibration data (photos + model binaries stay local)
+backend/data/eval_set/*
+!backend/data/eval_set/.gitkeep
+!backend/data/eval_set/labels.csv
+backend/data/models/
+
 # Knowledge pipeline artifacts
 knowledge/sources/*
 !knowledge/sources/.gitkeep
