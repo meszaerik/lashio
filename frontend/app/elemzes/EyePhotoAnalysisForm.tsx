@@ -50,17 +50,20 @@ import {
 function prefillCorrectedFeatures(
   analysis: Pick<AnalysisResponse, "features" | "human_corrected_features">,
 ): HumanCorrectedFeatures {
-  const ai = analysis.features;
-  const existing = analysis.human_corrected_features ?? null;
-  return {
-    eye_shape_category:
-      existing?.eye_shape_category ?? ai.eye_shape_category ?? null,
-    eye_distance_category:
-      existing?.eye_distance_category ?? ai.eye_distance_category ?? null,
-    eyelid_category: existing?.eyelid_category ?? ai.eyelid_category ?? null,
-    eye_depth_category:
-      existing?.eye_depth_category ?? ai.eye_depth_category ?? null,
-  };
+  const ai = analysis.features as Record<string, unknown>;
+  const existing = (analysis.human_corrected_features ?? null) as
+    | Record<string, string | null | undefined>
+    | null;
+  const result: HumanCorrectedFeatures = {};
+  for (const { key } of humanCorrectedCategoryFields) {
+    const existingValue = existing?.[key];
+    const aiValue = ai[key];
+    result[key] =
+      (typeof existingValue === "string" && existingValue) ||
+      (typeof aiValue === "string" && aiValue) ||
+      null;
+  }
+  return result;
 }
 
 function nonNullCorrectedFeatures(
@@ -1599,7 +1602,25 @@ function analysisCategoryDecisions(
     { label: "Szemtávolság", value: analysisEyeDistanceCategory(analysis) },
     { label: "Szemhéj", value: analysisEyelidCategory(analysis) },
     { label: "Szemmélység", value: analysisEyeDepthCategory(analysis) },
+    { label: "Szimmetria", value: analysisSymmetryCategory(analysis) },
+    { label: "Szemöldök magasság", value: analysisBrowHeightCategory(analysis) },
   ];
+}
+
+function analysisBrowHeightCategory(analysis: AnalysisResponse): string {
+  return (
+    normalizedText(analysis.human_corrected_features?.brow_height_category) ??
+    normalizedText(analysis.features.brow_height_category) ??
+    "kézzel besorolandó"
+  );
+}
+
+function analysisSymmetryCategory(analysis: AnalysisResponse): string {
+  return (
+    normalizedText(analysis.human_corrected_features?.symmetry_category) ??
+    normalizedText(analysis.features.symmetry_category) ??
+    "kézzel besorolandó"
+  );
 }
 
 function analysisEyeShapeCategory(analysis: AnalysisResponse): string {

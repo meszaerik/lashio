@@ -9,7 +9,9 @@ import {
   ListFilter,
   Plus,
   RotateCcw,
+  MoveVertical,
   Ruler,
+  Scale,
   Search,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -26,7 +28,8 @@ import {
 } from "@/lib/eye-shape-guides";
 
 export const metadata: Metadata = {
-  title: "Szemforma, szemtávolság, szemhéj és szemmélység útmutatók",
+  title:
+    "Szemforma, szemtávolság, szemhéj, szemmélység, szimmetria és szemöldök magasság útmutatók",
 };
 
 type SearchParams = {
@@ -82,6 +85,12 @@ export default async function EyeShapeGuideAdminPage({
   const eyeDepthGuides = visibleGuides.filter(
     (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "eye_depth",
   );
+  const symmetryGuides = visibleGuides.filter(
+    (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "symmetry",
+  );
+  const browHeightGuides = visibleGuides.filter(
+    (guide) => guideCategoryForEyeShapeType(guide.eye_shape_type) === "brow_height",
+  );
 
   function filterHref(next: {
     status?: EyeShapeGuideStatus | null;
@@ -109,7 +118,8 @@ export default async function EyeShapeGuideAdminPage({
         <div>
           <p className="eyebrow">Szakmai útmutatók</p>
           <h1 id="eye-shape-guides-title">
-            Szemforma, szemtávolság, szemhéj és szemmélység
+            Szemforma, szemtávolság, szemhéj, szemmélység, szimmetria és
+            szemöldök magasság
           </h1>
         </div>
         <div className="admin-count" aria-label="Találatok">
@@ -165,7 +175,7 @@ export default async function EyeShapeGuideAdminPage({
               defaultValue={query ?? ""}
               id="guide-q"
               name="q"
-              placeholder="Szemforma, szemtávolság, szemhéj, szemmélység, slug vagy styling cél"
+              placeholder="Szemforma, szemtávolság, szemhéj, szemmélység, szimmetria, szemöldök magasság, slug vagy styling cél"
               type="search"
             />
           </label>
@@ -225,6 +235,22 @@ export default async function EyeShapeGuideAdminPage({
               title="Szemmélység"
             />
           ) : null}
+
+          {symmetryGuides.length > 0 ? (
+            <GuideGroup
+              guides={symmetryGuides}
+              icon="symmetry"
+              title="Szimmetria"
+            />
+          ) : null}
+
+          {browHeightGuides.length > 0 ? (
+            <GuideGroup
+              guides={browHeightGuides}
+              icon="brow_height"
+              title="Szemöldök magasság"
+            />
+          ) : null}
         </div>
       )}
     </main>
@@ -237,10 +263,17 @@ function GuideGroup({
   title,
 }: {
   guides: EyeShapeGuideSummary[];
-  icon: "eye" | "ruler" | "eyelid" | "eye_depth";
+  icon: "eye" | "ruler" | "eyelid" | "eye_depth" | "symmetry" | "brow_height";
   title: string;
 }) {
-  const Icon = icon === "ruler" ? Ruler : Eye;
+  const Icon =
+    icon === "ruler"
+      ? Ruler
+      : icon === "symmetry"
+        ? Scale
+        : icon === "brow_height"
+          ? MoveVertical
+          : Eye;
 
   return (
     <section className="guide-group-section" aria-label={title}>

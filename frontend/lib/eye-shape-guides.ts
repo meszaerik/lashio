@@ -3,7 +3,9 @@ export type EyeShapeGuideCategory =
   | "eye_shape"
   | "eye_distance"
   | "eyelid"
-  | "eye_depth";
+  | "eye_depth"
+  | "symmetry"
+  | "brow_height";
 
 export type KnowledgeType =
   | "styling_rule"
@@ -96,6 +98,8 @@ export const guideCategoryOptions: Array<{
   { value: "eye_distance", label: "Szemtávolság" },
   { value: "eyelid", label: "Szemhéj" },
   { value: "eye_depth", label: "Szemmélység" },
+  { value: "symmetry", label: "Szimmetria" },
+  { value: "brow_height", label: "Szemöldök magasság" },
 ];
 
 export const guideCategoryLabelByValue: Record<EyeShapeGuideCategory, string> = {
@@ -103,11 +107,15 @@ export const guideCategoryLabelByValue: Record<EyeShapeGuideCategory, string> = 
   eye_distance: "Szemtávolság",
   eyelid: "Szemhéj",
   eye_depth: "Szemmélység",
+  symmetry: "Szimmetria",
+  brow_height: "Szemöldök magasság",
 };
 
 const eyeDistanceGuideTypes = new Set(["close_set", "normal", "wide_set"]);
 const eyelidGuideTypes = new Set(["hooded", "sagging_lid", "normal_eyelid"]);
 const eyeDepthGuideTypes = new Set(["deep_set", "protruding", "normal_depth"]);
+const symmetryGuideTypes = new Set(["symmetric", "asymmetric"]);
+const browHeightGuideTypes = new Set(["low_brow", "normal_brow", "high_brow"]);
 
 export function guideCategoryForEyeShapeType(
   eyeShapeType: string,
@@ -120,6 +128,12 @@ export function guideCategoryForEyeShapeType(
   }
   if (eyeDepthGuideTypes.has(eyeShapeType)) {
     return "eye_depth";
+  }
+  if (symmetryGuideTypes.has(eyeShapeType)) {
+    return "symmetry";
+  }
+  if (browHeightGuideTypes.has(eyeShapeType)) {
+    return "brow_height";
   }
   return "eye_shape";
 }
@@ -137,6 +151,12 @@ export function guideTypeLabelForCategory(category: EyeShapeGuideCategory): stri
   }
   if (category === "eye_depth") {
     return "Szemmélység típusa";
+  }
+  if (category === "symmetry") {
+    return "Szimmetria típusa";
+  }
+  if (category === "brow_height") {
+    return "Szemöldök magasság típusa";
   }
   return "Szemforma típusa";
 }

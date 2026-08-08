@@ -418,6 +418,31 @@ EYE_PHOTO_ANALYSIS_SYSTEM_PROMPT = (
     "indokolja. Ne jelold magabiztosan mélyen ülőnek csak frontalis kép alapján. "
     "Ne használj klinikai vagy szemészeti kifejezéseket; styling szempontból "
     "fogalmazz. "
+    "eye_depth_category döntési rubrika (SZIGORÚ, konzervatív): az alapértelmezett "
+    "érték 'normál mélységű szem'. Csak akkor válassz 'mélyen ülő szem' vagy "
+    "'kidülledő szem' címkét, ha az oldal/profil fotón EGYÉRTELMŰEN, extrém "
+    "mértékben látszik a helyzet. 'mélyen ülő szem' = a szemgolyó a "
+    "szemöldökcsont/orbitalis perem SÍKJA MÖGÖTT ül, mély, kifejezett árnyék a "
+    "felső szemhéj felett, a szemüreg beesett hatású. 'kidülledő szem' = a "
+    "szemgolyó a perem SÍKJA ELŐTT LÁTHATÓAN, PAJZSSZERŰEN előreprojektál "
+    "profilnézetben, nem csak mérsékelt előreállás. Enyhe perem-hangsúly, "
+    "mérsékelt árnyék, kissé mélyebb-vagy-előrébb benyomás → 'normál mélységű "
+    "szem'. Csak frontális képből ne dönts extrém címkére. 'nem megállapítható' "
+    "kizárólag akkor, ha oldal/profil fotó hiányzik vagy nem értékelhető. "
+    "eyelid_category döntési rubrika (KOR-DISZKRIMINÁTOR): 'normál/látszó "
+    "szemhéj' = nyitott szemnél a mozgó szemhéj látható sávja tisztán elválik "
+    "a felső redőtől/szemöldökcsontól, van szabad hely a redő és a pillasor "
+    "között. 'rejtett szemhéjú' = a mozgó szemhéj nyitott szemnél nem "
+    "látható/alig látható, mert a felső redő vagy szemöldökcsont lefedi — ez "
+    "ANATÓMIAI ADOTTSÁG, FIATAL ARCON is előfordul (nem függ a kortól). "
+    "'megereszkedett szemhéj' = a szemhéj/redő láthatóan lazult, ereszkedett, "
+    "ÉS az arcon EGYÜTT látszik legalább egy egyértelmű életkori jel: finom "
+    "ráncok a szemzug körül, laza pillafeletti bőrfelesleg, általánosan érett "
+    "arcbőr — jellemzően 40+ korosztály. A kulcs-diszkriminátor: rejtett = "
+    "anatómiai struktúra, kortól független; megereszkedett = bőr-lazulás "
+    "életkori jelekkel EGYÜTT. Ha csak a redő-lefedés látszik életkori jel "
+    "NÉLKÜL, az 'rejtett szemhéjú'. Ha kétes, 'normál/látszó szemhéj', ne "
+    "'nem megállapítható'. "
     "Ha a fotó életlen, rossz szögből készült, takarásos vagy nem eleg szakmai "
     "elemzéshez, allitsd needs_new_photo=true értékre, adj konkret retake_reasons "
     "listat, es az ismeretlen feature mezőkbe írd: nem megállapítható. "
@@ -466,6 +491,62 @@ def create_eye_photo_analysis_ai_client() -> AIClient:
         model=settings.openai_eye_photo_analysis_model,
         timeout_seconds=settings.openai_eye_photo_timeout_seconds,
     )
+
+
+_MEDIAPIPE_LANDMARKER_CACHE: dict[str, Any] = {"landmarker": None, "attempted": False}
+
+
+def _get_cached_face_landmarker() -> Any:
+    """Lazy-init MediaPipe FaceLandmarker. Returns None if unavailable.
+
+    Model load is expensive (~200ms), so we cache one instance per process.
+    Any failure (missing package, network-dependent model download blocked,
+    unsupported platform) disables MediaPipe for the process — the caller
+    must handle None gracefully.
+    """
+    if _MEDIAPIPE_LANDMARKER_CACHE["attempted"]:
+        return _MEDIAPIPE_LANDMARKER_CACHE["landmarker"]
+    _MEDIAPIPE_LANDMARKER_CACHE["attempted"] = True
+    try:
+        from app.eye_geometry import (
+            create_face_landmarker,
+            ensure_face_landmarker_model,
+        )
+
+        model_dir = PROJECT_ROOT / "backend" / "data" / "models"
+        model_path = ensure_face_landmarker_model(model_dir)
+        _MEDIAPIPE_LANDMARKER_CACHE["landmarker"] = create_face_landmarker(model_path)
+    except Exception:
+        _MEDIAPIPE_LANDMARKER_CACHE["landmarker"] = None
+    return _MEDIAPIPE_LANDMARKER_CACHE["landmarker"]
+
+
+def _apply_mediapipe_symmetry_measurement(
+    analysis: AIEyePhotoAnalysisOutput,
+    full_face_image_bytes: bytes,
+) -> None:
+    """Populate analysis.features.symmetry_category from a MediaPipe measurement.
+
+    Runs only on the frontal (full_face) photo. Silent no-op if MediaPipe
+    is unavailable, the face isn't detected, or any other error occurs —
+    the LLM-produced analysis is unaffected.
+    """
+    landmarker = _get_cached_face_landmarker()
+    if landmarker is None:
+        return
+    try:
+        from app.eye_geometry import (
+            classify_symmetry,
+            extract_features_from_image_bytes,
+        )
+
+        features = extract_features_from_image_bytes(full_face_image_bytes, landmarker)
+    except Exception:
+        return
+    if features.error is not None or features.asymmetry_score is None:
+        return
+    analysis.features.asymmetry_score = features.asymmetry_score
+    analysis.features.symmetry_category = classify_symmetry(features.asymmetry_score)
 
 
 def run_eye_photo_analysis(
@@ -626,6 +707,10 @@ def analyze_eye_photos(
                 eye_shape_guide_options,
             )
             _enforce_eye_photo_uncertainty_policy(analysis)
+            _apply_mediapipe_symmetry_measurement(
+                analysis,
+                prepared_uploads.full_face_ai_upload.content,
+            )
 
         analysis_id = _create_analysis_record(
             connection,
@@ -3423,6 +3508,8 @@ def _human_corrected_features_from_row(row: sqlite3.Row) -> HumanCorrectedFeatur
         eye_distance_category=_optional_text(mapping.get("eye_distance_category")),
         eyelid_category=_optional_text(mapping.get("eyelid_category")),
         eye_depth_category=_optional_text(mapping.get("eye_depth_category")),
+        symmetry_category=_optional_text(mapping.get("symmetry_category")),
+        brow_height_category=_optional_text(mapping.get("brow_height_category")),
     )
 
 

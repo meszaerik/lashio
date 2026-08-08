@@ -497,23 +497,6 @@ DEFAULT_EYE_SHAPE_GUIDES: tuple[dict[str, Any], ...] = (
         ),
     },
     {
-        "eye_shape_type": "asymmetric",
-        "slug": "asymmetric",
-        "name_hu": "aszimmetrikus szem",
-        "recommended_stylings": (
-            "Doll",
-            "Cat Eye",
-            "Squirrel",
-            "Wet",
-            "Lami",
-            "Anime",
-            "Fox",
-            "Eyeliner",
-            "Sugaras / spiky",
-            "Egyedi, szemenként külön tervezett mapping",
-        ),
-    },
-    {
         "eye_shape_type": "sagging_lid",
         "slug": "sagging_lid",
         "name_hu": "megereszkedett szemhéj",
@@ -734,6 +717,8 @@ def initialize_schema(connection: sqlite3.Connection) -> None:
     _ensure_lashmap_template_eye_distance_schema(connection)
     _ensure_extracted_knowledge_review_columns(connection)
     _seed_default_eye_shape_guides(connection)
+    _seed_symmetry_eye_shape_guides(connection)
+    _seed_brow_height_eye_shape_guides(connection)
     connection.commit()
 
 
@@ -1156,6 +1141,143 @@ def _seed_default_eye_shape_guides(connection: sqlite3.Connection) -> None:
                     EyeShapeGuideStatus.DRAFT.value,
                 ),
             )
+
+
+SYMMETRY_EYE_SHAPE_GUIDES: tuple[dict[str, Any], ...] = (
+    {
+        "slug": "symmetric",
+        "eye_shape_type": "symmetric",
+        "name_hu": "szimmetrikus",
+        "recognition_notes": (
+            "A bal és jobb szem tükörképe egymásnak: a szemzugok, "
+            "szemhéj-magasság és pillaállás nagyjából megegyezik. "
+            "Alapesetben minden stílus és curl engedélyezett."
+        ),
+    },
+    {
+        "slug": "asymmetric",
+        "eye_shape_type": "asymmetric",
+        "name_hu": "aszimmetrikus",
+        "recognition_notes": (
+            "Látható különbség a két szem között (magasság, forma, "
+            "szemhéj vagy pillairány). Alapesetben minden stílus és curl "
+            "engedélyezett; a mesternek egyenkénti mérlegelés ajánlott."
+        ),
+    },
+)
+
+_PERMISSIVE_STYLINGS: tuple[str, ...] = (
+    "Doll",
+    "Cat Eye",
+    "Squirrel",
+    "Wet",
+    "Lami",
+    "Anime",
+    "Fox",
+    "Eyeliner",
+    "Sugaras / spiky",
+)
+
+_PERMISSIVE_CURLS: tuple[str, ...] = ("J", "B", "C", "CC", "D", "M", "L", "L+")
+
+
+BROW_HEIGHT_EYE_SHAPE_GUIDES: tuple[dict[str, Any], ...] = (
+    {
+        "slug": "high_brow",
+        "eye_shape_type": "high_brow",
+        "name_hu": "magas szemöldök",
+        "recognition_notes": (
+            "A szemöldök jelentősen a szemhéj felett fut. Több hely marad "
+            "a szemhéjnak, kevesebb a szemöldök alatti térnek. "
+            "Alapesetben minden stílus és curl engedélyezett."
+        ),
+    },
+    {
+        "slug": "normal_brow",
+        "eye_shape_type": "normal_brow",
+        "name_hu": "normál szemöldök",
+        "recognition_notes": (
+            "Átlagos szemöldök-szem távolság, semleges arányok. "
+            "Alapesetben minden stílus és curl engedélyezett."
+        ),
+    },
+)
+
+
+def _seed_brow_height_eye_shape_guides(connection: sqlite3.Connection) -> None:
+    """Insert the high_brow/normal_brow permissive guides once, if missing.
+
+    low_brow already lives in DEFAULT_EYE_SHAPE_GUIDES; here we add the two
+    other brow-height guides so the category is complete in the admin UI.
+    """
+    stylings_json = json.dumps(list(_PERMISSIVE_STYLINGS), ensure_ascii=False, sort_keys=True)
+    curls_json = json.dumps(list(_PERMISSIVE_CURLS), ensure_ascii=False, sort_keys=True)
+    empty_json = "[]"
+    for guide in BROW_HEIGHT_EYE_SHAPE_GUIDES:
+        connection.execute(
+            """
+            INSERT INTO eye_shape_guides (
+                eye_shape_type,
+                slug,
+                name_hu,
+                recognition_notes,
+                recommended_stylings_json,
+                avoid_stylings_json,
+                recommended_curls_json,
+                avoid_curls_json,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(slug) DO NOTHING
+            """,
+            (
+                guide["eye_shape_type"],
+                guide["slug"],
+                guide["name_hu"],
+                guide["recognition_notes"],
+                stylings_json,
+                empty_json,
+                curls_json,
+                empty_json,
+                EyeShapeGuideStatus.APPROVED.value,
+            ),
+        )
+
+
+def _seed_symmetry_eye_shape_guides(connection: sqlite3.Connection) -> None:
+    """Insert the symmetric/asymmetric permissive guides once, if missing."""
+    stylings_json = json.dumps(list(_PERMISSIVE_STYLINGS), ensure_ascii=False, sort_keys=True)
+    curls_json = json.dumps(list(_PERMISSIVE_CURLS), ensure_ascii=False, sort_keys=True)
+    empty_json = "[]"
+    for guide in SYMMETRY_EYE_SHAPE_GUIDES:
+        connection.execute(
+            """
+            INSERT INTO eye_shape_guides (
+                eye_shape_type,
+                slug,
+                name_hu,
+                recognition_notes,
+                recommended_stylings_json,
+                avoid_stylings_json,
+                recommended_curls_json,
+                avoid_curls_json,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(slug) DO NOTHING
+            """,
+            (
+                guide["eye_shape_type"],
+                guide["slug"],
+                guide["name_hu"],
+                guide["recognition_notes"],
+                stylings_json,
+                empty_json,
+                curls_json,
+                empty_json,
+                EyeShapeGuideStatus.APPROVED.value,
+            ),
+        )
 
 
 def _delete_legacy_almond_variant_guides(connection: sqlite3.Connection) -> None:

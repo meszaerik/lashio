@@ -106,7 +106,7 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
     assert counts["lashmaps"] == 1
     assert counts["knowledge_items"] == 1
     assert counts["lashmap_templates"] == expected_template_count
-    assert counts["eye_shape_guides"] == 16
+    assert counts["eye_shape_guides"] == 19
     assert counts["eye_shape_guide_knowledge_links"] == 0
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
@@ -126,7 +126,7 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
         EyeDistanceType.NORMAL,
         EyeDistanceType.WIDE_SET,
     }
-    assert len(eye_shape_guides) == 16
+    assert len(eye_shape_guides) == 19
     assert {guide.slug for guide in eye_shape_guides} >= {
         "wide_set",
         "close_set",
@@ -183,7 +183,7 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["clients"] == 1
     assert counts["lashmaps"] == 1
     assert counts["lashmap_templates"] == EXPECTED_BUILTIN_TEMPLATE_COUNT
-    assert counts["eye_shape_guides"] == 16
+    assert counts["eye_shape_guides"] == 19
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
@@ -427,7 +427,7 @@ def test_eye_shape_guides_api_crud_and_linking(tmp_path: Path, monkeypatch) -> N
         get_settings.cache_clear()
 
     assert list_response.status_code == 200
-    assert len(list_response.json()) == 16
+    assert len(list_response.json()) == 19
     assert create_response.status_code == 201
     assert created["slug"] == "test_shape"
     assert patch_response.status_code == 200

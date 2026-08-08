@@ -103,6 +103,13 @@ class EyeGeometryFeatures:
     brow_inner_up: float | None
     brow_outer_up_left: float | None
     brow_outer_up_right: float | None
+    aspect_ratio_delta: float | None
+    canthal_tilt_delta_deg: float | None
+    eye_width_delta: float | None
+    iris_diameter_delta: float | None
+    eye_squint_delta: float | None
+    brow_outer_up_delta: float | None
+    asymmetry_score: float | None
     image_width_px: int | None
     image_height_px: int | None
     error: str | None
@@ -133,6 +140,13 @@ _EMPTY_FLOAT_FIELDS = (
     "brow_inner_up",
     "brow_outer_up_left",
     "brow_outer_up_right",
+    "aspect_ratio_delta",
+    "canthal_tilt_delta_deg",
+    "eye_width_delta",
+    "iris_diameter_delta",
+    "eye_squint_delta",
+    "brow_outer_up_delta",
+    "asymmetry_score",
 )
 
 
@@ -245,6 +259,71 @@ def rotation_matrix_to_euler_deg(rotation: np.ndarray) -> tuple[float, float, fl
         yaw = math.atan2(-rotation[2, 0], sy)
         roll = 0.0
     return math.degrees(yaw), math.degrees(pitch), math.degrees(roll)
+
+
+def relative_delta(left: float | None, right: float | None) -> float | None:
+    """|L - R| / mean, unitless. None if either side is missing or mean is zero."""
+    if left is None or right is None:
+        return None
+    denom = (abs(left) + abs(right)) / 2
+    if denom == 0:
+        return None
+    return abs(left - right) / denom
+
+
+def absolute_delta(left: float | None, right: float | None) -> float | None:
+    if left is None or right is None:
+        return None
+    return abs(left - right)
+
+
+CANTHAL_TILT_NORMALIZATION_DEG = 15.0
+
+# Initial guess; calibrate against labeled reviews (LOOCV) once we have ~15+ samples.
+SYMMETRY_ASYMMETRY_THRESHOLD = 0.30
+
+SYMMETRIC_LABEL = "szimmetrikus"
+ASYMMETRIC_LABEL = "aszimmetrikus"
+
+
+def classify_symmetry(asymmetry_score: float | None) -> str | None:
+    """Map a composite asymmetry score to a symmetry category label.
+
+    Returns None when no score is available. Threshold is a starting guess
+    to be tuned by cross-validation against reviewer labels.
+    """
+    if asymmetry_score is None:
+        return None
+    return (
+        SYMMETRIC_LABEL
+        if asymmetry_score < SYMMETRY_ASYMMETRY_THRESHOLD
+        else ASYMMETRIC_LABEL
+    )
+
+
+def compute_asymmetry_score(
+    *,
+    aspect_ratio_delta: float | None,
+    eye_width_delta: float | None,
+    canthal_tilt_delta_deg: float | None,
+) -> float | None:
+    """Composite of L/R deltas: 0 = perfectly symmetric, grows with asymmetry.
+
+    Canthal tilt is divided by ~15° so a 15° L/R tilt delta contributes ~1.0,
+    matching the scale of the unitless AR/width deltas. Weights are indicative;
+    calibration against labeled data will tune them.
+    """
+    components = [
+        aspect_ratio_delta,
+        eye_width_delta,
+        (canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG)
+        if canthal_tilt_delta_deg is not None
+        else None,
+    ]
+    non_null = [c for c in components if c is not None]
+    if not non_null:
+        return None
+    return sum(non_null)
 
 
 def pose_gate_reason(
@@ -376,6 +455,22 @@ def extract_features_from_image_bytes(
     blendshapes = _blendshape_lookup(
         result.face_blendshapes[0] if result.face_blendshapes else None
     )
+    eye_squint_left = blendshapes.get("eyeSquintLeft")
+    eye_squint_right = blendshapes.get("eyeSquintRight")
+    brow_outer_up_left = blendshapes.get("browOuterUpLeft")
+    brow_outer_up_right = blendshapes.get("browOuterUpRight")
+
+    ar_delta = relative_delta(ar_left or None, ar_right or None)
+    width_delta = relative_delta(eye_width_left or None, eye_width_right or None)
+    iris_delta = relative_delta(iris_left_px or None, iris_right_px or None)
+    tilt_delta = absolute_delta(tilt_left, tilt_right)
+    squint_delta = absolute_delta(eye_squint_left, eye_squint_right)
+    brow_delta = absolute_delta(brow_outer_up_left, brow_outer_up_right)
+    asymmetry = compute_asymmetry_score(
+        aspect_ratio_delta=ar_delta,
+        eye_width_delta=width_delta,
+        canthal_tilt_delta_deg=tilt_delta,
+    )
 
     return EyeGeometryFeatures(
         face_detected=True,
@@ -397,11 +492,18 @@ def extract_features_from_image_bytes(
         eye_width_right_px=eye_width_right,
         intercanthal_distance_px=intercanthal_px,
         spacing_ratio=spacing_ratio,
-        eye_squint_left=blendshapes.get("eyeSquintLeft"),
-        eye_squint_right=blendshapes.get("eyeSquintRight"),
+        eye_squint_left=eye_squint_left,
+        eye_squint_right=eye_squint_right,
         brow_inner_up=blendshapes.get("browInnerUp"),
-        brow_outer_up_left=blendshapes.get("browOuterUpLeft"),
-        brow_outer_up_right=blendshapes.get("browOuterUpRight"),
+        brow_outer_up_left=brow_outer_up_left,
+        brow_outer_up_right=brow_outer_up_right,
+        aspect_ratio_delta=ar_delta,
+        canthal_tilt_delta_deg=tilt_delta,
+        eye_width_delta=width_delta,
+        iris_diameter_delta=iris_delta,
+        eye_squint_delta=squint_delta,
+        brow_outer_up_delta=brow_delta,
+        asymmetry_score=asymmetry,
         image_width_px=width_px,
         image_height_px=height_px,
         error=None,

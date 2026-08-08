@@ -370,6 +370,9 @@ class EyePhotoFeatureSet(BaseModel):
     eye_distance_category: str | None = Field(default=None, max_length=120)
     eyelid_category: str | None = Field(default=None, max_length=120)
     eye_depth_category: str | None = Field(default=None, max_length=120)
+    symmetry_category: str | None = Field(default=None, max_length=60)
+    asymmetry_score: float | None = Field(default=None, ge=0)
+    brow_height_category: str | None = Field(default=None, max_length=60)
     eye_spacing: str = Field(min_length=1, max_length=160)
     outer_corner_direction: str = Field(min_length=1, max_length=160)
     eyelid_state: str = Field(min_length=1, max_length=160)
@@ -457,6 +460,8 @@ class HumanCorrectedFeatures(BaseModel):
     eye_distance_category: str | None = Field(default=None, max_length=160)
     eyelid_category: str | None = Field(default=None, max_length=160)
     eye_depth_category: str | None = Field(default=None, max_length=160)
+    symmetry_category: str | None = Field(default=None, max_length=160)
+    brow_height_category: str | None = Field(default=None, max_length=160)
 
     def is_empty(self) -> bool:
         return all(
@@ -466,6 +471,8 @@ class HumanCorrectedFeatures(BaseModel):
                 self.eye_distance_category,
                 self.eyelid_category,
                 self.eye_depth_category,
+                self.symmetry_category,
+                self.brow_height_category,
             )
         )
 

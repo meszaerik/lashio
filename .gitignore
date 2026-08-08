@@ -26,6 +26,9 @@ coverage/
 data/*.sqlite3
 data/*.db
 data/*.db-*
+backend/data/*.sqlite3
+backend/data/*.db
+backend/data/*.db-*
 
 # User uploads and generated files
 data/uploads/*

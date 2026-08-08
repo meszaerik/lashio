@@ -7,13 +7,20 @@ import numpy as np
 import pytest
 
 from app.eye_geometry import (
+    ASYMMETRIC_LABEL,
     MAX_PITCH_DEG,
     MAX_ROLL_DEG,
     MAX_YAW_DEG,
+    SYMMETRIC_LABEL,
+    SYMMETRY_ASYMMETRY_THRESHOLD,
+    absolute_delta,
     aspect_ratio,
     canthal_tilt_deg,
+    classify_symmetry,
+    compute_asymmetry_score,
     intercanthal_angle_rad,
     pose_gate_reason,
+    relative_delta,
     rotation_matrix_to_euler_deg,
 )
 
@@ -209,3 +216,75 @@ def test_pose_gate_rejects_excess_roll() -> None:
     reason = pose_gate_reason(0.0, 0.0, MAX_ROLL_DEG + 1)
     assert reason is not None
     assert "roll" in reason
+
+
+def test_relative_delta_zero_when_sides_equal() -> None:
+    assert relative_delta(0.4, 0.4) == pytest.approx(0.0)
+
+
+def test_relative_delta_grows_with_difference() -> None:
+    assert relative_delta(0.3, 0.5) == pytest.approx(0.5)
+
+
+def test_relative_delta_none_when_input_missing() -> None:
+    assert relative_delta(None, 0.5) is None
+    assert relative_delta(0.5, None) is None
+
+
+def test_relative_delta_none_when_both_zero() -> None:
+    assert relative_delta(0.0, 0.0) is None
+
+
+def test_absolute_delta_returns_magnitude() -> None:
+    assert absolute_delta(3.0, -2.0) == pytest.approx(5.0)
+    assert absolute_delta(None, 1.0) is None
+
+
+def test_compute_asymmetry_score_symmetric_is_zero() -> None:
+    score = compute_asymmetry_score(
+        aspect_ratio_delta=0.0,
+        eye_width_delta=0.0,
+        canthal_tilt_delta_deg=0.0,
+    )
+    assert score == pytest.approx(0.0)
+
+
+def test_compute_asymmetry_score_sums_components() -> None:
+    score = compute_asymmetry_score(
+        aspect_ratio_delta=0.1,
+        eye_width_delta=0.2,
+        canthal_tilt_delta_deg=15.0,
+    )
+    assert score == pytest.approx(0.1 + 0.2 + 1.0)
+
+
+def test_compute_asymmetry_score_partial_missing_still_scores() -> None:
+    score = compute_asymmetry_score(
+        aspect_ratio_delta=0.1,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=None,
+    )
+    assert score == pytest.approx(0.1)
+
+
+def test_compute_asymmetry_score_all_missing_is_none() -> None:
+    score = compute_asymmetry_score(
+        aspect_ratio_delta=None,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=None,
+    )
+    assert score is None
+
+
+def test_classify_symmetry_below_threshold_returns_symmetric() -> None:
+    assert classify_symmetry(0.0) == SYMMETRIC_LABEL
+    assert classify_symmetry(SYMMETRY_ASYMMETRY_THRESHOLD - 0.01) == SYMMETRIC_LABEL
+
+
+def test_classify_symmetry_at_or_above_threshold_returns_asymmetric() -> None:
+    assert classify_symmetry(SYMMETRY_ASYMMETRY_THRESHOLD) == ASYMMETRIC_LABEL
+    assert classify_symmetry(0.99) == ASYMMETRIC_LABEL
+
+
+def test_classify_symmetry_none_when_score_missing() -> None:
+    assert classify_symmetry(None) is None

@@ -24,6 +24,9 @@ export type EyePhotoFeatureSet = {
   eye_distance_category?: string | null;
   eyelid_category?: string | null;
   eye_depth_category?: string | null;
+  symmetry_category?: string | null;
+  asymmetry_score?: number | null;
+  brow_height_category?: string | null;
   eye_spacing: string;
   outer_corner_direction: string;
   eyelid_state: string;
@@ -54,6 +57,8 @@ export type HumanCorrectedFeatures = {
   eye_distance_category?: string | null;
   eyelid_category?: string | null;
   eye_depth_category?: string | null;
+  symmetry_category?: string | null;
+  brow_height_category?: string | null;
 };
 
 export type HumanCorrectedFeatureKey = keyof HumanCorrectedFeatures;
@@ -288,5 +293,15 @@ export const humanCorrectedCategoryFields: {
     key: "eye_depth_category",
     label: "Szemmélység kategória",
     options: ["mélyen ülő szem", "normál mélységű szem", "kidülledő szem"],
+  },
+  {
+    key: "symmetry_category",
+    label: "Szimmetria",
+    options: ["szimmetrikus", "aszimmetrikus"],
+  },
+  {
+    key: "brow_height_category",
+    label: "Szemöldök magasság",
+    options: ["alacsony szemöldök", "normál szemöldök", "magas szemöldök"],
   },
 ];
