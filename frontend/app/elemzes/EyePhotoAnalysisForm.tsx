@@ -23,6 +23,7 @@ import {
 import { buildClientApiUrl } from "@/lib/client-api";
 import { readApiError } from "@/lib/api-errors";
 import {
+  humanCorrectedCategoryFields,
   maxEyePhotoUploadBytes,
   recommendationStatusLabels,
   reviewStatusLabels,
@@ -30,6 +31,7 @@ import {
   type AnalysisResponse,
   type ClientOption,
   type CreatedLashmapResponse,
+  type HumanCorrectedFeatures,
   type LashmapTemplateRecommendationOption,
   type LashmapTemplateRecommendationResponse,
   type ReviewResponse,
@@ -44,6 +46,37 @@ import {
   notifyValidationReportChanged,
   recommendationStatusClass,
 } from "./analysis-utils";
+
+function prefillCorrectedFeatures(
+  analysis: Pick<AnalysisResponse, "features" | "human_corrected_features">,
+): HumanCorrectedFeatures {
+  const ai = analysis.features;
+  const existing = analysis.human_corrected_features ?? null;
+  return {
+    eye_shape_category:
+      existing?.eye_shape_category ?? ai.eye_shape_category ?? null,
+    eye_distance_category:
+      existing?.eye_distance_category ?? ai.eye_distance_category ?? null,
+    eyelid_category: existing?.eyelid_category ?? ai.eyelid_category ?? null,
+    eye_depth_category:
+      existing?.eye_depth_category ?? ai.eye_depth_category ?? null,
+  };
+}
+
+function nonNullCorrectedFeatures(
+  features: HumanCorrectedFeatures,
+): HumanCorrectedFeatures | null {
+  const filtered: HumanCorrectedFeatures = {};
+  let hasAny = false;
+  for (const { key } of humanCorrectedCategoryFields) {
+    const value = features[key];
+    if (value) {
+      filtered[key] = value;
+      hasAny = true;
+    }
+  }
+  return hasAny ? filtered : null;
+}
 
 export function EyePhotoAnalysisForm() {
   const router = useRouter();
@@ -70,6 +103,7 @@ export function EyePhotoAnalysisForm() {
   const [readiness, setReadiness] = useState<StylingReadiness | null>(null);
   const [reviewStatus, setReviewStatus] = useState<ReviewStatus>("approved");
   const [correctedEyeShape, setCorrectedEyeShape] = useState("");
+  const [correctedFeatures, setCorrectedFeatures] = useState<HumanCorrectedFeatures>({});
   const [reviewerNotes, setReviewerNotes] = useState("");
   const [recommendation, setRecommendation] =
     useState<StylingRecommendationResponse | null>(null);
@@ -185,6 +219,7 @@ export function EyePhotoAnalysisForm() {
       setRecommendation(null);
       setTemplateRecommendation(null);
       setCorrectedEyeShape("");
+      setCorrectedFeatures({});
       setReviewerNotes("");
       setMessage(`#${event.detail.analysisId} elemzés törölve.`);
     }
@@ -282,6 +317,7 @@ export function EyePhotoAnalysisForm() {
       setRecommendation(null);
       setTemplateRecommendation(null);
       setCorrectedEyeShape("");
+      setCorrectedFeatures({});
       setReviewerNotes("");
     }
   }
@@ -420,6 +456,7 @@ export function EyePhotoAnalysisForm() {
         result.needs_new_photo ? "rejected" : result.review_status ?? "approved",
       );
       setCorrectedEyeShape("");
+      setCorrectedFeatures(prefillCorrectedFeatures(result));
       setReviewerNotes(result.reviewer_notes ?? "");
       await refreshReadiness(result.analysis_id, result.workspace_id);
       const stylingResult = await runStylingRecommendationForAnalysis(result, {
@@ -448,8 +485,16 @@ export function EyePhotoAnalysisForm() {
       setMessage("Először futtass fotóelemzést.");
       return;
     }
-    if (reviewStatus === "corrected" && !correctedEyeShape.trim()) {
-      setMessage("Javított státuszhoz add meg a javított szemformát.");
+    const trimmedCorrectedShape = correctedEyeShape.trim();
+    const cleanedFeatures = nonNullCorrectedFeatures(correctedFeatures);
+    if (
+      reviewStatus === "corrected" &&
+      !trimmedCorrectedShape &&
+      !cleanedFeatures
+    ) {
+      setMessage(
+        "Javított státuszhoz adj meg legalább egy javított szemformát vagy kategóriát.",
+      );
       return;
     }
 
@@ -464,7 +509,9 @@ export function EyePhotoAnalysisForm() {
             workspace_id: analysis.workspace_id,
             review_status: reviewStatus,
             human_corrected_eye_shape:
-              reviewStatus === "corrected" ? correctedEyeShape.trim() : null,
+              reviewStatus === "corrected" ? trimmedCorrectedShape || null : null,
+            human_corrected_features:
+              reviewStatus === "corrected" ? cleanedFeatures : null,
             reviewer_notes: reviewerNotes.trim() || null,
           }),
           headers: {
@@ -483,6 +530,7 @@ export function EyePhotoAnalysisForm() {
         ? {
             ...analysis,
             human_corrected_eye_shape: result.human_corrected_eye_shape,
+            human_corrected_features: result.human_corrected_features ?? null,
             review_status: result.review_status,
             reviewer_notes: result.reviewer_notes,
           }
@@ -490,6 +538,9 @@ export function EyePhotoAnalysisForm() {
       setAnalysis((current) =>
         current && updatedAnalysis ? updatedAnalysis : current,
       );
+      if (updatedAnalysis) {
+        setCorrectedFeatures(prefillCorrectedFeatures(updatedAnalysis));
+      }
       setReadiness(result.styling_readiness);
       setRecommendation(null);
       setTemplateRecommendation(null);
@@ -574,6 +625,7 @@ export function EyePhotoAnalysisForm() {
         result.needs_new_photo ? "rejected" : result.review_status ?? "approved",
       );
       setCorrectedEyeShape(result.human_corrected_eye_shape ?? "");
+      setCorrectedFeatures(prefillCorrectedFeatures(result));
       setReviewerNotes(result.reviewer_notes ?? "");
       await refreshReadiness(result.analysis_id, result.workspace_id);
       setMessage(`#${result.analysis_id} régi elemzés betöltve.`);
@@ -1045,15 +1097,41 @@ export function EyePhotoAnalysisForm() {
           </label>
 
           {reviewStatus === "corrected" ? (
-            <label className="review-field">
-              <span>Javított szemforma</span>
-              <input
-                onChange={(event) => setCorrectedEyeShape(event.target.value)}
-                placeholder="pl. rejtett szemhéjú"
-                type="text"
-                value={correctedEyeShape}
-              />
-            </label>
+            <>
+              <div className="review-corrected-grid">
+                {humanCorrectedCategoryFields.map(({ key, label, options }) => (
+                  <label className="review-field" key={key}>
+                    <span>{label}</span>
+                    <select
+                      className="analysis-select"
+                      onChange={(event) =>
+                        setCorrectedFeatures((current) => ({
+                          ...current,
+                          [key]: event.target.value || null,
+                        }))
+                      }
+                      value={correctedFeatures[key] ?? ""}
+                    >
+                      <option value="">— nincs megadva —</option>
+                      {options.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <label className="review-field">
+                <span>Javított szemforma (opcionális szöveg)</span>
+                <input
+                  onChange={(event) => setCorrectedEyeShape(event.target.value)}
+                  placeholder="pl. rejtett szemhéjú + mandula szem"
+                  type="text"
+                  value={correctedEyeShape}
+                />
+              </label>
+            </>
           ) : null}
 
           <label className="review-field">

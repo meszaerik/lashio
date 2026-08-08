@@ -52,6 +52,7 @@ from app.models import (
     EyePhotoAnalysisStylingReadiness,
     AIEyePhotoAnalysisResponse,
     EyePhotoAnalysisDetailResponse,
+    HumanCorrectedFeatures,
     AIPDFPageAnalysisOutput,
     AIPDFPageAnalysisRequest,
     AIPDFPageAnalysisResponse,
@@ -2123,6 +2124,130 @@ def test_eye_photo_analysis_review_correction_overrides_styling_eye_shape(
     assert user_content[3]["type"] == "input_text"
     assert "KEP 2 - szemközeli fotó" in user_content[3]["text"]
     assert user_content[4]["type"] == "input_image"
+
+
+def test_eye_photo_analysis_review_persists_per_category_human_corrections(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+    analysis_output = AIEyePhotoAnalysisOutput(
+        photo_quality="A fotók megfelelőek szakmai elemzéshez.",
+        is_photo_suitable=True,
+        needs_new_photo=False,
+        retake_reasons=[],
+        confidence=0.7,
+        features=EyePhotoFeatureSet(
+            ai_suggested_eye_shape="mandula",
+            eye_spacing="átlagos távolság",
+            outer_corner_direction="egyenes",
+            eyelid_state="reszben takart szemhéj",
+            brow_position="atlagos szemöldök",
+            natural_lash_density="közepes sűrűseg",
+            natural_lash_direction="felfelé tartó pilláirány",
+            natural_lash_load_capacity="közepes becsult teherbiras",
+            asymmetry_notes=None,
+            visible_constraints=[],
+        ),
+        warnings=[],
+    )
+    fake_client = FakeOpenAIClient(FakeResponses(parsed_response=analysis_output))
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    get_settings.cache_clear()
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        result = analyze_eye_photos(
+            connection,
+            AIEyePhotoAnalysisRequest(
+                workspace_id=workspace_id,
+                client_id=client_id,
+            ),
+            EyePhotoUpload(
+                filename="teljes-arc.png",
+                content_type="image/png",
+                content=b"full-face-image",
+            ),
+            EyePhotoUpload(
+                filename="szemközeli.png",
+                content_type="image/png",
+                content=b"eye-closeup-image",
+            ),
+            client_factory=lambda: AIClient(
+                model="gpt-5.4-mini",
+                openai_client=fake_client,
+            ),
+            project_root=tmp_path,
+            uploads_dir=tmp_path / "data" / "uploads",
+        )
+        review = update_eye_photo_analysis_review(
+            connection,
+            result.analysis_id,
+            EyePhotoAnalysisReviewRequest(
+                workspace_id=workspace_id,
+                review_status=EyePhotoReviewStatus.CORRECTED,
+                human_corrected_features=HumanCorrectedFeatures(
+                    eye_shape_category="mandula szem",
+                    eye_distance_category="távol ülő szem",
+                    eyelid_category="rejtett szemhéjú",
+                    eye_depth_category="mélyen ülő szem",
+                ),
+                reviewer_notes="Négy kategória kézzel felülírva.",
+            ),
+        )
+        detail = get_eye_photo_analysis_detail(
+            connection,
+            analysis_id=result.analysis_id,
+            workspace_id=workspace_id,
+        )
+        row = connection.execute(
+            "SELECT human_corrected_features_json FROM analyses WHERE id = ?",
+            (result.analysis_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+        get_settings.cache_clear()
+
+    assert review.review_status == EyePhotoReviewStatus.CORRECTED
+    assert review.human_corrected_eye_shape is None
+    assert review.human_corrected_features.eye_shape_category == "mandula szem"
+    assert review.human_corrected_features.eye_distance_category == "távol ülő szem"
+    assert review.human_corrected_features.eyelid_category == "rejtett szemhéjú"
+    assert review.human_corrected_features.eye_depth_category == "mélyen ülő szem"
+    assert detail.human_corrected_features.eyelid_category == "rejtett szemhéjú"
+    stored = json.loads(row["human_corrected_features_json"])
+    assert stored == {
+        "eye_depth_category": "mélyen ülő szem",
+        "eye_distance_category": "távol ülő szem",
+        "eye_shape_category": "mandula szem",
+        "eyelid_category": "rejtett szemhéjú",
+    }
+
+
+def test_eye_photo_analysis_review_rejects_features_when_not_corrected() -> None:
+    with pytest.raises(ValueError, match="review_status is corrected"):
+        EyePhotoAnalysisReviewRequest(
+            workspace_id=1,
+            review_status=EyePhotoReviewStatus.APPROVED,
+            human_corrected_features=HumanCorrectedFeatures(
+                eye_shape_category="mandula szem",
+            ),
+        )
+
+
+def test_eye_photo_analysis_review_requires_at_least_one_correction_when_corrected() -> None:
+    with pytest.raises(ValueError, match="required for corrected reviews"):
+        EyePhotoAnalysisReviewRequest(
+            workspace_id=1,
+            review_status=EyePhotoReviewStatus.CORRECTED,
+        )
 
 
 def test_eye_photo_validation_report_summarizes_review_outcomes(

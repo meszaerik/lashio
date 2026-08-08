@@ -32,6 +32,7 @@ from app.models import (
     EyePhotoValidationSummary,
     EyePhotoOuterCornerValidationOutput,
     EyePhotoRoleAssessment,
+    HumanCorrectedFeatures,
     PhotoType,
     StylingRecommendationResponse,
 )
@@ -3048,12 +3049,18 @@ def update_eye_photo_analysis_review(
         analysis_id=analysis_id,
         workspace_id=payload.workspace_id,
     )
+    features_payload = (
+        payload.human_corrected_features.model_dump(exclude_none=True)
+        if payload.human_corrected_features is not None
+        else {}
+    )
     connection.execute(
         """
         UPDATE analyses
         SET
             review_status = ?,
             human_corrected_eye_shape = ?,
+            human_corrected_features_json = ?,
             reviewer_notes = ?,
             updated_at = datetime('now')
         WHERE id = ? AND workspace_id = ?
@@ -3061,6 +3068,7 @@ def update_eye_photo_analysis_review(
         (
             payload.review_status.value,
             payload.human_corrected_eye_shape,
+            json.dumps(features_payload, ensure_ascii=False, sort_keys=True),
             payload.reviewer_notes,
             analysis_id,
             payload.workspace_id,
@@ -3396,10 +3404,34 @@ def _review_response_from_row(row: sqlite3.Row) -> EyePhotoAnalysisReviewRespons
         client_id=int(row["client_id"]),
         ai_suggested_eye_shape=_suggested_eye_shape_from_row(row),
         human_corrected_eye_shape=_optional_text(row["human_corrected_eye_shape"]),
+        human_corrected_features=_human_corrected_features_from_row(row),
         review_status=EyePhotoReviewStatus(str(row["review_status"])),
         reviewer_notes=_optional_text(row["reviewer_notes"]),
         styling_readiness=readiness,
     )
+
+
+def _human_corrected_features_from_row(row: sqlite3.Row) -> HumanCorrectedFeatures:
+    raw = _optional_text(row["human_corrected_features_json"]) if _row_has_column(
+        row, "human_corrected_features_json"
+    ) else None
+    if not raw:
+        return HumanCorrectedFeatures()
+    mapping = _json_mapping(raw)
+    return HumanCorrectedFeatures(
+        eye_shape_category=_optional_text(mapping.get("eye_shape_category")),
+        eye_distance_category=_optional_text(mapping.get("eye_distance_category")),
+        eyelid_category=_optional_text(mapping.get("eyelid_category")),
+        eye_depth_category=_optional_text(mapping.get("eye_depth_category")),
+    )
+
+
+def _row_has_column(row: sqlite3.Row, name: str) -> bool:
+    try:
+        row[name]
+    except (IndexError, KeyError):
+        return False
+    return True
 
 
 def _analysis_detail_from_row(row: sqlite3.Row) -> EyePhotoAnalysisDetailResponse:
@@ -3430,6 +3462,7 @@ def _analysis_detail_from_row(row: sqlite3.Row) -> EyePhotoAnalysisDetailRespons
         confidence=_optional_float(row["confidence"]) or 0,
         ai_suggested_eye_shape=suggested_eye_shape,
         human_corrected_eye_shape=_optional_text(row["human_corrected_eye_shape"]),
+        human_corrected_features=_human_corrected_features_from_row(row),
         review_status=EyePhotoReviewStatus(str(row["review_status"])),
         reviewer_notes=_optional_text(row["reviewer_notes"]),
         features=_feature_set_from_mapping(eye_features, suggested_eye_shape),

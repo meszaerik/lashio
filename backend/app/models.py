@@ -444,6 +444,32 @@ class EyePhotoOuterCornerValidationOutput(BaseModel):
     rationale: str = Field(min_length=1, max_length=300)
 
 
+class HumanCorrectedFeatures(BaseModel):
+    """Per-category overrides supplied by the reviewer during human review.
+
+    Stored as JSON on the analyses row. Any subset of fields can be present;
+    each one, when non-null, overrides the AI's decision for that category
+    when downstream code needs a "final" label. Kept narrow (4 fields) to
+    match the calibration taxonomy; extending later is a schema-less change.
+    """
+
+    eye_shape_category: str | None = Field(default=None, max_length=160)
+    eye_distance_category: str | None = Field(default=None, max_length=160)
+    eyelid_category: str | None = Field(default=None, max_length=160)
+    eye_depth_category: str | None = Field(default=None, max_length=160)
+
+    def is_empty(self) -> bool:
+        return all(
+            value is None
+            for value in (
+                self.eye_shape_category,
+                self.eye_distance_category,
+                self.eyelid_category,
+                self.eye_depth_category,
+            )
+        )
+
+
 class AIEyePhotoAnalysisResponse(BaseModel):
     analysis_id: int = Field(ge=1)
     workspace_id: int = Field(ge=1)
@@ -460,6 +486,9 @@ class AIEyePhotoAnalysisResponse(BaseModel):
     confidence: float = Field(ge=0, le=1)
     ai_suggested_eye_shape: str = Field(min_length=1, max_length=160)
     human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    human_corrected_features: HumanCorrectedFeatures = Field(
+        default_factory=HumanCorrectedFeatures
+    )
     review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
     reviewer_notes: str | None = Field(default=None, max_length=800)
     features: EyePhotoFeatureSet
@@ -482,6 +511,9 @@ class EyePhotoAnalysisDetailResponse(BaseModel):
     confidence: float = Field(ge=0, le=1)
     ai_suggested_eye_shape: str = Field(min_length=1, max_length=160)
     human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    human_corrected_features: HumanCorrectedFeatures = Field(
+        default_factory=HumanCorrectedFeatures
+    )
     review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
     reviewer_notes: str | None = Field(default=None, max_length=800)
     features: EyePhotoFeatureSet
@@ -493,20 +525,34 @@ class EyePhotoAnalysisReviewRequest(BaseModel):
     workspace_id: int = Field(ge=1)
     review_status: EyePhotoReviewStatus
     human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    human_corrected_features: HumanCorrectedFeatures | None = None
     reviewer_notes: str | None = Field(default=None, max_length=800)
 
     @model_validator(mode="after")
     def validate_review_payload(self) -> "EyePhotoAnalysisReviewRequest":
         corrected = _normalized_optional_text(self.human_corrected_eye_shape)
         notes = _normalized_optional_text(self.reviewer_notes)
-        if self.review_status == EyePhotoReviewStatus.CORRECTED and corrected is None:
-            raise ValueError("human_corrected_eye_shape is required for corrected reviews.")
-        if self.review_status != EyePhotoReviewStatus.CORRECTED and corrected is not None:
-            raise ValueError(
-                "human_corrected_eye_shape can only be set when review_status is corrected."
-            )
+        features = self.human_corrected_features
+        features_empty = features is None or features.is_empty()
+        if self.review_status == EyePhotoReviewStatus.CORRECTED:
+            if corrected is None and features_empty:
+                raise ValueError(
+                    "At least one of human_corrected_eye_shape or "
+                    "human_corrected_features is required for corrected reviews."
+                )
+        else:
+            if corrected is not None:
+                raise ValueError(
+                    "human_corrected_eye_shape can only be set when review_status is corrected."
+                )
+            if not features_empty:
+                raise ValueError(
+                    "human_corrected_features can only be set when review_status is corrected."
+                )
         self.human_corrected_eye_shape = corrected
         self.reviewer_notes = notes
+        if features_empty:
+            self.human_corrected_features = None
         return self
 
 
@@ -539,6 +585,9 @@ class EyePhotoAnalysisReviewResponse(BaseModel):
     client_id: int = Field(ge=1)
     ai_suggested_eye_shape: str | None = Field(default=None, max_length=160)
     human_corrected_eye_shape: str | None = Field(default=None, max_length=160)
+    human_corrected_features: HumanCorrectedFeatures = Field(
+        default_factory=HumanCorrectedFeatures
+    )
     review_status: EyePhotoReviewStatus
     reviewer_notes: str | None = Field(default=None, max_length=800)
     styling_readiness: EyePhotoAnalysisStylingReadiness

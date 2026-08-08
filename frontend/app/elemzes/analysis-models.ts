@@ -49,6 +49,15 @@ export type StylingReadiness = {
   block_reason?: string | null;
 };
 
+export type HumanCorrectedFeatures = {
+  eye_shape_category?: string | null;
+  eye_distance_category?: string | null;
+  eyelid_category?: string | null;
+  eye_depth_category?: string | null;
+};
+
+export type HumanCorrectedFeatureKey = keyof HumanCorrectedFeatures;
+
 export type AnalysisResponse = {
   analysis_id: number;
   workspace_id: number;
@@ -60,6 +69,7 @@ export type AnalysisResponse = {
   confidence: number;
   ai_suggested_eye_shape: string;
   human_corrected_eye_shape?: string | null;
+  human_corrected_features?: HumanCorrectedFeatures | null;
   review_status: ReviewStatus;
   reviewer_notes?: string | null;
   side_profile_photo_id?: number | null;
@@ -72,6 +82,7 @@ export type ReviewResponse = {
   analysis_id: number;
   ai_suggested_eye_shape?: string | null;
   human_corrected_eye_shape?: string | null;
+  human_corrected_features?: HumanCorrectedFeatures | null;
   review_status: ReviewStatus;
   reviewer_notes?: string | null;
   styling_readiness: StylingReadiness;
@@ -244,3 +255,38 @@ export const templateRecommendationStatusLabels: Record<
 };
 
 export const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
+
+export const humanCorrectedCategoryFields: {
+  key: HumanCorrectedFeatureKey;
+  label: string;
+  options: string[];
+}[] = [
+  {
+    key: "eye_shape_category",
+    label: "Szemforma kategória",
+    options: [
+      "mandula szem",
+      "kicsi/keskeny szem",
+      "kerek szem",
+      "szomorú/lefelé ívelő szem",
+      "felfelé ívelő szem",
+      "aszimmetrikus szem",
+      "alacsony szemöldök",
+    ],
+  },
+  {
+    key: "eye_distance_category",
+    label: "Szemköz kategória",
+    options: ["közel ülő szem", "normál szemköz", "távol ülő szem"],
+  },
+  {
+    key: "eyelid_category",
+    label: "Szemhéj kategória",
+    options: ["normál/látszó szemhéj", "rejtett szemhéjú", "megereszkedett szemhéj"],
+  },
+  {
+    key: "eye_depth_category",
+    label: "Szemmélység kategória",
+    options: ["mélyen ülő szem", "normál mélységű szem", "kidülledő szem"],
+  },
+];

@@ -98,6 +98,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         confidence REAL,
         ai_suggested_eye_shape TEXT,
         human_corrected_eye_shape TEXT,
+        human_corrected_features_json TEXT NOT NULL DEFAULT '{}',
         review_status TEXT NOT NULL DEFAULT 'pending_review',
         reviewer_notes TEXT,
         eye_features_json TEXT NOT NULL DEFAULT '{}',
@@ -897,6 +898,11 @@ def _ensure_analysis_photo_columns(connection: sqlite3.Connection) -> None:
         connection.execute("ALTER TABLE analyses ADD COLUMN ai_suggested_eye_shape TEXT")
     if "human_corrected_eye_shape" not in columns:
         connection.execute("ALTER TABLE analyses ADD COLUMN human_corrected_eye_shape TEXT")
+    if "human_corrected_features_json" not in columns:
+        connection.execute(
+            "ALTER TABLE analyses ADD COLUMN human_corrected_features_json "
+            "TEXT NOT NULL DEFAULT '{}'"
+        )
     if "review_status" not in columns:
         connection.execute(
             "ALTER TABLE analyses ADD COLUMN review_status TEXT NOT NULL DEFAULT "

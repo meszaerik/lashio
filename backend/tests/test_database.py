@@ -236,6 +236,48 @@ def test_initialize_database_adds_extracted_knowledge_review_notes_column(
     assert "review_notes" in columns
 
 
+def test_initialize_database_adds_human_corrected_features_json_column(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+
+    connection = connect(database_url)
+    try:
+        connection.execute(
+            """
+            CREATE TABLE analyses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER NOT NULL,
+                client_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'draft'
+            )
+            """
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    initialize_database(database_url)
+
+    connection = connect(database_url)
+    try:
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(analyses)").fetchall()
+        }
+        connection.execute(
+            "INSERT INTO analyses (workspace_id, client_id) VALUES (1, 1)"
+        )
+        default_value = connection.execute(
+            "SELECT human_corrected_features_json FROM analyses LIMIT 1"
+        ).fetchone()["human_corrected_features_json"]
+    finally:
+        connection.close()
+
+    assert "human_corrected_features_json" in columns
+    assert default_value == "{}"
+
+
 def test_approved_knowledge_coverage_reports_missing_styling_inputs(tmp_path: Path) -> None:
     database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
     initialize_database(database_url, seed_demo=True, project_root=tmp_path)
