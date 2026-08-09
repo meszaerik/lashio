@@ -100,19 +100,49 @@ def main() -> None:
 
 
 def _fetch_analyses_with_labels(connection) -> list[dict[str, Any]]:
+    """All completed analyses, with per-client human labels merged from the
+    same client's reviewed sibling (so re-analyzed pending rows also carry
+    the human ground truth for comparison)."""
     query = """
         SELECT a.id, a.client_id, c.name AS client_name,
                a.review_status,
+               a.created_at,
                a.eye_features_json,
                a.human_corrected_features_json,
                p.file_path AS full_face_path
         FROM analyses a
         JOIN clients c ON c.id = a.client_id
         LEFT JOIN photos p ON p.id = a.full_face_photo_id
-        WHERE a.review_status IN ('corrected', 'approved')
-        ORDER BY a.client_id
+        WHERE a.status = 'completed'
+        ORDER BY a.client_id, a.id
     """
-    return [dict(row) for row in connection.execute(query).fetchall()]
+    all_rows = [dict(row) for row in connection.execute(query).fetchall()]
+
+    # Per-client: latest non-empty human_corrected_features_json (from any
+    # reviewed sibling), used to backfill rows that don't have their own.
+    labels_by_client: dict[int, str] = {}
+    for row in all_rows:
+        if row["review_status"] in ("corrected", "approved"):
+            raw = row.get("human_corrected_features_json")
+            if raw and raw != "{}":
+                labels_by_client[row["client_id"]] = raw
+
+    for row in all_rows:
+        if row.get("human_corrected_features_json") in (None, "", "{}"):
+            merged = labels_by_client.get(row["client_id"])
+            if merged is not None:
+                row["human_corrected_features_json"] = merged
+
+    # Dedupe: keep the reviewed one AND only the LATEST fresh per client. This
+    # avoids double-counting partial retry runs that used the same prompt version.
+    kept: dict[tuple[int, str], dict[str, Any]] = {}
+    for row in all_rows:
+        generation = "reviewed" if row["review_status"] in ("corrected", "approved") else "fresh"
+        key = (row["client_id"], generation)
+        existing = kept.get(key)
+        if existing is None or row["id"] > existing["id"]:
+            kept[key] = row
+    return sorted(kept.values(), key=lambda r: (r["client_id"], r["id"]))
 
 
 def _build_dataset_entry(row: dict[str, Any], landmarker: Any) -> dict[str, Any]:
@@ -124,6 +154,9 @@ def _build_dataset_entry(row: dict[str, Any], landmarker: Any) -> dict[str, Any]
         "client_id": row["client_id"],
         "client_name": row["client_name"],
         "review_status": row["review_status"],
+        "generation": (
+            "reviewed" if row["review_status"] in ("corrected", "approved") else "fresh"
+        ),
     }
     for key, _label in PERCEPTUAL_CATEGORIES:
         entry[f"ai_{key}"] = ai_features.get(key)
@@ -205,20 +238,30 @@ def _write_report(dataset: list[dict[str, Any]], path: Path) -> None:
 
     corrected = sum(1 for e in dataset if e["review_status"] == "corrected")
     approved = sum(1 for e in dataset if e["review_status"] == "approved")
+    reviewed = [e for e in dataset if e["generation"] == "reviewed"]
+    fresh = [e for e in dataset if e["generation"] == "fresh"]
     mp_ok = sum(1 for e in dataset if e["mp_face_detected"])
     lines.extend(
         [
             "## Áttekintés",
             f"- Elemzések összesen: {len(dataset)}",
-            f"- Corrected (emberi felülírás): {corrected}",
-            f"- Approved (AI érték = ground truth): {approved}",
+            f"- Reviewed (régi prompt, emberi címkével): {len(reviewed)} "
+            f"(corrected={corrected}, approved={approved})",
+            f"- Fresh (új prompt, ember címkék ugyanabból a kliensből): {len(fresh)}",
             f"- MediaPipe futtatás sikeres: {mp_ok} / {len(dataset)}",
             "",
         ]
     )
 
     for key, label in PERCEPTUAL_CATEGORIES:
-        lines.extend(_confusion_matrix_section(dataset, f"ai_{key}", f"human_{key}", label))
+        if fresh and reviewed:
+            lines.append(f"## {label} — Régi vs Új prompt")
+            lines.extend(_confusion_matrix_body(reviewed, f"ai_{key}", f"human_{key}", "Régi prompt"))
+            lines.append("")
+            lines.extend(_confusion_matrix_body(fresh, f"ai_{key}", f"human_{key}", "Új prompt"))
+            lines.extend(_delta_line(reviewed, fresh, f"ai_{key}", f"human_{key}"))
+        else:
+            lines.extend(_confusion_matrix_section(dataset, f"ai_{key}", f"human_{key}", label))
         lines.append("")
 
     lines.extend(_symmetry_section(dataset))
@@ -237,13 +280,24 @@ def _confusion_matrix_section(
     human_key: str,
     label: str,
 ) -> list[str]:
+    lines = [f"## {label} — LLM vs. Human"]
+    lines.extend(_confusion_matrix_body(dataset, ai_key, human_key, ""))
+    return lines
+
+
+def _confusion_matrix_body(
+    dataset: list[dict[str, Any]],
+    ai_key: str,
+    human_key: str,
+    subtitle: str,
+) -> list[str]:
     pairs = [
         (e[ai_key], e[human_key])
         for e in dataset
         if e[ai_key] is not None and e[human_key] is not None
     ]
     if not pairs:
-        return [f"## {label}", "_Nincs értékelhető pár._"]
+        return [f"### {subtitle}" if subtitle else "", "_Nincs értékelhető pár._"]
 
     ai_values = sorted({ai for ai, _ in pairs}, key=str)
     human_values = sorted({hu for _, hu in pairs}, key=str)
@@ -251,7 +305,9 @@ def _confusion_matrix_section(
     for ai, hu in pairs:
         counts[(hu, ai)] = counts.get((hu, ai), 0) + 1
 
-    lines = [f"## {label} — LLM vs. Human"]
+    lines: list[str] = []
+    if subtitle:
+        lines.append(f"### {subtitle}")
     header = ["| Human \\ AI |", *(f" {ai} |" for ai in ai_values)]
     sep = ["| --- |", *(" --- |" for _ in ai_values)]
     lines.append("".join(header))
@@ -280,6 +336,29 @@ def _confusion_matrix_section(
         for name, ai, hu in mismatches:
             lines.append(f"- {name}: AI={ai!r} · Human={hu!r}")
     return lines
+
+
+def _delta_line(
+    old_dataset: list[dict[str, Any]],
+    new_dataset: list[dict[str, Any]],
+    ai_key: str,
+    human_key: str,
+) -> list[str]:
+    def accuracy(ds: list[dict[str, Any]]) -> tuple[float, int]:
+        pairs = [(e[ai_key], e[human_key]) for e in ds if e[ai_key] is not None and e[human_key] is not None]
+        if not pairs:
+            return (0.0, 0)
+        return (sum(1 for ai, hu in pairs if ai == hu) / len(pairs), len(pairs))
+
+    old_acc, old_n = accuracy(old_dataset)
+    new_acc, new_n = accuracy(new_dataset)
+    delta = (new_acc - old_acc) * 100
+    sign = "+" if delta >= 0 else ""
+    return [
+        "",
+        f"**Delta (Új − Régi): {sign}{delta:.1f} pp** "
+        f"(régi {old_acc*100:.0f}% / n={old_n} → új {new_acc*100:.0f}% / n={new_n})",
+    ]
 
 
 def _symmetry_section(dataset: list[dict[str, Any]]) -> list[str]:
