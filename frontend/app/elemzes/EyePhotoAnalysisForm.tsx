@@ -1616,11 +1616,23 @@ function analysisBrowHeightCategory(analysis: AnalysisResponse): string {
 }
 
 function analysisSymmetryCategory(analysis: AnalysisResponse): string {
-  return (
-    normalizedText(analysis.human_corrected_features?.symmetry_category) ??
-    normalizedText(analysis.features.symmetry_category) ??
-    "kézzel besorolandó"
-  );
+  const humanValue = normalizedText(analysis.human_corrected_features?.symmetry_category);
+  if (humanValue) {
+    return humanValue;
+  }
+  const aiValue = normalizedText(analysis.features.symmetry_category);
+  if (!aiValue) {
+    return "kézzel besorolandó";
+  }
+  const score = analysis.features.asymmetry_score;
+  if (score == null) {
+    return aiValue;
+  }
+  // Threshold 0.19: show score + a rough confidence hint (distance from line).
+  const distance = Math.abs(score - 0.19);
+  const confidence =
+    distance < 0.03 ? "határeset" : distance < 0.1 ? "közepes" : "erős";
+  return `${aiValue} (${score.toFixed(2)} · ${confidence})`;
 }
 
 function analysisEyeShapeCategory(analysis: AnalysisResponse): string {
