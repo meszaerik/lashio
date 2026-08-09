@@ -34,6 +34,26 @@ def main() -> None:
         help="Optional workspace filter. Defaults to all workspaces.",
     )
     parser.add_argument(
+        "--client-id",
+        type=int,
+        default=None,
+        help="Delete analyses for a single client id only.",
+    )
+    parser.add_argument(
+        "--client-name",
+        default=None,
+        help=(
+            "Delete analyses for the client whose name matches EXACTLY "
+            "(case-insensitive). Prevents '1-es modell' from also hitting "
+            "'11-es modell'. Use --client-name-contains for substring."
+        ),
+    )
+    parser.add_argument(
+        "--client-name-contains",
+        default=None,
+        help="Substring match on client name (case-insensitive).",
+    )
+    parser.add_argument(
         "--yes",
         action="store_true",
         help="Required confirmation to actually delete rows.",
@@ -44,12 +64,28 @@ def main() -> None:
     try:
         initialize_schema(connection)
 
-        query = "SELECT id, workspace_id FROM analyses"
-        params: tuple = ()
+        query = (
+            "SELECT a.id, a.workspace_id, c.name AS client_name "
+            "FROM analyses a JOIN clients c ON c.id = a.client_id"
+        )
+        conditions: list[str] = []
+        params: list = []
         if args.workspace_id is not None:
-            query += " WHERE workspace_id = ?"
-            params = (args.workspace_id,)
-        rows = connection.execute(query, params).fetchall()
+            conditions.append("a.workspace_id = ?")
+            params.append(args.workspace_id)
+        if args.client_id is not None:
+            conditions.append("a.client_id = ?")
+            params.append(args.client_id)
+        if args.client_name:
+            conditions.append("LOWER(c.name) = ?")
+            params.append(args.client_name.lower())
+        if args.client_name_contains:
+            conditions.append("LOWER(c.name) LIKE ?")
+            params.append(f"%{args.client_name_contains.lower()}%")
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " ORDER BY a.id"
+        rows = connection.execute(query, tuple(params)).fetchall()
 
         photo_count_before = connection.execute(
             "SELECT COUNT(*) AS n FROM photos"
@@ -58,7 +94,16 @@ def main() -> None:
         print(f"Database URL: {args.database_url}")
         if args.workspace_id is not None:
             print(f"Workspace filter: {args.workspace_id}")
+        if args.client_id is not None:
+            print(f"Client id filter: {args.client_id}")
+        if args.client_name:
+            print(f"Client name filter (exact): {args.client_name!r}")
+        if args.client_name_contains:
+            print(f"Client name filter (substring): {args.client_name_contains!r}")
         print(f"Analyses to delete: {len(rows)}")
+        if rows and (args.client_id or args.client_name or args.client_name_contains):
+            for row in rows:
+                print(f"  #{row['id']} — {row['client_name']}")
         print(f"Photos before delete: {photo_count_before}")
 
         if not args.yes:
