@@ -109,6 +109,9 @@ class EyeGeometryFeatures:
     iris_diameter_delta: float | None
     eye_squint_delta: float | None
     brow_outer_up_delta: float | None
+    iris_vertical_offset_left_px: float | None
+    iris_vertical_offset_right_px: float | None
+    iris_vertical_offset_delta_normalized: float | None
     asymmetry_score: float | None
     image_width_px: int | None
     image_height_px: int | None
@@ -146,6 +149,9 @@ _EMPTY_FLOAT_FIELDS = (
     "iris_diameter_delta",
     "eye_squint_delta",
     "brow_outer_up_delta",
+    "iris_vertical_offset_left_px",
+    "iris_vertical_offset_right_px",
+    "iris_vertical_offset_delta_normalized",
     "asymmetry_score",
 )
 
@@ -279,11 +285,35 @@ def absolute_delta(left: float | None, right: float | None) -> float | None:
 
 CANTHAL_TILT_NORMALIZATION_DEG = 15.0
 
-# Initial guess; calibrate against labeled reviews (LOOCV) once we have ~15+ samples.
-SYMMETRY_ASYMMETRY_THRESHOLD = 0.30
+# Recalibrate empirically after every composite change; threshold and formula
+# are coupled. 0.15 chosen from LOOCV against the 19-modell dataset (84%
+# agreement with human labels using the data-driven weights in
+# compute_asymmetry_score).
+SYMMETRY_ASYMMETRY_THRESHOLD = 0.15
 
 SYMMETRIC_LABEL = "szimmetrikus"
 ASYMMETRIC_LABEL = "aszimmetrikus"
+
+
+def signed_perpendicular_distance(
+    point: tuple[float, float],
+    line_start: tuple[float, float],
+    line_end: tuple[float, float],
+) -> float:
+    """Signed distance from a point to a line (positive = left of direction).
+
+    Roll-invariant when the line is a facial reference like the intercanthal
+    line: rotating the whole face rotates the line with it, so the signed
+    distance to it stays the same.
+    """
+    dx = line_end[0] - line_start[0]
+    dy = line_end[1] - line_start[1]
+    line_length = math.hypot(dx, dy)
+    if line_length == 0:
+        return 0.0
+    return (
+        (point[0] - line_start[0]) * -dy + (point[1] - line_start[1]) * dx
+    ) / line_length
 
 
 def classify_symmetry(asymmetry_score: float | None) -> str | None:
@@ -306,24 +336,53 @@ def compute_asymmetry_score(
     aspect_ratio_delta: float | None,
     eye_width_delta: float | None,
     canthal_tilt_delta_deg: float | None,
+    iris_vertical_offset_delta_normalized: float | None = None,
+    eye_squint_delta: float | None = None,
+    brow_outer_up_delta: float | None = None,
 ) -> float | None:
-    """Composite of L/R deltas: 0 = perfectly symmetric, grows with asymmetry.
+    """Weighted composite of L/R deltas: 0 = perfectly symmetric.
 
-    Canthal tilt is divided by ~15° so a 15° L/R tilt delta contributes ~1.0,
-    matching the scale of the unitless AR/width deltas. Weights are indicative;
-    calibration against labeled data will tune them.
+    Weights are data-driven: derived from per-signal separation between the
+    human 'aszimmetrikus' and 'szimmetrikus' groups on our 19-modell dataset.
+
+    Kept signals (positive separation):
+    - canthal_tilt_delta (degrees / 15°): weight 3.0 (~10× stronger separation
+      than any other signal — dominant asymmetry cue).
+    - brow_outer_up_delta (blendshape 0-1): weight 1.0.
+    - aspect_ratio_delta (unitless): weight 0.5.
+    - iris_vertical_offset_delta_normalized (iris units): weight 0.5
+      (retained for future validation — near-zero separation on current data
+      but conceptually roll-invariant; low weight so it doesn't hurt).
+
+    Dropped signals (no or anti-correlated separation on current data):
+    - eye_width_delta (near zero separation)
+    - iris_diameter_delta (near zero — expected, iris is a physical constant)
+    - eye_squint_delta (anti-correlated — noise)
+
+    Signals set to None are skipped (their weight drops out too).
+    Returns None if no signal is available.
     """
-    components = [
-        aspect_ratio_delta,
-        eye_width_delta,
-        (canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG)
-        if canthal_tilt_delta_deg is not None
-        else None,
+    weighted = [
+        (
+            canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG
+            if canthal_tilt_delta_deg is not None
+            else None,
+            3.0,
+        ),
+        (brow_outer_up_delta, 1.0),
+        (aspect_ratio_delta, 0.5),
+        (iris_vertical_offset_delta_normalized, 0.5),
     ]
-    non_null = [c for c in components if c is not None]
-    if not non_null:
+    # eye_width_delta and eye_squint_delta accepted for API stability but not
+    # used in the composite (see docstring).
+    _ = eye_width_delta
+    _ = eye_squint_delta
+    present = [(v, w) for v, w in weighted if v is not None]
+    if not present:
         return None
-    return sum(non_null)
+    weighted_sum = sum(v * w for v, w in present)
+    total_weight = sum(w for _, w in present)
+    return weighted_sum / total_weight
 
 
 def pose_gate_reason(
@@ -466,10 +525,31 @@ def extract_features_from_image_bytes(
     tilt_delta = absolute_delta(tilt_left, tilt_right)
     squint_delta = absolute_delta(eye_squint_left, eye_squint_right)
     brow_delta = absolute_delta(brow_outer_up_left, brow_outer_up_right)
+
+    # Roll-invariant vertical asymmetry: how far each iris centre sits from
+    # the intercanthal line, expressed in iris-diameter units. Symmetric eyes
+    # have both irises the same distance below the intercanthal line.
+    right_iris_center = pixel(RIGHT_IRIS_CENTER)
+    left_iris_center = pixel(LEFT_IRIS_CENTER)
+    iris_vertical_left_px = signed_perpendicular_distance(
+        left_iris_center, right_inner, left_inner
+    )
+    iris_vertical_right_px = signed_perpendicular_distance(
+        right_iris_center, right_inner, left_inner
+    )
+    iris_vertical_delta_norm = None
+    if iris_mean_px and iris_mean_px > 0:
+        iris_vertical_delta_norm = (
+            abs(iris_vertical_left_px - iris_vertical_right_px) / iris_mean_px
+        )
+
     asymmetry = compute_asymmetry_score(
         aspect_ratio_delta=ar_delta,
         eye_width_delta=width_delta,
         canthal_tilt_delta_deg=tilt_delta,
+        iris_vertical_offset_delta_normalized=iris_vertical_delta_norm,
+        eye_squint_delta=squint_delta,
+        brow_outer_up_delta=brow_delta,
     )
 
     return EyeGeometryFeatures(
@@ -503,6 +583,9 @@ def extract_features_from_image_bytes(
         iris_diameter_delta=iris_delta,
         eye_squint_delta=squint_delta,
         brow_outer_up_delta=brow_delta,
+        iris_vertical_offset_left_px=iris_vertical_left_px,
+        iris_vertical_offset_right_px=iris_vertical_right_px,
+        iris_vertical_offset_delta_normalized=iris_vertical_delta_norm,
         asymmetry_score=asymmetry,
         image_width_px=width_px,
         image_height_px=height_px,

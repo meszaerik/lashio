@@ -194,10 +194,11 @@ def _build_dataset_entry(row: dict[str, Any], landmarker: Any) -> dict[str, Any]
         return entry
 
     entry["mp_face_detected"] = True
-    entry["mp_asymmetry_score"] = features.asymmetry_score
-    entry["mp_aspect_ratio_mean"] = features.aspect_ratio_mean
-    entry["mp_spacing_ratio"] = features.spacing_ratio
-    entry["mp_canthal_tilt_mean_deg"] = features.canthal_tilt_mean_deg
+    for field_name, value in features.to_row().items():
+        if field_name in {"face_detected", "pose_gate_ok", "pose_gate_reason", "error",
+                          "image_width_px", "image_height_px"}:
+            continue
+        entry[f"mp_{field_name}"] = value
     return entry
 
 
@@ -265,6 +266,8 @@ def _write_report(dataset: list[dict[str, Any]], path: Path) -> None:
         lines.append("")
 
     lines.extend(_symmetry_section(dataset))
+    lines.append("")
+    lines.extend(_symmetry_signal_discrimination_section(dataset))
     lines.append("")
     lines.extend(_geometry_summary_section(dataset))
     lines.append("")
@@ -434,6 +437,47 @@ def _leave_one_out_best_threshold(
             best_correct = correct
             best_threshold = threshold
     return best_threshold
+
+
+def _symmetry_signal_discrimination_section(dataset: list[dict[str, Any]]) -> list[str]:
+    """Per-delta stats split by human symmetry label — reveals which raw signal
+    discriminates best. Higher separation → better feature for the composite."""
+    signals = [
+        ("mp_aspect_ratio_delta", "AR delta"),
+        ("mp_eye_width_delta", "eye width delta"),
+        ("mp_canthal_tilt_delta_deg", "canthal tilt delta (deg)"),
+        ("mp_iris_vertical_offset_delta_normalized", "iris vertical offset (iris units)"),
+        ("mp_iris_diameter_delta", "iris diameter delta"),
+        ("mp_eye_squint_delta", "eye squint delta"),
+        ("mp_brow_outer_up_delta", "brow outer up delta"),
+    ]
+    lines = ["## Szimmetria — per-jel diszkriminációs teljesítmény"]
+    lines.append("| Jel | Szim med | Aszim med | Szim átlag | Aszim átlag | Szeparáció (asym-sym átlag) |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    for key, label in signals:
+        sym_values = [
+            e[key] for e in dataset
+            if e.get(key) is not None and e.get("human_symmetry_category") == "szimmetrikus"
+        ]
+        asym_values = [
+            e[key] for e in dataset
+            if e.get(key) is not None and e.get("human_symmetry_category") == "aszimmetrikus"
+        ]
+        if not sym_values or not asym_values:
+            continue
+        sym_med = statistics.median(sym_values)
+        asym_med = statistics.median(asym_values)
+        sym_mean = statistics.mean(sym_values)
+        asym_mean = statistics.mean(asym_values)
+        separation = asym_mean - sym_mean
+        lines.append(
+            f"| {label} | {sym_med:.4f} | {asym_med:.4f} | {sym_mean:.4f} | "
+            f"{asym_mean:.4f} | {separation:+.4f} |"
+        )
+    lines.append("")
+    lines.append("_A legpozitívabb 'Szeparáció' oszlopú jel a legjobb diszkriminátor. "
+                 "Negatív érték azt jelenti, a jel nem korrelál (vagy fordítva korrelál)._")
+    return lines
 
 
 def _geometry_summary_section(dataset: list[dict[str, Any]]) -> list[str]:

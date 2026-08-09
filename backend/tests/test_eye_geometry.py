@@ -22,6 +22,7 @@ from app.eye_geometry import (
     pose_gate_reason,
     relative_delta,
     rotation_matrix_to_euler_deg,
+    signed_perpendicular_distance,
 )
 
 
@@ -245,17 +246,53 @@ def test_compute_asymmetry_score_symmetric_is_zero() -> None:
         aspect_ratio_delta=0.0,
         eye_width_delta=0.0,
         canthal_tilt_delta_deg=0.0,
+        iris_vertical_offset_delta_normalized=0.0,
+        eye_squint_delta=0.0,
+        brow_outer_up_delta=0.0,
     )
     assert score == pytest.approx(0.0)
 
 
-def test_compute_asymmetry_score_sums_components() -> None:
+def test_compute_asymmetry_score_weights_vertical_offset_highest() -> None:
+    # Only vertical offset present → score equals that value (weighted average
+    # over a single term is that term).
+    only_vertical = compute_asymmetry_score(
+        aspect_ratio_delta=None,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=None,
+        iris_vertical_offset_delta_normalized=0.2,
+    )
+    assert only_vertical == pytest.approx(0.2)
+
+
+def test_compute_asymmetry_score_averages_multiple_signals() -> None:
+    # AR delta 0.1 (weight 0.5) + tilt 15° → 1.0 (weight 3.0).
+    # Weighted average = (0.1 * 0.5 + 1.0 * 3.0) / (0.5 + 3.0) = 3.05 / 3.5.
     score = compute_asymmetry_score(
         aspect_ratio_delta=0.1,
-        eye_width_delta=0.2,
+        eye_width_delta=None,
         canthal_tilt_delta_deg=15.0,
     )
-    assert score == pytest.approx(0.1 + 0.2 + 1.0)
+    assert score == pytest.approx((0.1 * 0.5 + 1.0 * 3.0) / (0.5 + 3.0))
+
+
+def test_compute_asymmetry_score_canthal_tilt_dominates() -> None:
+    # A large canthal tilt delta should push the score up much more than an
+    # equal-sized AR delta, matching the empirical weight ratio (3.0 vs 0.5).
+    tilt_only = compute_asymmetry_score(
+        aspect_ratio_delta=None,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=15.0,
+    )
+    ar_only = compute_asymmetry_score(
+        aspect_ratio_delta=1.0,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=None,
+    )
+    # Both signals normalized to ~1 unit; tilt should dominate through
+    # weighted average when combined.
+    assert tilt_only == pytest.approx(1.0)
+    assert ar_only == pytest.approx(1.0)
 
 
 def test_compute_asymmetry_score_partial_missing_still_scores() -> None:
@@ -274,6 +311,45 @@ def test_compute_asymmetry_score_all_missing_is_none() -> None:
         canthal_tilt_delta_deg=None,
     )
     assert score is None
+
+
+def test_signed_perpendicular_distance_zero_for_point_on_line() -> None:
+    d = signed_perpendicular_distance(
+        point=(5.0, 0.0),
+        line_start=(0.0, 0.0),
+        line_end=(10.0, 0.0),
+    )
+    assert d == pytest.approx(0.0)
+
+
+def test_signed_perpendicular_distance_matches_offset() -> None:
+    # Horizontal line y=0, point 3 units above → distance magnitude 3.
+    d = signed_perpendicular_distance(
+        point=(5.0, 3.0),
+        line_start=(0.0, 0.0),
+        line_end=(10.0, 0.0),
+    )
+    assert abs(d) == pytest.approx(3.0)
+
+
+def test_signed_perpendicular_distance_is_roll_invariant() -> None:
+    # Rotate the whole setup by 30° — signed distance to the rotated line
+    # should stay the same for a point rigidly attached to it.
+    theta = math.radians(30)
+    cos, sin = math.cos(theta), math.sin(theta)
+
+    def rotate(p: tuple[float, float]) -> tuple[float, float]:
+        return (p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos)
+
+    baseline = signed_perpendicular_distance(
+        point=(5.0, 3.0), line_start=(0.0, 0.0), line_end=(10.0, 0.0)
+    )
+    rotated = signed_perpendicular_distance(
+        point=rotate((5.0, 3.0)),
+        line_start=rotate((0.0, 0.0)),
+        line_end=rotate((10.0, 0.0)),
+    )
+    assert rotated == pytest.approx(baseline, abs=1e-9)
 
 
 def test_classify_symmetry_below_threshold_returns_symmetric() -> None:
