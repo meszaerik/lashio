@@ -597,7 +597,8 @@ def _per_client_scan_section(dataset: list[dict[str, Any]]) -> list[str]:
             f"{match_marker(e.get('ai_eye_depth_category'), e.get('human_eye_depth_category'))}"
         )
         symm_score = e.get("mp_asymmetry_score")
-        symm_score_str = f"({symm_score:.3f})" if symm_score is not None else ""
+        canthal_delta = e.get("mp_canthal_tilt_delta_deg")
+        brow_delta = e.get("mp_brow_outer_up_delta")
         symm_ai = (
             "aszim" if symm_score is not None and symm_score >= 0.19
             else "szim" if symm_score is not None else "—"
@@ -608,7 +609,15 @@ def _per_client_scan_section(dataset: list[dict[str, Any]]) -> list[str]:
             else "szim" if symm_human == "szimmetrikus"
             else symm_human
         )
-        symm = f"{symm_ai} · {symm_human_short} {symm_score_str}"
+        score_parts = []
+        if symm_score is not None:
+            score_parts.append(f"score {symm_score:.3f}")
+        if canthal_delta is not None:
+            score_parts.append(f"c={canthal_delta:.2f}°")
+        if brow_delta is not None:
+            score_parts.append(f"b={brow_delta:.3f}")
+        score_str = f" ({', '.join(score_parts)})" if score_parts else ""
+        symm = f"{symm_ai} · {symm_human_short}{score_str}"
         if symm_ai != "—" and symm_human_short in ("aszim", "szim") and symm_ai != symm_human_short:
             symm += " ⚠"
         brow = cell(e, "human_brow_height_category") or "—"
