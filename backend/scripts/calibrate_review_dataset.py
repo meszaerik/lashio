@@ -345,6 +345,8 @@ def _write_report(dataset: list[dict[str, Any]], path: Path) -> None:
     # the symmetry LOOCV / distribution doesn't count the same photo twice
     # (each client has both a reviewed and a fresh row with identical MP output).
     symmetry_dataset = _dedupe_by_client(dataset)
+    lines.extend(_per_client_scan_section(symmetry_dataset))
+    lines.append("")
     lines.extend(_symmetry_section(symmetry_dataset))
     lines.append("")
     lines.extend(_symmetry_signal_discrimination_section(symmetry_dataset))
@@ -517,6 +519,73 @@ def _leave_one_out_best_threshold(
             best_correct = correct
             best_threshold = threshold
     return best_threshold
+
+
+def _per_client_scan_section(dataset: list[dict[str, Any]]) -> list[str]:
+    """One row per client, all category AI/human values side-by-side. Makes it
+    easy to spot patterns and inconsistencies in labels or predictions."""
+    def cell(entry: dict[str, Any], key: str) -> str:
+        value = entry.get(key)
+        return str(value) if value else "—"
+
+    def match_marker(ai: str | None, hu: str | None) -> str:
+        if ai is None or hu is None:
+            return ""
+        return "" if ai == hu else " ⚠"
+
+    lines = ["## Per-modell scan (dedupe kliensre)"]
+    lines.append(
+        "| Kliens | Szem shape | Szem távolság | Szemhéj | Szemmélység | "
+        "Szimm. (score) | Szemöldök m. |"
+    )
+    lines.append(
+        "| --- | --- | --- | --- | --- | --- | --- |"
+    )
+    for e in dataset:
+        shape = (
+            f"{cell(e, 'ai_eye_shape_category')} · "
+            f"{cell(e, 'human_eye_shape_category')}"
+            f"{match_marker(e.get('ai_eye_shape_category'), e.get('human_eye_shape_category'))}"
+        )
+        distance = (
+            f"{cell(e, 'ai_eye_distance_category')} · "
+            f"{cell(e, 'human_eye_distance_category')}"
+            f"{match_marker(e.get('ai_eye_distance_category'), e.get('human_eye_distance_category'))}"
+        )
+        eyelid = (
+            f"{cell(e, 'ai_eyelid_category')} · "
+            f"{cell(e, 'human_eyelid_category')}"
+            f"{match_marker(e.get('ai_eyelid_category'), e.get('human_eyelid_category'))}"
+        )
+        depth = (
+            f"{cell(e, 'ai_eye_depth_category')} · "
+            f"{cell(e, 'human_eye_depth_category')}"
+            f"{match_marker(e.get('ai_eye_depth_category'), e.get('human_eye_depth_category'))}"
+        )
+        symm_score = e.get("mp_asymmetry_score")
+        symm_score_str = f"({symm_score:.3f})" if symm_score is not None else ""
+        symm_ai = (
+            "aszim" if symm_score is not None and symm_score >= 0.19
+            else "szim" if symm_score is not None else "—"
+        )
+        symm_human = cell(e, "human_symmetry_category")
+        symm_human_short = (
+            "aszim" if symm_human == "aszimmetrikus"
+            else "szim" if symm_human == "szimmetrikus"
+            else symm_human
+        )
+        symm = f"{symm_ai} · {symm_human_short} {symm_score_str}"
+        if symm_ai != "—" and symm_human_short in ("aszim", "szim") and symm_ai != symm_human_short:
+            symm += " ⚠"
+        brow = cell(e, "human_brow_height_category") or "—"
+        lines.append(
+            f"| **{e['client_name']}** | {shape} | {distance} | {eyelid} | {depth} | {symm} | {brow} |"
+        )
+    lines.append("")
+    lines.append(
+        "_Formátum: `AI · Human`. ⚠ = eltérés. Szimmetria AI oszlop küszöb 0.19 alapján._"
+    )
+    return lines
 
 
 def _dedupe_by_client(dataset: list[dict[str, Any]]) -> list[dict[str, Any]]:
