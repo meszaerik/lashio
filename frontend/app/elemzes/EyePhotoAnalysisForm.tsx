@@ -1670,7 +1670,16 @@ function analysisEyeDepthCategory(analysis: AnalysisResponse): string {
 
 function normalizedText(value: string | null | undefined): string | undefined {
   const trimmedValue = value?.trim();
-  return trimmedValue ? trimmedValue : undefined;
+  if (!trimmedValue) {
+    return undefined;
+  }
+  // Treat the LLM's "gave up" sentinel as a missing value so chip helpers
+  // can fall through to a friendlier placeholder instead of showing the
+  // literal string to the reviewer.
+  if (trimmedValue.toLowerCase() === "nem megállapítható") {
+    return undefined;
+  }
+  return trimmedValue;
 }
 
 function EyeShapeLineLabel({
