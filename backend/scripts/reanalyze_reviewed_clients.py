@@ -10,9 +10,11 @@ Creates NEW analysis rows (the old ones remain, holding the human labels).
 
 from argparse import ArgumentParser
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import time
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +56,29 @@ def main() -> None:
     )
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument(
+        "--only",
+        default=None,
+        help="Comma-separated modell numbers to process (e.g. '17,18,19').",
+    )
+    parser.add_argument(
+        "--sleep-seconds",
+        type=int,
+        default=15,
+        help="Seconds to sleep between clients to avoid rate limits (default 15).",
+    )
+    parser.add_argument(
+        "--rate-limit-retry-seconds",
+        type=int,
+        default=60,
+        help="Seconds to wait before retrying a rate-limited request (default 60).",
+    )
+    parser.add_argument(
+        "--rate-limit-retries",
+        type=int,
+        default=2,
+        help="How many times to retry on rate-limit errors (default 2).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Show matching plan without calling the LLM.",
@@ -62,6 +87,16 @@ def main() -> None:
 
     if not args.photos_root.is_dir():
         parser.error(f"--photos-root not found: {args.photos_root}")
+
+    if not args.dry_run:
+        api_key = os.environ.get("OPENAI_API_KEY", "")
+        if not (api_key.startswith("sk-") or api_key.startswith("sk-proj-")):
+            print(
+                "ERROR: OPENAI_API_KEY does not look like an OpenAI secret key. "
+                "Refusing to send request bodies to unknown endpoints.",
+                file=sys.stderr,
+            )
+            sys.exit(2)
 
     folder_by_number = _index_folders(args.photos_root)
 
@@ -89,6 +124,9 @@ def main() -> None:
             )
         plan.append(entry)
 
+    if args.only:
+        wanted = {n.strip() for n in args.only.split(",") if n.strip()}
+        plan = [e for e in plan if e["client_number"] in wanted]
     if args.limit is not None:
         plan = plan[: args.limit]
 
@@ -113,9 +151,14 @@ def main() -> None:
         print("\nDry run — no LLM calls made.")
         return
 
-    print("\nRunning analyses...")
+    print(
+        f"\nRunning analyses (sleep {args.sleep_seconds}s between clients, "
+        f"retry {args.rate_limit_retries}x with {args.rate_limit_retry_seconds}s wait on rate limit)..."
+    )
     counts = {"ok": 0, "skipped": 0, "failed": 0}
-    for entry in plan:
+    for entry_index, entry in enumerate(plan):
+        if entry_index > 0:
+            time.sleep(args.sleep_seconds)
         row = entry["row"]
         if entry["folder"] is None or not entry["matches"]:
             counts["skipped"] += 1
@@ -132,32 +175,46 @@ def main() -> None:
             counts["skipped"] += 1
             continue
 
-        connection = connect(args.database_url)
-        try:
-            payload = AIEyePhotoAnalysisRequest(
-                workspace_id=int(row["workspace_id"]),
-                client_id=int(row["client_id"]),
-            )
-            result = analyze_eye_photos(
-                connection,
-                payload,
-                _upload_from_path(full_face_path),
-                _upload_from_path(eye_closeup_path),
-                _upload_from_path(side_profile_path) if side_profile_path else None,
-                client_factory=create_eye_photo_analysis_ai_client,
-            )
-            print(
-                f"  {row['client_name']} → new #{result.analysis_id}: "
-                f"{result.ai_suggested_eye_shape} (conf {result.confidence:.2f})"
-            )
-            counts["ok"] += 1
-        except Exception as exc:
-            print(
-                f"  {row['client_name']}: FAILED — {type(exc).__name__}: {exc}"
-            )
-            counts["failed"] += 1
-        finally:
-            connection.close()
+        attempt = 0
+        while True:
+            connection = connect(args.database_url)
+            try:
+                payload = AIEyePhotoAnalysisRequest(
+                    workspace_id=int(row["workspace_id"]),
+                    client_id=int(row["client_id"]),
+                )
+                result = analyze_eye_photos(
+                    connection,
+                    payload,
+                    _upload_from_path(full_face_path),
+                    _upload_from_path(eye_closeup_path),
+                    _upload_from_path(side_profile_path) if side_profile_path else None,
+                    client_factory=create_eye_photo_analysis_ai_client,
+                )
+                print(
+                    f"  {row['client_name']} → new #{result.analysis_id}: "
+                    f"{result.ai_suggested_eye_shape} (conf {result.confidence:.2f})"
+                )
+                counts["ok"] += 1
+                break
+            except Exception as exc:
+                message = str(exc).lower()
+                is_rate_limit = "rate limit" in message
+                if is_rate_limit and attempt < args.rate_limit_retries:
+                    attempt += 1
+                    print(
+                        f"  {row['client_name']}: rate limit, waiting "
+                        f"{args.rate_limit_retry_seconds}s (retry {attempt}/{args.rate_limit_retries})..."
+                    )
+                    time.sleep(args.rate_limit_retry_seconds)
+                    continue
+                print(
+                    f"  {row['client_name']}: FAILED — {type(exc).__name__}: {exc}"
+                )
+                counts["failed"] += 1
+                break
+            finally:
+                connection.close()
 
     print(
         f"\nDone. ok={counts['ok']} skipped={counts['skipped']} failed={counts['failed']}"
