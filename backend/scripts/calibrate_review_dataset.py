@@ -17,6 +17,7 @@ from argparse import ArgumentParser
 import csv
 import json
 from pathlib import Path
+import re
 import statistics
 import sys
 from typing import Any
@@ -64,6 +65,17 @@ def main() -> None:
         type=Path,
         default=BACKEND_ROOT / "data" / "models",
     )
+    parser.add_argument(
+        "--photos-root",
+        type=Path,
+        default=None,
+        help=(
+            "If set, run MediaPipe on the ORIGINAL photos from this folder "
+            "(same layout as reanalyze_reviewed_clients.py: subfolder per "
+            "client, matched by leading number) instead of the stored 480px "
+            "thumbnails. Yields higher-fidelity feature values."
+        ),
+    )
     args = parser.parse_args()
 
     connection = connect(args.database_url)
@@ -81,12 +93,26 @@ def main() -> None:
     model_path = ensure_face_landmarker_model(args.model_dir)
     landmarker = create_face_landmarker(model_path)
 
+    original_photo_by_client: dict[str, Path] = {}
+    if args.photos_root is not None:
+        if not args.photos_root.is_dir():
+            parser.error(f"--photos-root not found: {args.photos_root}")
+        original_photo_by_client = _index_original_full_face_photos(
+            args.photos_root, rows
+        )
+        print(
+            f"Using original photos from {args.photos_root} "
+            f"({len(original_photo_by_client)} matched)"
+        )
+
     dataset: list[dict[str, Any]] = []
     for row in rows:
-        entry = _build_dataset_entry(row, landmarker)
+        override_path = original_photo_by_client.get(row["client_name"])
+        entry = _build_dataset_entry(row, landmarker, override_photo=override_path)
         dataset.append(entry)
         status = "ok" if entry["mp_face_detected"] else entry["mp_error"] or "no_face"
-        print(f"  #{entry['analysis_id']} ({entry['client_name']}): MediaPipe {status}")
+        source = "orig" if override_path else "thumb"
+        print(f"  #{entry['analysis_id']} ({entry['client_name']}): MediaPipe {status} [{source}]")
 
     _apply_approved_fallback(dataset)
 
@@ -109,7 +135,8 @@ def _fetch_analyses_with_labels(connection) -> list[dict[str, Any]]:
                a.created_at,
                a.eye_features_json,
                a.human_corrected_features_json,
-               p.file_path AS full_face_path
+               p.file_path AS full_face_path,
+               p.metadata_json AS full_face_meta_json
         FROM analyses a
         JOIN clients c ON c.id = a.client_id
         LEFT JOIN photos p ON p.id = a.full_face_photo_id
@@ -145,7 +172,45 @@ def _fetch_analyses_with_labels(connection) -> list[dict[str, Any]]:
     return sorted(kept.values(), key=lambda r: (r["client_id"], r["id"]))
 
 
-def _build_dataset_entry(row: dict[str, Any], landmarker: Any) -> dict[str, Any]:
+def _index_original_full_face_photos(
+    photos_root: Path, rows: list[dict[str, Any]]
+) -> dict[str, Path]:
+    """Match each client's stored full_face original_size_bytes to a file in the
+    corresponding numbered subfolder — same trick reanalyze uses."""
+    folder_by_number: dict[str, Path] = {}
+    for child in photos_root.iterdir():
+        if not child.is_dir():
+            continue
+        m = re.match(r"\D*(\d+)", child.name)
+        if m and m.group(1) not in folder_by_number:
+            folder_by_number[m.group(1)] = child
+
+    result: dict[str, Path] = {}
+    for row in rows:
+        m = re.match(r"\D*(\d+)", row["client_name"])
+        if not m:
+            continue
+        folder = folder_by_number.get(m.group(1))
+        if folder is None:
+            continue
+        meta = _safe_json(row.get("full_face_meta_json"))
+        original_size = meta.get("original_size_bytes")
+        if not isinstance(original_size, int):
+            continue
+        for path in folder.iterdir():
+            if path.suffix.lower() not in {".heic", ".heif", ".jpg", ".jpeg", ".png", ".webp"}:
+                continue
+            if path.stat().st_size == original_size:
+                result[row["client_name"]] = path
+                break
+    return result
+
+
+def _build_dataset_entry(
+    row: dict[str, Any],
+    landmarker: Any,
+    override_photo: Path | None = None,
+) -> dict[str, Any]:
     ai_features = _safe_json(row["eye_features_json"]).get("features", {})
     human_features = _safe_json(row["human_corrected_features_json"])
 
@@ -166,7 +231,6 @@ def _build_dataset_entry(row: dict[str, Any], landmarker: Any) -> dict[str, Any]
     entry["ai_asymmetry_score"] = ai_features.get("asymmetry_score")
     entry["human_brow_height_category"] = human_features.get("brow_height_category")
 
-    photo_path_str = row.get("full_face_path")
     entry["mp_face_detected"] = False
     entry["mp_error"] = None
     entry["mp_asymmetry_score"] = None
@@ -174,12 +238,16 @@ def _build_dataset_entry(row: dict[str, Any], landmarker: Any) -> dict[str, Any]
     entry["mp_spacing_ratio"] = None
     entry["mp_canthal_tilt_mean_deg"] = None
 
-    if not photo_path_str:
-        entry["mp_error"] = "no_photo_row"
-        return entry
-    photo_path = PROJECT_ROOT / photo_path_str
+    if override_photo is not None:
+        photo_path = override_photo
+    else:
+        photo_path_str = row.get("full_face_path")
+        if not photo_path_str:
+            entry["mp_error"] = "no_photo_row"
+            return entry
+        photo_path = PROJECT_ROOT / photo_path_str
     if not photo_path.exists():
-        entry["mp_error"] = f"missing_file: {photo_path_str}"
+        entry["mp_error"] = f"missing_file: {photo_path}"
         return entry
 
     try:
@@ -225,7 +293,15 @@ def _safe_json(value: Any) -> dict[str, Any]:
 
 
 def _write_csv(dataset: list[dict[str, Any]], path: Path) -> None:
-    fieldnames = list(dataset[0].keys())
+    # Union of keys across all entries: MediaPipe-failed rows have fewer
+    # fields than successful ones, so the first row is not authoritative.
+    fieldnames: list[str] = []
+    seen: set[str] = set()
+    for entry in dataset:
+        for key in entry:
+            if key not in seen:
+                seen.add(key)
+                fieldnames.append(key)
     with path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()

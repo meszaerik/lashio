@@ -285,12 +285,14 @@ def absolute_delta(left: float | None, right: float | None) -> float | None:
 
 CANTHAL_TILT_NORMALIZATION_DEG = 15.0
 
-# Recalibrate empirically after every composite change; threshold and formula
-# are coupled. 0.10 chosen from LOOCV against the 19-modell dataset (84%
-# agreement) with the canthal-only composite — combining canthal with other
-# signals via weighted average measurably dropped LOOCV (74%), because the
-# other signals mostly added noise on this dataset.
-SYMMETRY_ASYMMETRY_THRESHOLD = 0.10
+# Threshold and formula are coupled — recalibrate on any composite change.
+# 0.19 chosen from LOOCV against the 19-modell dataset run on ORIGINAL-
+# resolution photos (matches production runtime, unlike stored 480px
+# thumbnails). Combined canthal + brow_outer_up (equal weights) gives
+# 79% LOOCV; canthal-only alone was 68% on originals despite scoring 84%
+# on thumbnails — an artefact of low-res smoothing that doesn't reflect
+# production behaviour.
+SYMMETRY_ASYMMETRY_THRESHOLD = 0.19
 
 SYMMETRIC_LABEL = "szimmetrikus"
 ASYMMETRIC_LABEL = "aszimmetrikus"
@@ -341,31 +343,41 @@ def compute_asymmetry_score(
     eye_squint_delta: float | None = None,
     brow_outer_up_delta: float | None = None,
 ) -> float | None:
-    """Canthal-tilt-only composite: |L-R canthal tilt| / 15°.
+    """Canthal + brow_outer_up composite (equal weights, averaged).
 
-    Empirical finding on 19-modell dataset (deduped, proper LOOCV):
-    - canthal-only:  84% LOOCV, 2/4 aszim caught
-    - weighted avg (canthal 3.0 + brow 1.0 + AR 0.5 + iris_vert 0.5): 74% LOOCV
-    - max-of-signals: 68% LOOCV
+    Empirical LOOCV on 19-modell dataset run on ORIGINAL-resolution photos
+    (matches production runtime — earlier thumbnail results were an artefact):
 
-    Every other MediaPipe delta we compute (AR, eye width, iris vertical
-    offset, iris diameter, eye_squint, brow_outer_up) either has ~zero
-    separation or is anti-correlated with the human 'aszimmetrikus' label,
-    so mixing them into the composite hurts. This may change with a larger,
-    more diverse dataset (n=4 aszim is very small), which is why the
-    additional signals are still computed and exported to the calibration
-    CSV even though the runtime score only reads canthal.
+        Composite                       LOOCV
+        canthal + brow_outer_up (equal) 79%    ← chosen (robust to signal loss)
+        brow_outer_up only              79%
+        canthal + brow + AR             79%
+        canthal only                    68%    (thumbnail: 84% — misleading)
+        max(canthal, brow)              74%
 
-    Returns None if canthal_tilt_delta_deg is missing.
+    Both signals scale to ~0–1 range (canthal degrees / 15°; brow blendshape
+    already 0-1). Averaging keeps the composite in the same range so the
+    threshold is comparable. Other MediaPipe deltas (AR, eye width, iris
+    vertical offset, iris diameter, eye_squint) have near-zero or negative
+    per-signal separation on this dataset and are excluded — they remain
+    exposed on the dataclass so the calibration CSV keeps their raw values
+    for future experiments with a larger, more diverse dataset.
+
+    Returns None if BOTH canthal_tilt_delta_deg and brow_outer_up_delta are
+    missing; returns the single-signal value if only one is present.
     """
     _ = aspect_ratio_delta
     _ = eye_width_delta
     _ = iris_vertical_offset_delta_normalized
     _ = eye_squint_delta
-    _ = brow_outer_up_delta
-    if canthal_tilt_delta_deg is None:
+    components: list[float] = []
+    if canthal_tilt_delta_deg is not None:
+        components.append(canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG)
+    if brow_outer_up_delta is not None:
+        components.append(brow_outer_up_delta)
+    if not components:
         return None
-    return canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG
+    return sum(components) / len(components)
 
 
 def pose_gate_reason(
@@ -418,6 +430,13 @@ def extract_features_from_image_bytes(
     """Run FaceLandmarker on an in-memory image and compute eye geometry."""
     import mediapipe as mp
     from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except ImportError:
+        pass
 
     try:
         pil_image = Image.open(BytesIO(image_bytes))

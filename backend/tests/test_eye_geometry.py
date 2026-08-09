@@ -241,36 +241,66 @@ def test_absolute_delta_returns_magnitude() -> None:
     assert absolute_delta(None, 1.0) is None
 
 
-def test_compute_asymmetry_score_zero_canthal_delta_is_zero() -> None:
+def test_compute_asymmetry_score_zero_both_signals_is_zero() -> None:
     score = compute_asymmetry_score(
-        aspect_ratio_delta=0.5,  # ignored
-        eye_width_delta=0.5,  # ignored
+        aspect_ratio_delta=0.9,  # ignored
+        eye_width_delta=0.9,  # ignored
         canthal_tilt_delta_deg=0.0,
-        iris_vertical_offset_delta_normalized=0.5,  # ignored
-        eye_squint_delta=0.5,  # ignored
-        brow_outer_up_delta=0.5,  # ignored
+        iris_vertical_offset_delta_normalized=0.9,  # ignored
+        eye_squint_delta=0.9,  # ignored
+        brow_outer_up_delta=0.0,
     )
     assert score == pytest.approx(0.0)
 
 
-def test_compute_asymmetry_score_uses_only_canthal_tilt() -> None:
-    # Canthal tilt = 15° → normalized to 1.0. Other signals must not matter.
+def test_compute_asymmetry_score_averages_canthal_and_brow() -> None:
+    # canthal 15° → 1.0; brow 0.3 → 0.3; average = 0.65.
     score = compute_asymmetry_score(
-        aspect_ratio_delta=0.99,
-        eye_width_delta=0.99,
+        aspect_ratio_delta=None,
+        eye_width_delta=None,
         canthal_tilt_delta_deg=15.0,
-        iris_vertical_offset_delta_normalized=0.99,
-        eye_squint_delta=0.99,
-        brow_outer_up_delta=0.99,
+        brow_outer_up_delta=0.3,
     )
-    assert score == pytest.approx(1.0)
+    assert score == pytest.approx((1.0 + 0.3) / 2)
 
 
-def test_compute_asymmetry_score_missing_canthal_is_none() -> None:
+def test_compute_asymmetry_score_falls_back_to_single_signal() -> None:
+    # Only canthal present → single-signal average = value itself.
+    canthal_only = compute_asymmetry_score(
+        aspect_ratio_delta=None,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=15.0,
+    )
+    assert canthal_only == pytest.approx(1.0)
+    # Only brow present.
+    brow_only = compute_asymmetry_score(
+        aspect_ratio_delta=None,
+        eye_width_delta=None,
+        canthal_tilt_delta_deg=None,
+        brow_outer_up_delta=0.4,
+    )
+    assert brow_only == pytest.approx(0.4)
+
+
+def test_compute_asymmetry_score_ignores_other_deltas() -> None:
+    # AR, eye width, iris vertical, eye squint all set but score should stay 0.
+    score = compute_asymmetry_score(
+        aspect_ratio_delta=0.9,
+        eye_width_delta=0.9,
+        canthal_tilt_delta_deg=0.0,
+        iris_vertical_offset_delta_normalized=0.9,
+        eye_squint_delta=0.9,
+        brow_outer_up_delta=0.0,
+    )
+    assert score == pytest.approx(0.0)
+
+
+def test_compute_asymmetry_score_both_signals_missing_is_none() -> None:
     score = compute_asymmetry_score(
         aspect_ratio_delta=0.1,
         eye_width_delta=None,
         canthal_tilt_delta_deg=None,
+        brow_outer_up_delta=None,
     )
     assert score is None
 
