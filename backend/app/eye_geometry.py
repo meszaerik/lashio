@@ -286,10 +286,11 @@ def absolute_delta(left: float | None, right: float | None) -> float | None:
 CANTHAL_TILT_NORMALIZATION_DEG = 15.0
 
 # Recalibrate empirically after every composite change; threshold and formula
-# are coupled. 0.15 chosen from LOOCV against the 19-modell dataset (84%
-# agreement with human labels using the data-driven weights in
-# compute_asymmetry_score).
-SYMMETRY_ASYMMETRY_THRESHOLD = 0.15
+# are coupled. 0.10 chosen from LOOCV against the 19-modell dataset (84%
+# agreement) with the canthal-only composite — combining canthal with other
+# signals via weighted average measurably dropped LOOCV (74%), because the
+# other signals mostly added noise on this dataset.
+SYMMETRY_ASYMMETRY_THRESHOLD = 0.10
 
 SYMMETRIC_LABEL = "szimmetrikus"
 ASYMMETRIC_LABEL = "aszimmetrikus"
@@ -340,49 +341,31 @@ def compute_asymmetry_score(
     eye_squint_delta: float | None = None,
     brow_outer_up_delta: float | None = None,
 ) -> float | None:
-    """Weighted composite of L/R deltas: 0 = perfectly symmetric.
+    """Canthal-tilt-only composite: |L-R canthal tilt| / 15°.
 
-    Weights are data-driven: derived from per-signal separation between the
-    human 'aszimmetrikus' and 'szimmetrikus' groups on our 19-modell dataset.
+    Empirical finding on 19-modell dataset (deduped, proper LOOCV):
+    - canthal-only:  84% LOOCV, 2/4 aszim caught
+    - weighted avg (canthal 3.0 + brow 1.0 + AR 0.5 + iris_vert 0.5): 74% LOOCV
+    - max-of-signals: 68% LOOCV
 
-    Kept signals (positive separation):
-    - canthal_tilt_delta (degrees / 15°): weight 3.0 (~10× stronger separation
-      than any other signal — dominant asymmetry cue).
-    - brow_outer_up_delta (blendshape 0-1): weight 1.0.
-    - aspect_ratio_delta (unitless): weight 0.5.
-    - iris_vertical_offset_delta_normalized (iris units): weight 0.5
-      (retained for future validation — near-zero separation on current data
-      but conceptually roll-invariant; low weight so it doesn't hurt).
+    Every other MediaPipe delta we compute (AR, eye width, iris vertical
+    offset, iris diameter, eye_squint, brow_outer_up) either has ~zero
+    separation or is anti-correlated with the human 'aszimmetrikus' label,
+    so mixing them into the composite hurts. This may change with a larger,
+    more diverse dataset (n=4 aszim is very small), which is why the
+    additional signals are still computed and exported to the calibration
+    CSV even though the runtime score only reads canthal.
 
-    Dropped signals (no or anti-correlated separation on current data):
-    - eye_width_delta (near zero separation)
-    - iris_diameter_delta (near zero — expected, iris is a physical constant)
-    - eye_squint_delta (anti-correlated — noise)
-
-    Signals set to None are skipped (their weight drops out too).
-    Returns None if no signal is available.
+    Returns None if canthal_tilt_delta_deg is missing.
     """
-    weighted = [
-        (
-            canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG
-            if canthal_tilt_delta_deg is not None
-            else None,
-            3.0,
-        ),
-        (brow_outer_up_delta, 1.0),
-        (aspect_ratio_delta, 0.5),
-        (iris_vertical_offset_delta_normalized, 0.5),
-    ]
-    # eye_width_delta and eye_squint_delta accepted for API stability but not
-    # used in the composite (see docstring).
+    _ = aspect_ratio_delta
     _ = eye_width_delta
+    _ = iris_vertical_offset_delta_normalized
     _ = eye_squint_delta
-    present = [(v, w) for v, w in weighted if v is not None]
-    if not present:
+    _ = brow_outer_up_delta
+    if canthal_tilt_delta_deg is None:
         return None
-    weighted_sum = sum(v * w for v, w in present)
-    total_weight = sum(w for _, w in present)
-    return weighted_sum / total_weight
+    return canthal_tilt_delta_deg / CANTHAL_TILT_NORMALIZATION_DEG
 
 
 def pose_gate_reason(

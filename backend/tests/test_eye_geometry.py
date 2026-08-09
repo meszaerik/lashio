@@ -241,72 +241,34 @@ def test_absolute_delta_returns_magnitude() -> None:
     assert absolute_delta(None, 1.0) is None
 
 
-def test_compute_asymmetry_score_symmetric_is_zero() -> None:
+def test_compute_asymmetry_score_zero_canthal_delta_is_zero() -> None:
     score = compute_asymmetry_score(
-        aspect_ratio_delta=0.0,
-        eye_width_delta=0.0,
+        aspect_ratio_delta=0.5,  # ignored
+        eye_width_delta=0.5,  # ignored
         canthal_tilt_delta_deg=0.0,
-        iris_vertical_offset_delta_normalized=0.0,
-        eye_squint_delta=0.0,
-        brow_outer_up_delta=0.0,
+        iris_vertical_offset_delta_normalized=0.5,  # ignored
+        eye_squint_delta=0.5,  # ignored
+        brow_outer_up_delta=0.5,  # ignored
     )
     assert score == pytest.approx(0.0)
 
 
-def test_compute_asymmetry_score_weights_vertical_offset_highest() -> None:
-    # Only vertical offset present → score equals that value (weighted average
-    # over a single term is that term).
-    only_vertical = compute_asymmetry_score(
-        aspect_ratio_delta=None,
-        eye_width_delta=None,
-        canthal_tilt_delta_deg=None,
-        iris_vertical_offset_delta_normalized=0.2,
+def test_compute_asymmetry_score_uses_only_canthal_tilt() -> None:
+    # Canthal tilt = 15° → normalized to 1.0. Other signals must not matter.
+    score = compute_asymmetry_score(
+        aspect_ratio_delta=0.99,
+        eye_width_delta=0.99,
+        canthal_tilt_delta_deg=15.0,
+        iris_vertical_offset_delta_normalized=0.99,
+        eye_squint_delta=0.99,
+        brow_outer_up_delta=0.99,
     )
-    assert only_vertical == pytest.approx(0.2)
+    assert score == pytest.approx(1.0)
 
 
-def test_compute_asymmetry_score_averages_multiple_signals() -> None:
-    # AR delta 0.1 (weight 0.5) + tilt 15° → 1.0 (weight 3.0).
-    # Weighted average = (0.1 * 0.5 + 1.0 * 3.0) / (0.5 + 3.0) = 3.05 / 3.5.
+def test_compute_asymmetry_score_missing_canthal_is_none() -> None:
     score = compute_asymmetry_score(
         aspect_ratio_delta=0.1,
-        eye_width_delta=None,
-        canthal_tilt_delta_deg=15.0,
-    )
-    assert score == pytest.approx((0.1 * 0.5 + 1.0 * 3.0) / (0.5 + 3.0))
-
-
-def test_compute_asymmetry_score_canthal_tilt_dominates() -> None:
-    # A large canthal tilt delta should push the score up much more than an
-    # equal-sized AR delta, matching the empirical weight ratio (3.0 vs 0.5).
-    tilt_only = compute_asymmetry_score(
-        aspect_ratio_delta=None,
-        eye_width_delta=None,
-        canthal_tilt_delta_deg=15.0,
-    )
-    ar_only = compute_asymmetry_score(
-        aspect_ratio_delta=1.0,
-        eye_width_delta=None,
-        canthal_tilt_delta_deg=None,
-    )
-    # Both signals normalized to ~1 unit; tilt should dominate through
-    # weighted average when combined.
-    assert tilt_only == pytest.approx(1.0)
-    assert ar_only == pytest.approx(1.0)
-
-
-def test_compute_asymmetry_score_partial_missing_still_scores() -> None:
-    score = compute_asymmetry_score(
-        aspect_ratio_delta=0.1,
-        eye_width_delta=None,
-        canthal_tilt_delta_deg=None,
-    )
-    assert score == pytest.approx(0.1)
-
-
-def test_compute_asymmetry_score_all_missing_is_none() -> None:
-    score = compute_asymmetry_score(
-        aspect_ratio_delta=None,
         eye_width_delta=None,
         canthal_tilt_delta_deg=None,
     )
