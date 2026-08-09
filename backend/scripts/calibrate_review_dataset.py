@@ -341,11 +341,15 @@ def _write_report(dataset: list[dict[str, Any]], path: Path) -> None:
             lines.extend(_confusion_matrix_section(dataset, f"ai_{key}", f"human_{key}", label))
         lines.append("")
 
-    lines.extend(_symmetry_section(dataset))
+    # MediaPipe features are per-photo, not per-analysis: dedupe by client so
+    # the symmetry LOOCV / distribution doesn't count the same photo twice
+    # (each client has both a reviewed and a fresh row with identical MP output).
+    symmetry_dataset = _dedupe_by_client(dataset)
+    lines.extend(_symmetry_section(symmetry_dataset))
     lines.append("")
-    lines.extend(_symmetry_signal_discrimination_section(dataset))
+    lines.extend(_symmetry_signal_discrimination_section(symmetry_dataset))
     lines.append("")
-    lines.extend(_geometry_summary_section(dataset))
+    lines.extend(_geometry_summary_section(symmetry_dataset))
     lines.append("")
     lines.extend(_brow_height_section(dataset))
     lines.append("")
@@ -513,6 +517,18 @@ def _leave_one_out_best_threshold(
             best_correct = correct
             best_threshold = threshold
     return best_threshold
+
+
+def _dedupe_by_client(dataset: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep one entry per client (latest by analysis_id). Use for per-photo
+    MediaPipe evaluation where fresh vs reviewed rows share the same features."""
+    kept: dict[int, dict[str, Any]] = {}
+    for entry in dataset:
+        client_id = entry["client_id"]
+        existing = kept.get(client_id)
+        if existing is None or entry["analysis_id"] > existing["analysis_id"]:
+            kept[client_id] = entry
+    return sorted(kept.values(), key=lambda e: e["client_id"])
 
 
 def _symmetry_signal_discrimination_section(dataset: list[dict[str, Any]]) -> list[str]:
