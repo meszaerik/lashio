@@ -58,7 +58,18 @@ def main() -> None:
     parser.add_argument(
         "--only",
         default=None,
-        help="Comma-separated modell numbers to process (e.g. '17,18,19').",
+        help="Comma-separated modell folder numbers to process (e.g. '17,18,19').",
+    )
+    parser.add_argument(
+        "--client-id",
+        type=int,
+        default=None,
+        help="Restrict to a single client id.",
+    )
+    parser.add_argument(
+        "--client-name",
+        default=None,
+        help="Restrict to a client whose name matches EXACTLY (case-insensitive).",
     )
     parser.add_argument(
         "--sleep-seconds",
@@ -127,6 +138,11 @@ def main() -> None:
     if args.only:
         wanted = {n.strip() for n in args.only.split(",") if n.strip()}
         plan = [e for e in plan if e["client_number"] in wanted]
+    if args.client_id is not None:
+        plan = [e for e in plan if int(e["row"]["client_id"]) == args.client_id]
+    if args.client_name:
+        wanted_name = args.client_name.lower()
+        plan = [e for e in plan if e["row"]["client_name"].lower() == wanted_name]
     if args.limit is not None:
         plan = plan[: args.limit]
 
