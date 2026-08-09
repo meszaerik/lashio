@@ -641,10 +641,18 @@ def render_debug_overlay(
     image_bytes: bytes,
     landmarker: Any,
     output_path: Path,
+    header_text: str | None = None,
 ) -> None:
-    """Save the input image with the measurement landmarks drawn on top."""
+    """Save the input image with measurement landmarks + feature summary drawn on top."""
     import mediapipe as mp
     from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except ImportError:
+        pass
 
     pil_image = Image.open(BytesIO(image_bytes))
     pil_image = ImageOps.exif_transpose(pil_image).convert("RGB")
@@ -654,16 +662,20 @@ def render_debug_overlay(
     result = landmarker.detect(mp_image)
 
     draw = ImageDraw.Draw(pil_image)
+    label_font_size = max(12, int(min(width_px, height_px) * 0.018))
+    header_font_size = max(14, int(min(width_px, height_px) * 0.024))
     try:
-        font = ImageFont.load_default(size=14)
+        label_font = ImageFont.load_default(size=label_font_size)
+        header_font = ImageFont.load_default(size=header_font_size)
     except (AttributeError, OSError):
-        font = ImageFont.load_default()
+        label_font = ImageFont.load_default()
+        header_font = label_font
 
     if not result.face_landmarks:
-        draw.text((10, 10), "no_face_detected", fill=(255, 0, 0), font=font)
+        draw.text((10, 10), "no_face_detected", fill=(255, 0, 0), font=header_font)
     else:
         landmarks = result.face_landmarks[0]
-        radius = max(3, int(min(width_px, height_px) * 0.004))
+        radius = max(3, int(min(width_px, height_px) * 0.006))
         for label, index in _DEBUG_LANDMARKS.items():
             if index >= len(landmarks):
                 continue
@@ -675,7 +687,21 @@ def render_debug_overlay(
                 fill=(0, 200, 255),
                 outline=(0, 0, 0),
             )
-            draw.text((x + radius + 2, y - radius - 2), label, fill=(255, 255, 0), font=font)
+            draw.text(
+                (x + radius + 2, y - radius - 2),
+                label,
+                fill=(255, 255, 0),
+                font=label_font,
+            )
+
+    if header_text:
+        padding = 8
+        for line_number, line in enumerate(header_text.splitlines()):
+            y = padding + line_number * (header_font_size + 4)
+            # Text shadow for readability over any background.
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                draw.text((padding + dx, y + dy), line, fill=(0, 0, 0), font=header_font)
+            draw.text((padding, y), line, fill=(255, 255, 0), font=header_font)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     pil_image.save(output_path, format="PNG")

@@ -36,6 +36,7 @@ from app.eye_geometry import (
     create_face_landmarker,
     ensure_face_landmarker_model,
     extract_features_from_image_bytes,
+    render_debug_overlay,
 )
 
 
@@ -76,6 +77,15 @@ def main() -> None:
             "thumbnails. Yields higher-fidelity feature values."
         ),
     )
+    parser.add_argument(
+        "--debug-render",
+        action="store_true",
+        help=(
+            "Save per-client PNG with MediaPipe landmarks and feature values "
+            "overlaid to backend/data/eval_set/debug/. Useful for visual "
+            "sanity-check of what MediaPipe sees vs the human label."
+        ),
+    )
     args = parser.parse_args()
 
     connection = connect(args.database_url)
@@ -113,6 +123,30 @@ def main() -> None:
         status = "ok" if entry["mp_face_detected"] else entry["mp_error"] or "no_face"
         source = "orig" if override_path else "thumb"
         print(f"  #{entry['analysis_id']} ({entry['client_name']}): MediaPipe {status} [{source}]")
+
+    if args.debug_render:
+        debug_dir = BACKEND_ROOT / "data" / "eval_set" / "debug"
+        print(f"\nRendering debug overlays to {debug_dir}...")
+        # One render per unique client (latest analysis) to avoid duplicates.
+        for entry in _dedupe_by_client(dataset):
+            override_path = original_photo_by_client.get(entry["client_name"])
+            photo_path = (
+                override_path if override_path
+                else PROJECT_ROOT / entry.get("full_face_path", "")
+                if entry.get("full_face_path") else None
+            )
+            if photo_path is None or not photo_path.exists():
+                continue
+            header = _debug_header_for_entry(entry)
+            slug = re.sub(r"\s+", "_", entry["client_name"]).replace("/", "_")
+            out_path = debug_dir / f"{slug}.png"
+            try:
+                render_debug_overlay(
+                    photo_path.read_bytes(), landmarker, out_path, header_text=header
+                )
+                print(f"  {out_path.name}")
+            except Exception as exc:
+                print(f"  {entry['client_name']}: render failed — {exc}")
 
     _apply_approved_fallback(dataset)
 
@@ -586,6 +620,26 @@ def _per_client_scan_section(dataset: list[dict[str, Any]]) -> list[str]:
         "_Formátum: `AI · Human`. ⚠ = eltérés. Szimmetria AI oszlop küszöb 0.19 alapján._"
     )
     return lines
+
+
+def _debug_header_for_entry(entry: dict[str, Any]) -> str:
+    """Two-line summary suitable for overlaying on the debug render."""
+    human = entry.get("human_symmetry_category") or "?"
+    score = entry.get("mp_asymmetry_score")
+    ai = "?"
+    if score is not None:
+        ai = ASYMMETRIC_LABEL if score >= SYMMETRY_ASYMMETRY_THRESHOLD else SYMMETRIC_LABEL
+    canthal = entry.get("mp_canthal_tilt_delta_deg")
+    brow = entry.get("mp_brow_outer_up_delta")
+    lines = [
+        f"{entry['client_name']}",
+        f"AI: {ai}  Human: {human}  score={score:.3f}"
+        if score is not None
+        else f"AI: ?  Human: {human}  score=?",
+    ]
+    if canthal is not None and brow is not None:
+        lines.append(f"canthal={canthal:.2f}°  brow={brow:.3f}")
+    return "\n".join(lines)
 
 
 def _dedupe_by_client(dataset: list[dict[str, Any]]) -> list[dict[str, Any]]:
