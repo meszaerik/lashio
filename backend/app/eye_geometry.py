@@ -112,6 +112,9 @@ class EyeGeometryFeatures:
     iris_vertical_offset_left_px: float | None
     iris_vertical_offset_right_px: float | None
     iris_vertical_offset_delta_normalized: float | None
+    upper_lid_to_iris_top_left_px: float | None
+    upper_lid_to_iris_top_right_px: float | None
+    upper_lid_to_iris_top_delta_normalized: float | None
     asymmetry_score: float | None
     image_width_px: int | None
     image_height_px: int | None
@@ -152,6 +155,9 @@ _EMPTY_FLOAT_FIELDS = (
     "iris_vertical_offset_left_px",
     "iris_vertical_offset_right_px",
     "iris_vertical_offset_delta_normalized",
+    "upper_lid_to_iris_top_left_px",
+    "upper_lid_to_iris_top_right_px",
+    "upper_lid_to_iris_top_delta_normalized",
     "asymmetry_score",
 )
 
@@ -545,6 +551,22 @@ def extract_features_from_image_bytes(
             abs(iris_vertical_left_px - iris_vertical_right_px) / iris_mean_px
         )
 
+    # Eye-openness asymmetry: distance from the upper eyelid midpoint down to
+    # the iris top. Bigger = more of the iris visible below the lid. If one
+    # eye is more covered than the other, this delta reveals it. Image y grows
+    # downward, so distance = iris_top_y - upper_lid_y (positive when lid is
+    # above iris top, as expected for an open eye).
+    right_iris_top = pixel(RIGHT_IRIS_TOP)
+    left_iris_top = pixel(LEFT_IRIS_TOP)
+    upper_lid_to_iris_right_px = right_iris_top[1] - right_upper[1]
+    upper_lid_to_iris_left_px = left_iris_top[1] - left_upper[1]
+    upper_lid_to_iris_delta_norm = None
+    if iris_mean_px and iris_mean_px > 0:
+        upper_lid_to_iris_delta_norm = (
+            abs(upper_lid_to_iris_left_px - upper_lid_to_iris_right_px)
+            / iris_mean_px
+        )
+
     asymmetry = compute_asymmetry_score(
         aspect_ratio_delta=ar_delta,
         eye_width_delta=width_delta,
@@ -588,6 +610,9 @@ def extract_features_from_image_bytes(
         iris_vertical_offset_left_px=iris_vertical_left_px,
         iris_vertical_offset_right_px=iris_vertical_right_px,
         iris_vertical_offset_delta_normalized=iris_vertical_delta_norm,
+        upper_lid_to_iris_top_left_px=upper_lid_to_iris_left_px,
+        upper_lid_to_iris_top_right_px=upper_lid_to_iris_right_px,
+        upper_lid_to_iris_top_delta_normalized=upper_lid_to_iris_delta_norm,
         asymmetry_score=asymmetry,
         image_width_px=width_px,
         image_height_px=height_px,

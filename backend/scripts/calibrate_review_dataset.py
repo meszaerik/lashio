@@ -523,6 +523,7 @@ def _symmetry_signal_discrimination_section(dataset: list[dict[str, Any]]) -> li
         ("mp_eye_width_delta", "eye width delta"),
         ("mp_canthal_tilt_delta_deg", "canthal tilt delta (deg)"),
         ("mp_iris_vertical_offset_delta_normalized", "iris vertical offset (iris units)"),
+        ("mp_upper_lid_to_iris_top_delta_normalized", "upper lid to iris (eye openness)"),
         ("mp_iris_diameter_delta", "iris diameter delta"),
         ("mp_eye_squint_delta", "eye squint delta"),
         ("mp_brow_outer_up_delta", "brow outer up delta"),
