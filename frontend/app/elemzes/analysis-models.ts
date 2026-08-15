@@ -63,6 +63,8 @@ export type HumanCorrectedFeatures = {
 
 export type HumanCorrectedFeatureKey = keyof HumanCorrectedFeatures;
 
+export type AnalysisMode = "manual" | "ai" | "ai_corrected";
+
 export type AnalysisResponse = {
   analysis_id: number;
   workspace_id: number;
@@ -77,6 +79,7 @@ export type AnalysisResponse = {
   human_corrected_features?: HumanCorrectedFeatures | null;
   review_status: ReviewStatus;
   reviewer_notes?: string | null;
+  analysis_mode?: AnalysisMode;
   side_profile_photo_id?: number | null;
   features: EyePhotoFeatureSet;
   warnings: string[];
@@ -136,6 +139,7 @@ export type StylingRecommendationResponse = {
   guide_name_hu?: string | null;
   styling_goal?: string | null;
   recommended_stylings: string[];
+  conditional_stylings?: string[];
   avoid_stylings: string[];
   recommended_curls: string[];
   conditional_curls?: string[];
@@ -261,47 +265,27 @@ export const templateRecommendationStatusLabels: Record<
 
 export const maxEyePhotoUploadBytes = 12 * 1024 * 1024;
 
+export type CategoryOption = { slug: string; label: string };
+
+export type CategoryOptionsMap = Record<HumanCorrectedFeatureKey, CategoryOption[]>;
+
+export const emptyCategoryOptionsMap: CategoryOptionsMap = {
+  eye_shape_category: [],
+  eye_distance_category: [],
+  eyelid_category: [],
+  eye_depth_category: [],
+  symmetry_category: [],
+  brow_height_category: [],
+};
+
 export const humanCorrectedCategoryFields: {
   key: HumanCorrectedFeatureKey;
   label: string;
-  options: string[];
 }[] = [
-  {
-    key: "eye_shape_category",
-    label: "Szemforma kategória",
-    options: [
-      "mandula szem",
-      "kicsi/keskeny szem",
-      "kerek szem",
-      "szomorú/lefelé ívelő szem",
-      "felfelé ívelő szem",
-      "aszimmetrikus szem",
-      "alacsony szemöldök",
-    ],
-  },
-  {
-    key: "eye_distance_category",
-    label: "Szemköz kategória",
-    options: ["közel ülő szem", "normál szemköz", "távol ülő szem"],
-  },
-  {
-    key: "eyelid_category",
-    label: "Szemhéj kategória",
-    options: ["normál/látszó szemhéj", "rejtett szemhéjú", "megereszkedett szemhéj"],
-  },
-  {
-    key: "eye_depth_category",
-    label: "Szemmélység kategória",
-    options: ["mélyen ülő szem", "normál mélységű szem", "kidülledő szem"],
-  },
-  {
-    key: "symmetry_category",
-    label: "Szimmetria",
-    options: ["szimmetrikus", "aszimmetrikus"],
-  },
-  {
-    key: "brow_height_category",
-    label: "Szemöldök magasság",
-    options: ["alacsony szemöldök", "normál szemöldök", "magas szemöldök"],
-  },
+  { key: "eye_shape_category", label: "Szemforma kategória" },
+  { key: "eye_distance_category", label: "Szemköz kategória" },
+  { key: "eyelid_category", label: "Szemhéj kategória" },
+  { key: "eye_depth_category", label: "Szemmélység kategória" },
+  { key: "symmetry_category", label: "Szimmetria" },
+  { key: "brow_height_category", label: "Szemöldök magasság" },
 ];

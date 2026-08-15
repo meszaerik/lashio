@@ -1,9 +1,8 @@
-import { ArrowLeft, Camera, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Camera } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { EyePhotoAnalysisForm } from "./EyePhotoAnalysisForm";
-import { EyePhotoValidationReport } from "./EyePhotoValidationReport";
 
 export const metadata: Metadata = {
   title: "Elemzés",
@@ -26,17 +25,6 @@ export default function AnalysisPage() {
         </div>
       </header>
 
-      <section className="analysis-intro" aria-label="Szakmai validalas">
-        <ShieldCheck aria-hidden="true" size={22} strokeWidth={2} />
-        <div>
-          <h2>AI javaslat, szakmai jóváhagyással</h2>
-          <p>
-            A szemforma itt csak feltetelezett címke. Styling döntéshez a
-            jóváhagyott vagy javított elemzés lesz használható.
-          </p>
-        </div>
-      </section>
-
       <Suspense
         fallback={
           <div className="review-editor analysis-form" aria-live="polite">
@@ -46,7 +34,6 @@ export default function AnalysisPage() {
       >
         <EyePhotoAnalysisForm />
       </Suspense>
-      <EyePhotoValidationReport />
     </main>
   );
 }

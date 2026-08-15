@@ -6,10 +6,6 @@ import type {
   StylingRecommendationStatus,
 } from "./analysis-models";
 
-export function notifyValidationReportChanged() {
-  window.dispatchEvent(new Event("eye-photo-validation-changed"));
-}
-
 export function isAnalysisSelectedEvent(
   event: Event,
 ): event is CustomEvent<AnalysisSelectedEventDetail> {
