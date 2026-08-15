@@ -101,6 +101,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         human_corrected_features_json TEXT NOT NULL DEFAULT '{}',
         review_status TEXT NOT NULL DEFAULT 'pending_review',
         reviewer_notes TEXT,
+        analysis_mode TEXT NOT NULL DEFAULT 'ai',
         eye_features_json TEXT NOT NULL DEFAULT '{}',
         recommendations_json TEXT NOT NULL DEFAULT '[]',
         warnings_json TEXT NOT NULL DEFAULT '[]',
@@ -493,7 +494,6 @@ DEFAULT_EYE_SHAPE_GUIDES: tuple[dict[str, Any], ...] = (
             "Fox",
             "Eyeliner",
             "Sugaras / spiky",
-            "Enyhén nyújtott styling",
         ),
     },
     {
@@ -895,6 +895,10 @@ def _ensure_analysis_photo_columns(connection: sqlite3.Connection) -> None:
         )
     if "reviewer_notes" not in columns:
         connection.execute("ALTER TABLE analyses ADD COLUMN reviewer_notes TEXT")
+    if "analysis_mode" not in columns:
+        connection.execute(
+            "ALTER TABLE analyses ADD COLUMN analysis_mode TEXT NOT NULL DEFAULT 'ai'"
+        )
 
 
 def _ensure_lashmap_asymmetry_columns(connection: sqlite3.Connection) -> None:

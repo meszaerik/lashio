@@ -5,7 +5,11 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from app.ai_eye import get_eye_photo_analysis_styling_readiness
+from app.ai_eye import (
+    SECONDARY_FEATURE_CATEGORY_KEYS,
+    get_effective_analysis_feature_categories,
+    get_eye_photo_analysis_styling_readiness,
+)
 from app.eye_shape_guides import get_eye_shape_guide, list_eye_shape_guides
 from app.models import (
     EyeShapeGuide,
@@ -98,6 +102,13 @@ EYE_SHAPE_ALIASES: dict[str, str] = {
     "felfele_ivelo_szem": "upturned",
     "low_brow": "low_brow",
     "alacsony_szemoldok": "low_brow",
+    "normal_brow": "normal_brow",
+    "normal_szemoldok": "normal_brow",
+    "atlagos_szemoldok": "normal_brow",
+    "high_brow": "high_brow",
+    "magas_szemoldok": "high_brow",
+    "symmetric": "symmetric",
+    "szimmetrikus": "symmetric",
 }
 
 EYE_SHAPE_KEYWORD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -242,6 +253,7 @@ class ResolvedEyeShapeGuide:
     name_hu: str
     styling_goal: str | None
     recommended_stylings: list[str]
+    conditional_stylings: list[str]
     avoid_stylings: list[str]
     recommended_curls: list[str]
     conditional_curls: list[str]
@@ -293,7 +305,23 @@ def create_styling_recommendations_for_analysis(
         analysis_id=analysis_id,
         workspace_id=payload.workspace_id,
     )
-    eye_shape_input = _optional_text(payload.eye_shape_type) or readiness.effective_eye_shape
+    base_eye_shape_input = _optional_text(payload.eye_shape_type) or readiness.effective_eye_shape
+    missing_categories: list[str] = []
+    if payload.eye_shape_type is not None:
+        eye_shape_input = base_eye_shape_input
+    elif base_eye_shape_input is None:
+        eye_shape_input = None
+    else:
+        categories = get_effective_analysis_feature_categories(
+            connection,
+            analysis_id=analysis_id,
+            workspace_id=payload.workspace_id,
+        )
+        eye_shape_input, missing_categories = _augment_eye_shape_input_with_categories(
+            connection,
+            base_eye_shape_input,
+            categories,
+        )
 
     if not readiness.can_start_styling:
         response = _blocked_response(
@@ -319,6 +347,25 @@ def create_styling_recommendations_for_analysis(
             eye_shape_input=None,
             effective_eye_shape=readiness.effective_eye_shape,
             reason="Nincs használható szemforma bemenet a styling ajánláshoz.",
+            warnings=readiness.warnings,
+        )
+        _store_recommendations(connection, response)
+        return response
+
+    if missing_categories:
+        response = _fallback_response(
+            analysis_id=analysis_id,
+            workspace_id=payload.workspace_id,
+            client_id=readiness.client_id,
+            decision_basis=readiness.decision_basis,
+            eye_shape_input=eye_shape_input,
+            effective_eye_shape=readiness.effective_eye_shape,
+            reason=(
+                "Nem minden szükséges kategória tölthető be approved "
+                "EyeShapeGuide-dal, ezért nem adunk styling ajánlást: "
+                + "; ".join(missing_categories)
+                + "."
+            ),
             warnings=readiness.warnings,
         )
         _store_recommendations(connection, response)
@@ -376,6 +423,7 @@ def create_styling_recommendations_for_analysis(
         guide_name_hu=guide.name_hu,
         styling_goal=guide.styling_goal,
         recommended_stylings=guide.recommended_stylings,
+        conditional_stylings=guide.conditional_stylings,
         avoid_stylings=guide.avoid_stylings,
         recommended_curls=guide.recommended_curls,
         conditional_curls=guide.conditional_curls,
@@ -397,6 +445,50 @@ def create_styling_recommendations_for_analysis(
     )
     _store_recommendations(connection, response)
     return response
+
+
+SECONDARY_CATEGORY_LABELS_HU: dict[str, str] = {
+    "eye_distance_category": "szemtávolság",
+    "eyelid_category": "szemhéj",
+    "eye_depth_category": "szemmélység",
+}
+
+
+def _augment_eye_shape_input_with_categories(
+    connection: sqlite3.Connection,
+    base_eye_shape: str,
+    categories: dict[str, str | None],
+) -> tuple[str, list[str]]:
+    """Return (compound_input, missing_categories).
+
+    Symmetry is intentionally excluded: it is an advisory attention flag in
+    the analysis, not a styling driver. Every remaining secondary category
+    is required — either because the reviewer left it empty / uncertain, or
+    because the label maps to a slug without an approved EyeShapeGuide.
+    Any such gap is returned as a human-readable entry in
+    missing_categories; the caller MUST refuse to produce a ranked styling
+    recommendation when the list is non-empty.
+    """
+    parts = _eye_shape_label_parts(base_eye_shape) or [base_eye_shape]
+    existing_slugs: set[str] = {_canonical_eye_shape_key(part) for part in parts}
+    missing: list[str] = []
+    for category_key in SECONDARY_FEATURE_CATEGORY_KEYS:
+        label = SECONDARY_CATEGORY_LABELS_HU[category_key]
+        raw_value = categories.get(category_key)
+        if raw_value is None:
+            missing.append(f"{label} (hiányzik vagy bizonytalan)")
+            continue
+        slug = _canonical_eye_shape_key(raw_value)
+        if slug not in existing_slugs:
+            guide = _find_approved_eye_shape_guide(connection, raw_value)
+            if guide is None:
+                missing.append(
+                    f"{label}: „{raw_value}” — nincs approved EyeShapeGuide"
+                )
+                continue
+            parts.append(slug)
+            existing_slugs.add(slug)
+    return "+".join(parts), missing
 
 
 def _resolve_approved_eye_shape_guide(
@@ -450,6 +542,7 @@ def _resolved_eye_shape_guide(
             name_hu=guide.name_hu,
             styling_goal=guide.styling_goal,
             recommended_stylings=list(guide.recommended_stylings),
+            conditional_stylings=[],
             avoid_stylings=list(guide.avoid_stylings),
             recommended_curls=list(guide.recommended_curls),
             conditional_curls=[],
@@ -474,18 +567,23 @@ def _resolved_eye_shape_guide(
     )
     styling_lists = [guide.recommended_stylings for guide in guides]
     curl_lists = [guide.recommended_curls for guide in guides]
+
     recommended_stylings = _intersection_values(
         styling_lists,
         excluded_values=avoid_stylings,
     )
-    uses_component_styling_fallback = False
-    if not recommended_stylings:
-        recommended_stylings = _compatible_component_values(
-            styling_lists,
-            excluded_values=avoid_stylings,
-            minimum_support=_component_fallback_support(styling_lists),
-        )
-        uses_component_styling_fallback = bool(recommended_stylings)
+    _permissible_stylings = _compatible_component_values(
+        styling_lists,
+        excluded_values=avoid_stylings,
+        minimum_support=1,
+    )
+    _rec_styling_keys = {_normalize_text(value) for value in recommended_stylings}
+    conditional_stylings = [
+        value
+        for value in _permissible_stylings
+        if _normalize_text(value) not in _rec_styling_keys
+    ]
+    uses_component_styling_fallback = not recommended_stylings and bool(conditional_stylings)
 
     raw_common_curls = _intersection_populated_values(
         curl_lists,
@@ -496,11 +594,19 @@ def _resolved_eye_shape_guide(
         excluded_values=raw_avoid_curls,
         key_func=_curl_key,
     )
-    conditional_curls = _component_recommended_curls_outside_intersection(
+    _permissible_curls = _compatible_component_values(
         curl_lists,
-        raw_common_curls,
+        excluded_values=raw_avoid_curls,
+        minimum_support=1,
+        key_func=_curl_key,
     )
-    uses_component_curl_fallback = bool(conditional_curls)
+    _rec_curl_keys = {_curl_key(value) for value in recommended_curls}
+    conditional_curls = [
+        value
+        for value in _permissible_curls
+        if _curl_key(value) not in _rec_curl_keys
+    ]
+    uses_component_curl_fallback = not raw_common_curls and bool(conditional_curls)
     active_curl_keys = {
         _curl_key(curl) for curl in [*recommended_curls, *conditional_curls]
     }
@@ -534,6 +640,7 @@ def _resolved_eye_shape_guide(
         name_hu=_truncate_text(" + ".join(guide.name_hu for guide in guides), 120),
         styling_goal=_combined_guide_text(guides, "styling_goal", 1600),
         recommended_stylings=recommended_stylings,
+        conditional_stylings=conditional_stylings,
         avoid_stylings=avoid_stylings,
         recommended_curls=recommended_curls,
         conditional_curls=conditional_curls,
@@ -557,7 +664,10 @@ def _build_ranked_recommendations(
     avoid_keys = {_normalize_text(value).casefold() for value in guide.avoid_stylings}
     recommendations: list[StylingRecommendationOption] = []
     seen: set[str] = set()
-    for styling in guide.recommended_stylings:
+    for styling, is_conditional in [
+        *((s, False) for s in guide.recommended_stylings),
+        *((s, True) for s in guide.conditional_stylings),
+    ]:
         styling_text = styling.strip()
         styling_key = _normalize_text(styling_text).casefold()
         if not styling_text or styling_key in seen or styling_key in avoid_keys:
@@ -573,6 +683,7 @@ def _build_ranked_recommendations(
                     styling_text,
                     guide,
                     evidence,
+                    is_conditional=is_conditional,
                 ),
                 guest_explanation=_guest_explanation(
                     styling_text,
@@ -595,11 +706,13 @@ def _professional_rationale(
     styling: str,
     guide: ResolvedEyeShapeGuide,
     evidence: StylingEvidence,
+    *,
+    is_conditional: bool = False,
 ) -> str:
     if guide.component_count > 1:
-        if guide.uses_component_styling_fallback:
+        if is_conditional:
             parts = [
-                f"{styling} az approved kombinált {guide.name_hu} EyeShapeGuide-ok kompatibilis komponens-ajánlásából jön: több komponens támogatja, és egyik komponens guide sem tiltja."
+                f"{styling} az approved kombinált {guide.name_hu} EyeShapeGuide-ok feltételes ajánlása: legalább egy komponens ajánlja, egyik komponens guide sem tiltja, de nincs teljes közös metszet."
             ]
         else:
             parts = [

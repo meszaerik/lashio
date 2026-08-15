@@ -25,6 +25,7 @@ from app.ai_eye import (
     EyePhotoUpload,
     analyze_eye_photos,
     create_eye_photo_analysis_ai_client,
+    create_manual_eye_photo_analysis_with_connection,
     delete_eye_photo_analysis,
     get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
@@ -68,8 +69,10 @@ from app.models import (
     EyePhotoFeatureSet,
     EyePhotoOuterCornerValidationOutput,
     EyePhotoRoleAssessment,
+    EyePhotoAnalysisMode,
     EyeDistanceType,
     EyeShapeType,
+    ManualEyePhotoAnalysisRequest,
     KnowledgeItemStatus,
     KnowledgeItemType,
     LashmapDraftRequest,
@@ -266,6 +269,31 @@ def _insert_analysis_row(
     )
     connection.commit()
     return int(connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"])
+
+
+def _bypass_categories_request(
+    connection,
+    *,
+    analysis_id: int,
+    workspace_id: int,
+) -> StylingRecommendationRequest:
+    """Build a request that skips the 'all categories required' rule.
+
+    Passes eye_shape_type explicitly so the recommender uses the analysis'
+    effective eye shape directly, without demanding approved guides for the
+    four secondary categories (distance, eyelid, depth, brow). Used by the
+    tests that focus on resolver/mapping behavior rather than on the strict
+    coverage rule.
+    """
+    readiness = get_eye_photo_analysis_styling_readiness(
+        connection,
+        analysis_id=analysis_id,
+        workspace_id=workspace_id,
+    )
+    return StylingRecommendationRequest(
+        workspace_id=workspace_id,
+        eye_shape_type=readiness.effective_eye_shape,
+    )
 
 
 def _approve_guide_for_styling_recommendation(
@@ -2902,7 +2930,11 @@ def test_styling_recommendation_uses_approved_eye_shape_guide(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
         stored_recommendations = connection.execute(
             "SELECT recommendations_json FROM analyses WHERE id = ?",
@@ -3051,7 +3083,11 @@ def test_styling_recommendation_maps_natural_language_eye_shape_to_approved_guid
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3090,7 +3126,11 @@ def test_styling_recommendation_maps_normal_almond_variant_to_almond_guide(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3135,7 +3175,11 @@ def test_styling_recommendation_maps_visible_eyelid_to_normal_eyelid_guide(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3180,7 +3224,11 @@ def test_styling_recommendation_maps_normal_depth_to_normal_depth_guide(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3230,7 +3278,11 @@ def test_styling_recommendation_maps_saved_downturned_analysis_to_approved_guide
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3288,12 +3340,16 @@ def test_styling_recommendation_intersects_fixed_guides_in_combination(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
 
-    assert result.status == StylingRecommendationStatus.CAUTION
+    assert result.status == StylingRecommendationStatus.READY
     assert result.effective_eye_shape == "kerek szem + mandula szem"
     assert result.guide_id == round_guide.id
     assert result.guide_slug == "round+almond"
@@ -3307,6 +3363,7 @@ def test_styling_recommendation_intersects_fixed_guides_in_combination(
     assert result.recommended_curls == ["CC"]
     assert result.conditional_curls == ["C"]
     assert result.avoid_curls == ["L", "D"]
+    assert result.requires_caution is False
     assert any("Kombinált szemforma" in warning for warning in result.warnings)
     assert "közös ajánlott styling metszetéből" in result.recommendations[0].rationale
     assert all(
@@ -3347,7 +3404,11 @@ def test_styling_recommendation_falls_back_when_combination_component_lacks_guid
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3398,7 +3459,11 @@ def test_styling_recommendation_uses_component_fallback_without_common_combined_
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3407,14 +3472,15 @@ def test_styling_recommendation_uses_component_fallback_without_common_combined_
     assert result.requires_caution is True
     assert result.guide_id == round_guide.id
     assert result.guide_slug == "round+almond"
-    assert result.recommended_stylings == ["Doll", "Squirrel"]
+    assert result.recommended_stylings == []
+    assert result.conditional_stylings == ["Doll", "Squirrel"]
     assert [recommendation.styling for recommendation in result.recommendations] == [
         "Doll",
         "Squirrel",
     ]
     assert result.fallback_reason is None
     assert any("Nincs teljes közös styling metszet" in warning for warning in result.warnings)
-    assert "kompatibilis komponens-ajánlásából" in result.recommendations[0].rationale
+    assert "feltételes ajánlása" in result.recommendations[0].rationale
 
 
 def test_styling_recommendation_keeps_safe_component_styling_and_curls_for_strict_combination(
@@ -3483,7 +3549,11 @@ def test_styling_recommendation_keeps_safe_component_styling_and_curls_for_stric
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3492,9 +3562,10 @@ def test_styling_recommendation_keeps_safe_component_styling_and_curls_for_stric
     assert result.requires_caution is True
     assert result.guide_id == downturned_guide.id
     assert result.guide_slug == "downturned+round+deep_set"
-    assert result.recommended_stylings == ["Wet", "Sugaras / spiky"]
+    assert result.recommended_stylings == []
+    assert result.conditional_stylings == ["Wet", "Sugaras / spiky"]
     assert result.recommended_curls == []
-    assert result.conditional_curls == ["C", "CC", "D", "M", "J", "B", "L", "L+"]
+    assert result.conditional_curls == ["L+"]
     assert [recommendation.styling for recommendation in result.recommendations] == [
         "Wet",
         "Sugaras / spiky",
@@ -3504,16 +3575,7 @@ def test_styling_recommendation_keeps_safe_component_styling_and_curls_for_stric
         for recommendation in result.recommendations
     )
     assert all(
-        recommendation.conditional_curls == [
-            "C",
-            "CC",
-            "D",
-            "M",
-            "J",
-            "B",
-            "L",
-            "L+",
-        ]
+        recommendation.conditional_curls == ["L+"]
         for recommendation in result.recommendations
     )
     assert result.fallback_reason is None
@@ -3547,7 +3609,11 @@ def test_styling_recommendation_falls_back_without_approved_guide(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3558,6 +3624,47 @@ def test_styling_recommendation_falls_back_without_approved_guide(
     assert result.guide_id is None
     assert result.fallback_reason is not None
     assert "nincs approved EyeShapeGuide" in result.fallback_reason
+
+
+def test_styling_recommendation_falls_back_when_secondary_categories_missing(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        _approve_guide_for_styling_recommendation(connection, "almond")
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula",
+            human_corrected_eye_shape="mandula szem",
+            review_status="corrected",
+            confidence=0.72,
+        )
+
+        result = create_styling_recommendations_for_analysis(
+            connection,
+            analysis_id=analysis_id,
+            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+        )
+    finally:
+        connection.close()
+
+    assert result.status == StylingRecommendationStatus.FALLBACK
+    assert result.recommendations == []
+    assert result.fallback_reason is not None
+    assert "Nem minden szükséges kategória" in result.fallback_reason
+    for label in ("szemtávolság", "szemhéj", "szemmélység"):
+        assert label in result.fallback_reason
 
 
 def test_styling_recommendation_blocks_low_confidence_pending_review(
@@ -3587,7 +3694,11 @@ def test_styling_recommendation_blocks_low_confidence_pending_review(
         result = create_styling_recommendations_for_analysis(
             connection,
             analysis_id=analysis_id,
-            payload=StylingRecommendationRequest(workspace_id=workspace_id),
+            payload=_bypass_categories_request(
+                connection,
+                analysis_id=analysis_id,
+                workspace_id=workspace_id,
+            ),
         )
     finally:
         connection.close()
@@ -3630,6 +3741,7 @@ def test_lashmap_draft_uses_selected_guide_recommendation(
             payload=LashmapDraftRequest(
                 workspace_id=workspace_id,
                 selected_styling="Squirrel",
+                eye_shape_type="távol ülő szem",
             ),
         )
     finally:
@@ -3720,7 +3832,11 @@ def test_lashmap_draft_endpoint_returns_structured_zones(
         client = TestClient(create_app())
         response = client.post(
             f"/ai/eye-photos/analyses/{analysis_id}/lashmap-draft",
-            json={"workspace_id": workspace_id, "selected_styling": "Doll"},
+            json={
+                "workspace_id": workspace_id,
+                "selected_styling": "Doll",
+                "eye_shape_type": "távol ülő szem",
+            },
         )
     finally:
         get_settings.cache_clear()
@@ -4261,7 +4377,10 @@ def test_styling_recommendation_endpoint_returns_guide_based_response(
         client = TestClient(create_app())
         response = client.post(
             f"/ai/eye-photos/analyses/{analysis_id}/styling-recommendations",
-            json={"workspace_id": workspace_id},
+            json={
+                "workspace_id": workspace_id,
+                "eye_shape_type": "távol ülő szem",
+            },
         )
         detail_response = client.get(
             f"/ai/eye-photos/analyses/{analysis_id}?workspace_id={workspace_id}",
@@ -4321,6 +4440,7 @@ def test_lashmap_template_recommendation_ranks_matching_template_first(
             payload=LashmapTemplateRecommendationRequest(
                 workspace_id=workspace_id,
                 selected_styling="Squirrel",
+                eye_shape_type="távol ülő szem",
             ),
         )
     finally:
@@ -4386,6 +4506,7 @@ def test_lashmap_template_recommendation_uses_normal_eye_distance(
             payload=LashmapTemplateRecommendationRequest(
                 workspace_id=workspace_id,
                 selected_styling="Squirrel",
+                eye_shape_type="mandula szem + normál szemköz",
             ),
         )
     finally:
@@ -4437,6 +4558,7 @@ def test_lashmap_template_recommendation_skips_asymmetric_eye_shape(
             payload=LashmapTemplateRecommendationRequest(
                 workspace_id=workspace_id,
                 selected_styling="Doll",
+                eye_shape_type="aszimmetrikus szem",
             ),
         )
     finally:
@@ -4645,3 +4767,117 @@ def test_ai_smoke_test_endpoint_returns_503_without_backend_key(
 
     assert response.status_code == 503
     assert "OpenAI API key" in response.json()["detail"]
+
+
+def test_manual_eye_photo_analysis_creates_ready_record(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        payload = ManualEyePhotoAnalysisRequest(
+            workspace_id=workspace_id,
+            client_id=client_id,
+            eye_shape_category="mandula szem",
+            eye_distance_category="normál szemköz",
+            eyelid_category="rejtett szemhéjú",
+            eye_depth_category="mélyen ülő szem",
+            symmetry_category="szimmetrikus",
+        )
+        result = create_manual_eye_photo_analysis_with_connection(connection, payload)
+        readiness = get_eye_photo_analysis_styling_readiness(
+            connection,
+            analysis_id=result.analysis_id,
+            workspace_id=workspace_id,
+        )
+    finally:
+        connection.close()
+
+    assert result.analysis_mode == EyePhotoAnalysisMode.MANUAL
+    assert result.review_status == EyePhotoReviewStatus.APPROVED
+    assert result.ai_suggested_eye_shape == "mandula szem"
+    assert result.features.eye_shape_category == "mandula szem"
+    assert result.features.eye_distance_category == "normál szemköz"
+    assert readiness.can_start_styling is True
+    assert readiness.decision_basis == "manual"
+    assert readiness.requires_caution is False
+
+
+def test_ai_analysis_review_correction_transitions_to_ai_corrected(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="kerek szem",
+            review_status=EyePhotoReviewStatus.PENDING_REVIEW.value,
+            confidence=0.7,
+        )
+        review = update_eye_photo_analysis_review(
+            connection,
+            analysis_id,
+            EyePhotoAnalysisReviewRequest(
+                workspace_id=workspace_id,
+                review_status=EyePhotoReviewStatus.CORRECTED,
+                human_corrected_eye_shape="mandula szem",
+            ),
+        )
+    finally:
+        connection.close()
+
+    assert review.review_status == EyePhotoReviewStatus.CORRECTED
+    assert review.analysis_mode == EyePhotoAnalysisMode.AI_CORRECTED
+    assert review.human_corrected_eye_shape == "mandula szem"
+
+
+def test_ai_analysis_review_approval_keeps_ai_mode(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
+    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
+
+    connection = connect(database_url)
+    try:
+        workspace_id = int(
+            connection.execute("SELECT id FROM workspaces LIMIT 1").fetchone()["id"]
+        )
+        client_id = int(
+            connection.execute("SELECT id FROM clients LIMIT 1").fetchone()["id"]
+        )
+        analysis_id = _insert_analysis_row(
+            connection,
+            workspace_id=workspace_id,
+            client_id=client_id,
+            ai_suggested_eye_shape="mandula szem",
+            review_status=EyePhotoReviewStatus.PENDING_REVIEW.value,
+            confidence=0.9,
+        )
+        review = update_eye_photo_analysis_review(
+            connection,
+            analysis_id,
+            EyePhotoAnalysisReviewRequest(
+                workspace_id=workspace_id,
+                review_status=EyePhotoReviewStatus.APPROVED,
+            ),
+        )
+    finally:
+        connection.close()
+
+    assert review.review_status == EyePhotoReviewStatus.APPROVED
+    assert review.analysis_mode == EyePhotoAnalysisMode.AI

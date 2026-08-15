@@ -86,6 +86,12 @@ class EyePhotoReviewStatus(StrEnum):
     REJECTED = "rejected"
 
 
+class EyePhotoAnalysisMode(StrEnum):
+    MANUAL = "manual"
+    AI = "ai"
+    AI_CORRECTED = "ai_corrected"
+
+
 class ClientIntegrationStatus(StrEnum):
     UNLINKED = "unlinked"
     LINKED = "linked"
@@ -266,6 +272,7 @@ class Analysis(BaseModel):
     human_corrected_eye_shape: str | None = None
     review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
     reviewer_notes: str | None = None
+    analysis_mode: EyePhotoAnalysisMode = EyePhotoAnalysisMode.AI
     eye_features: dict[str, Any] = Field(default_factory=dict)
     recommendations: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -406,6 +413,22 @@ class AIEyePhotoAnalysisRequest(BaseModel):
     image_detail: Literal["low", "high", "auto", "original"] = "high"
 
 
+class ManualEyePhotoAnalysisRequest(BaseModel):
+    workspace_id: int = Field(ge=1)
+    client_id: int = Field(ge=1)
+    user_id: int | None = Field(default=None, ge=1)
+    eye_shape_category: str = Field(min_length=1, max_length=160)
+    eye_distance_category: str = Field(min_length=1, max_length=160)
+    eyelid_category: str = Field(min_length=1, max_length=160)
+    eye_depth_category: str = Field(min_length=1, max_length=160)
+    symmetry_category: str | None = Field(default=None, max_length=160)
+    brow_height_category: str | None = Field(default=None, max_length=160)
+    full_face_photo_id: int | None = Field(default=None, ge=1)
+    eye_closeup_photo_id: int | None = Field(default=None, ge=1)
+    side_profile_photo_id: int | None = Field(default=None, ge=1)
+    reviewer_notes: str | None = Field(default=None, max_length=800)
+
+
 class AIEyePhotoAnalysisOutput(BaseModel):
     photo_quality: str = Field(min_length=1, max_length=300)
     is_photo_suitable: bool
@@ -498,6 +521,7 @@ class AIEyePhotoAnalysisResponse(BaseModel):
     )
     review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
     reviewer_notes: str | None = Field(default=None, max_length=800)
+    analysis_mode: EyePhotoAnalysisMode = EyePhotoAnalysisMode.AI
     features: EyePhotoFeatureSet
     warnings: list[str] = Field(default_factory=list)
 
@@ -523,6 +547,7 @@ class EyePhotoAnalysisDetailResponse(BaseModel):
     )
     review_status: EyePhotoReviewStatus = EyePhotoReviewStatus.PENDING_REVIEW
     reviewer_notes: str | None = Field(default=None, max_length=800)
+    analysis_mode: EyePhotoAnalysisMode = EyePhotoAnalysisMode.AI
     features: EyePhotoFeatureSet
     warnings: list[str] = Field(default_factory=list)
     styling_recommendation: "StylingRecommendationResponse | None" = None
@@ -572,6 +597,7 @@ class EyePhotoAnalysisStylingReadiness(BaseModel):
         "human_approved",
         "human_corrected",
         "high_confidence_unreviewed",
+        "manual",
         "pending_review",
         "rejected",
         "needs_new_photo",
@@ -597,6 +623,7 @@ class EyePhotoAnalysisReviewResponse(BaseModel):
     )
     review_status: EyePhotoReviewStatus
     reviewer_notes: str | None = Field(default=None, max_length=800)
+    analysis_mode: EyePhotoAnalysisMode = EyePhotoAnalysisMode.AI
     styling_readiness: EyePhotoAnalysisStylingReadiness
 
 
@@ -633,6 +660,7 @@ class StylingRecommendationResponse(BaseModel):
     guide_name_hu: str | None = Field(default=None, max_length=120)
     styling_goal: str | None = Field(default=None, max_length=1600)
     recommended_stylings: list[str] = Field(default_factory=list)
+    conditional_stylings: list[str] = Field(default_factory=list)
     avoid_stylings: list[str] = Field(default_factory=list)
     recommended_curls: list[str] = Field(default_factory=list)
     conditional_curls: list[str] = Field(default_factory=list)

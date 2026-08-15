@@ -23,6 +23,38 @@ from app.models import (
 router = APIRouter(prefix="/eye-shape-guides", tags=["eye-shape-guides"])
 
 
+CATEGORY_SLUG_MAP: dict[str, str] = {
+    "almond": "eye_shape_category",
+    "small_narrow": "eye_shape_category",
+    "round": "eye_shape_category",
+    "downturned": "eye_shape_category",
+    "upturned": "eye_shape_category",
+    "close_set": "eye_distance_category",
+    "normal": "eye_distance_category",
+    "wide_set": "eye_distance_category",
+    "hooded": "eyelid_category",
+    "normal_eyelid": "eyelid_category",
+    "sagging_lid": "eyelid_category",
+    "deep_set": "eye_depth_category",
+    "normal_depth": "eye_depth_category",
+    "protruding": "eye_depth_category",
+    "symmetric": "symmetry_category",
+    "asymmetric": "symmetry_category",
+    "normal_brow": "brow_height_category",
+    "high_brow": "brow_height_category",
+    "low_brow": "brow_height_category",
+}
+
+CATEGORY_KEYS: tuple[str, ...] = (
+    "eye_shape_category",
+    "eye_distance_category",
+    "eyelid_category",
+    "eye_depth_category",
+    "symmetry_category",
+    "brow_height_category",
+)
+
+
 @router.get("", response_model=list[EyeShapeGuideSummary])
 def get_eye_shape_guides(
     status: EyeShapeGuideStatus | None = None,
@@ -33,6 +65,34 @@ def get_eye_shape_guides(
         return list_eye_shape_guides(connection, status=status, q=q)
     finally:
         connection.close()
+
+
+@router.get("/category-options")
+def get_category_options() -> dict[str, list[dict[str, str]]]:
+    """Return approved guides grouped by their logical category.
+
+    Frontend forms consume this to populate dropdowns dynamically, so
+    changes to the knowledge base (approving/removing guides) flow
+    through without a code change.
+    """
+    connection = connect()
+    try:
+        summaries = list_eye_shape_guides(
+            connection,
+            status=EyeShapeGuideStatus.APPROVED,
+        )
+    finally:
+        connection.close()
+
+    grouped: dict[str, list[dict[str, str]]] = {key: [] for key in CATEGORY_KEYS}
+    for summary in summaries:
+        category = CATEGORY_SLUG_MAP.get(summary.slug)
+        if category is None:
+            continue
+        grouped[category].append({"slug": summary.slug, "label": summary.name_hu})
+    for options in grouped.values():
+        options.sort(key=lambda item: item["label"])
+    return grouped
 
 
 @router.post("", response_model=EyeShapeGuide, status_code=status.HTTP_201_CREATED)

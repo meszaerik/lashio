@@ -15,6 +15,7 @@ from app.ai_eye import (
     EyePhotoAnalysisNotFoundError,
     EyePhotoAnalysisInputError,
     EyePhotoUpload,
+    create_manual_eye_photo_analysis,
     delete_eye_photo_analysis,
     get_eye_photo_analysis_detail,
     get_eye_photo_analysis_styling_readiness,
@@ -39,6 +40,7 @@ from app.models import (
     LashmapDraftResponse,
     LashmapTemplateRecommendationRequest,
     LashmapTemplateRecommendationResponse,
+    ManualEyePhotoAnalysisRequest,
     StylingRecommendationRequest,
     StylingRecommendationResponse,
 )
@@ -141,6 +143,20 @@ async def create_eye_photo_analysis(
         raise HTTPException(status_code=504, detail=exc.public_message) from exc
     except AIRequestError as exc:
         raise HTTPException(status_code=502, detail=exc.public_message) from exc
+
+
+@router.post(
+    "/eye-photos/analyses/manual",
+    response_model=EyePhotoAnalysisDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_manual_eye_photo_analysis_endpoint(
+    payload: ManualEyePhotoAnalysisRequest,
+) -> EyePhotoAnalysisDetailResponse:
+    try:
+        return create_manual_eye_photo_analysis(payload)
+    except EyePhotoAnalysisInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.patch(
