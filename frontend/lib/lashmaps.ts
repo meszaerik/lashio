@@ -1,12 +1,15 @@
-export type StylingType =
-  | "doll"
-  | "cat_eye"
-  | "squirrel"
-  | "wet"
-  | "lami"
-  | "anime"
-  | "fox"
-  | "eyeliner";
+export type StylingType = string;
+
+export const KNOWN_STYLING_TYPES: string[] = [
+  "doll",
+  "cat_eye",
+  "squirrel",
+  "wet",
+  "lami",
+  "anime",
+  "fox",
+  "eyeliner",
+];
 
 export type EyeShapeType =
   | "almond"
@@ -81,7 +84,7 @@ export type LashmapTemplate = {
   avoid_tags: string[];
 };
 
-export const stylingLabelByValue: Record<StylingType, string> = {
+export const stylingLabelByValue: Record<string, string> = {
   doll: "Doll",
   cat_eye: "Cat Eye",
   squirrel: "Squirrel",
@@ -91,6 +94,11 @@ export const stylingLabelByValue: Record<StylingType, string> = {
   fox: "Fox",
   eyeliner: "Eyeliner",
 };
+
+export function stylingLabel(value: string | null | undefined): string {
+  if (!value) return "";
+  return stylingLabelByValue[value] ?? value;
+}
 
 export const eyeShapeLabelByValue: Record<EyeShapeType, string> = {
   almond: "mandula",

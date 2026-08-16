@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ChevronDown,
   CopyPlus,
   FileText,
   Plus,
@@ -18,6 +19,7 @@ import { readApiError } from "@/lib/api-errors";
 import { buildClientApiUrl } from "@/lib/client-api";
 import {
   sourceLabelByValue,
+  stylingLabel,
   stylingLabelByValue,
   type Lashmap,
   type LashmapSubzone,
@@ -56,12 +58,25 @@ type ClientOption = {
 
 const STYLING_OPTIONS = Object.keys(stylingLabelByValue) as StylingType[];
 
+function isKnownStyling(value: string): boolean {
+  const lower = value.toLocaleLowerCase("hu-HU");
+  return STYLING_OPTIONS.some(
+    (option) =>
+      option === value ||
+      (stylingLabelByValue[option] ?? "").toLocaleLowerCase("hu-HU") === lower,
+  );
+}
+
 export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
   const router = useRouter();
   const [draft, setDraft] = useState<Lashmap>(() => normalizeLashmap(initialLashmap));
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [isLoadingClients, setIsLoadingClients] = useState(false);
   const [clientMessage, setClientMessage] = useState("");
+  const [clientSearchQuery, setClientSearchQuery] = useState("");
+  const [isClientSearchOpen, setIsClientSearchOpen] = useState(false);
+  const [stylingSearchQuery, setStylingSearchQuery] = useState("");
+  const [isStylingSearchOpen, setIsStylingSearchOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isError, setIsError] = useState(false);
   const [message, setMessage] = useState("Mentésre kész.");
@@ -138,6 +153,47 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
   const selectedClient = useMemo(
     () => clients.find((client) => client.id === draft.client_id) ?? null,
     [clients, draft.client_id],
+  );
+
+  const filteredStylings = useMemo(() => {
+    const q = stylingSearchQuery.trim();
+    const qLower = q.toLocaleLowerCase("hu-HU");
+    const known = STYLING_OPTIONS.map((value) => ({
+      value,
+      label: stylingLabelByValue[value] ?? value,
+      isCustom: false,
+    }));
+    const matches = qLower
+      ? known.filter((item) =>
+          item.label.toLocaleLowerCase("hu-HU").includes(qLower),
+        )
+      : known;
+    const hasExactLabel = known.some(
+      (item) => item.label.toLocaleLowerCase("hu-HU") === qLower,
+    );
+    if (q && !hasExactLabel) {
+      matches.push({ value: q, label: q, isCustom: true });
+    }
+    return matches;
+  }, [stylingSearchQuery]);
+
+  const filteredClients = useMemo(() => {
+    const q = clientSearchQuery.trim().toLocaleLowerCase("hu-HU");
+    if (!q) return clients.slice(0, 20);
+    return clients
+      .filter((client) =>
+        [
+          client.name,
+          client.phone ?? "",
+          client.email ?? "",
+          client.external_client_id ?? "",
+        ]
+          .join(" ")
+          .toLocaleLowerCase("hu-HU")
+          .includes(q),
+      )
+      .slice(0, 20);
+  }, [clients, clientSearchQuery],
   );
 
   function updateDraft(nextDraft: Partial<Lashmap>) {
@@ -282,26 +338,45 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
       return;
     }
 
+    const isNewDraft = draft.id === 0;
     setIsSaving(true);
     setIsError(false);
-    setMessage("Mentés folyamatban...");
+    setMessage(isNewDraft ? "Új lashmap mentése..." : "Mentés folyamatban...");
 
     try {
-      const response = await fetch(`/api/lashmaps/${draft.id}`, {
-        body: JSON.stringify({
-          client_id: validation.lashmap.client_id,
-          name: validation.lashmap.name,
-          styling_type: validation.lashmap.styling_type,
-          notes: validation.lashmap.notes,
-          zones: validation.lashmap.zones,
-          is_asymmetric: validation.lashmap.is_asymmetric,
-          left_zones: validation.lashmap.left_zones,
-        }),
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetch(
+        isNewDraft ? "/api/lashmaps" : `/api/lashmaps/${draft.id}`,
+        {
+          body: JSON.stringify(
+            isNewDraft
+              ? {
+                  workspace_id: validation.lashmap.workspace_id,
+                  client_id: validation.lashmap.client_id,
+                  name: validation.lashmap.name,
+                  styling_type: validation.lashmap.styling_type,
+                  source: "manual",
+                  version: 1,
+                  notes: validation.lashmap.notes,
+                  zones: validation.lashmap.zones,
+                  is_asymmetric: validation.lashmap.is_asymmetric,
+                  left_zones: validation.lashmap.left_zones,
+                }
+              : {
+                  client_id: validation.lashmap.client_id,
+                  name: validation.lashmap.name,
+                  styling_type: validation.lashmap.styling_type,
+                  notes: validation.lashmap.notes,
+                  zones: validation.lashmap.zones,
+                  is_asymmetric: validation.lashmap.is_asymmetric,
+                  left_zones: validation.lashmap.left_zones,
+                },
+          ),
+          headers: {
+            "Content-Type": "application/json",
+          },
+          method: isNewDraft ? "POST" : "PATCH",
         },
-        method: "PATCH",
-      });
+      );
 
       if (!response.ok) {
         setIsError(true);
@@ -309,8 +384,13 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
         return;
       }
 
-      const updated = (await response.json()) as Lashmap;
-      setDraft(normalizeLashmap(updated));
+      const saved = (await response.json()) as Lashmap;
+      if (isNewDraft) {
+        setMessage("Új lashmap létrehozva, megnyitás szerkesztésre...");
+        router.push(`/lashmaps/${saved.id}`);
+        return;
+      }
+      setDraft(normalizeLashmap(saved));
       setMessage("Lashmap mentve a vendéghez.");
       router.refresh();
     } catch {
@@ -386,13 +466,19 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
 
         <div className="lashmap-editor-zone-list">
           {zones.map((zone) => (
-            <article
-              className="lashmap-zone-card lashmap-editor-zone"
+            <details
+              className="lashmap-zone-card lashmap-editor-zone lashmap-editor-collapse lashmap-editor-zone-collapse"
               key={`${side}-${zone.zone_index}`}
             >
-              <div className="lashmap-editor-zone-header">
-                <span>{formatZoneLabel(zone.zone_index)}</span>
-              </div>
+              <summary className="lashmap-editor-zone-summary">
+                <strong>{formatZoneLabel(zone.zone_index)}</strong>
+                <span>
+                  {zone.subzones.length === 0
+                    ? `${zone.length_mm} mm · ${zone.curl}`
+                    : `${zone.subzones.length} alzóna`}
+                </span>
+                <ChevronDown aria-hidden="true" size={16} strokeWidth={2} />
+              </summary>
 
               <div className="lashmap-editor-controls">
                 {zone.subzones.length === 0 ? (
@@ -521,7 +607,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
                   </div>
                 ) : null}
               </div>
-            </article>
+            </details>
           ))}
         </div>
       </section>
@@ -534,7 +620,7 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
         <div className="lashmap-summary-strip">
           <span>
             <Sparkles aria-hidden="true" size={15} strokeWidth={1.9} />
-            {stylingLabelByValue[draft.styling_type]}
+            {stylingLabel(draft.styling_type)}
           </span>
           <span>
             <FileText aria-hidden="true" size={15} strokeWidth={1.9} />
@@ -567,86 +653,205 @@ export function LashmapEditor({ initialLashmap }: LashmapEditorProps) {
           <h2>Szerkesztés</h2>
         </div>
 
-        <div className="review-field">
-          <label htmlFor="lashmap-client">Vendég</label>
-          <select
-            className="analysis-select"
-            disabled={isLoadingClients || clients.length === 0}
-            id="lashmap-client"
-            onChange={(event) =>
-              updateDraft({ client_id: Number(event.target.value) })
-            }
-            value={String(draft.client_id)}
-          >
-            {clients.length === 0 ? (
-              <option value={draft.client_id}>Nincs betöltött vendéglista</option>
+        <details className="lashmap-editor-collapse" open={!selectedClient || !draft.name}>
+          <summary className="lashmap-editor-collapse-summary">
+            <div>
+              <strong>Vendég és lashmap adatok</strong>
+              <span>
+                {selectedClient ? selectedClient.name : "Válassz vendéget"}
+                {draft.name ? ` · ${draft.name}` : ""} · {stylingLabel(draft.styling_type)}
+              </span>
+            </div>
+            <ChevronDown aria-hidden="true" size={18} strokeWidth={2} />
+          </summary>
+
+          <div className="lashmap-editor-collapse-body">
+            <label className="review-field analysis-client-search">
+              <span>Vendég</span>
+              <input
+                type="search"
+                className="analysis-select"
+                autoComplete="off"
+                placeholder={
+                  selectedClient
+                    ? selectedClient.name
+                    : "Név, telefon vagy külső ID keresése…"
+                }
+                value={clientSearchQuery}
+                onChange={(event) => {
+                  setClientSearchQuery(event.target.value);
+                  setIsClientSearchOpen(true);
+                }}
+                onFocus={() => setIsClientSearchOpen(true)}
+                onBlur={() => {
+                  window.setTimeout(() => setIsClientSearchOpen(false), 150);
+                }}
+              />
+              {isClientSearchOpen && filteredClients.length > 0 ? (
+                <ul className="analysis-client-results" role="listbox">
+                  {filteredClients.map((client) => (
+                    <li
+                      key={client.id}
+                      role="option"
+                      aria-selected={client.id === draft.client_id}
+                      className={
+                        "analysis-client-result" +
+                        (client.id === draft.client_id ? " is-selected" : "")
+                      }
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        updateDraft({ client_id: client.id });
+                        setClientSearchQuery("");
+                        setIsClientSearchOpen(false);
+                      }}
+                    >
+                      <strong>{client.name}</strong>
+                      <span>
+                        {client.phone ?? "nincs telefon"}
+                        {client.external_client_id
+                          ? ` · külső ID: ${client.external_client_id}`
+                          : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {isClientSearchOpen &&
+              clientSearchQuery.trim() &&
+              filteredClients.length === 0 ? (
+                <p className="analysis-client-results-empty">
+                  Nincs találat erre: „{clientSearchQuery.trim()}"
+                </p>
+              ) : null}
+            </label>
+
+            {selectedClient ? (
+              <div className="analysis-client-summary lashmap-client-summary">
+                <span>{selectedClient.phone ?? "nincs telefon"}</span>
+                <span>{selectedClient.email ?? "nincs email"}</span>
+                <span>
+                  {selectedClient.external_client_id
+                    ? `vendégkezelő ID: ${selectedClient.external_client_id}`
+                    : "nincs vendégkezelő link"}
+                </span>
+              </div>
             ) : null}
-            {clients.map((client) => (
-              <option key={client.id} value={client.id}>
-                {client.name}
-                {client.phone ? ` - ${client.phone}` : ""}
-                {client.external_client_id
-                  ? ` - külső ID: ${client.external_client_id}`
-                  : ""}
-              </option>
-            ))}
-          </select>
-        </div>
 
-        {selectedClient ? (
-          <div className="analysis-client-summary lashmap-client-summary">
-            <span>{selectedClient.phone ?? "nincs telefon"}</span>
-            <span>{selectedClient.email ?? "nincs email"}</span>
-            <span>
-              {selectedClient.external_client_id
-                ? `vendégkezelő ID: ${selectedClient.external_client_id}`
-                : "nincs vendégkezelő link"}
-            </span>
+            {clientMessage ? (
+              <p className="analysis-client-message">{clientMessage}</p>
+            ) : null}
+
+            <label className="review-field analysis-client-search lashmap-styling-field">
+              <span>Styling</span>
+              {draft.styling_type ? (
+                <div className="lashmap-styling-selected" aria-live="polite">
+                  <span className="lashmap-styling-chip">
+                    {stylingLabel(draft.styling_type)}
+                  </span>
+                  {!isKnownStyling(draft.styling_type) ? (
+                    <span className="lashmap-styling-hint">Egyedi styling</span>
+                  ) : null}
+                </div>
+              ) : null}
+              <input
+                type="search"
+                className="analysis-select"
+                autoComplete="off"
+                placeholder={
+                  draft.styling_type
+                    ? "Válassz mást vagy írj be újat…"
+                    : "Válassz vagy adj meg új stylingot…"
+                }
+                value={stylingSearchQuery}
+                onChange={(event) => {
+                  setStylingSearchQuery(event.target.value);
+                  setIsStylingSearchOpen(true);
+                }}
+                onFocus={() => setIsStylingSearchOpen(true)}
+                onBlur={(event) => {
+                  const raw = event.target.value.trim();
+                  window.setTimeout(() => {
+                    if (raw) {
+                      const match = STYLING_OPTIONS.find(
+                        (option) =>
+                          (stylingLabelByValue[option] ?? "").toLocaleLowerCase(
+                            "hu-HU",
+                          ) === raw.toLocaleLowerCase("hu-HU"),
+                      );
+                      updateDraft({ styling_type: match ?? raw });
+                      setStylingSearchQuery("");
+                    }
+                    setIsStylingSearchOpen(false);
+                  }, 150);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    const raw = event.currentTarget.value.trim();
+                    if (raw) {
+                      const match = STYLING_OPTIONS.find(
+                        (option) =>
+                          (stylingLabelByValue[option] ?? "").toLocaleLowerCase(
+                            "hu-HU",
+                          ) === raw.toLocaleLowerCase("hu-HU"),
+                      );
+                      updateDraft({ styling_type: match ?? raw });
+                      setStylingSearchQuery("");
+                      setIsStylingSearchOpen(false);
+                      event.preventDefault();
+                    }
+                  }
+                }}
+              />
+              {isStylingSearchOpen ? (
+                <ul className="analysis-client-results" role="listbox">
+                  {filteredStylings.map((option) => (
+                    <li
+                      key={option.value}
+                      role="option"
+                      aria-selected={option.value === draft.styling_type}
+                      className={
+                        "analysis-client-result" +
+                        (option.value === draft.styling_type ? " is-selected" : "")
+                      }
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        updateDraft({ styling_type: option.value });
+                        setStylingSearchQuery("");
+                        setIsStylingSearchOpen(false);
+                      }}
+                    >
+                      <strong>{option.label}</strong>
+                      {option.isCustom ? (
+                        <span>Új styling létrehozása</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </label>
+
+            <div className="review-field">
+              <label htmlFor="lashmap-name">Azonosító</label>
+              <input
+                id="lashmap-name"
+                name="name"
+                onChange={(event) => updateDraft({ name: event.target.value })}
+                value={draft.name}
+              />
+            </div>
+
+            <div className="review-field">
+              <label htmlFor="lashmap-notes">Jegyzet</label>
+              <textarea
+                className="short-textarea"
+                id="lashmap-notes"
+                name="notes"
+                onChange={(event) => updateDraft({ notes: event.target.value })}
+                value={draft.notes ?? ""}
+              />
+            </div>
           </div>
-        ) : null}
-
-        {clientMessage ? (
-          <p className="analysis-client-message">{clientMessage}</p>
-        ) : null}
-
-        <div className="review-field">
-          <label htmlFor="lashmap-styling">Styling</label>
-          <select
-            className="analysis-select"
-            id="lashmap-styling"
-            onChange={(event) =>
-              updateDraft({ styling_type: event.target.value as StylingType })
-            }
-            value={draft.styling_type}
-          >
-            {STYLING_OPTIONS.map((styling) => (
-              <option key={styling} value={styling}>
-                {stylingLabelByValue[styling]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="review-field">
-          <label htmlFor="lashmap-name">Név</label>
-          <input
-            id="lashmap-name"
-            name="name"
-            onChange={(event) => updateDraft({ name: event.target.value })}
-            value={draft.name}
-          />
-        </div>
-
-        <div className="review-field">
-          <label htmlFor="lashmap-notes">Jegyzet</label>
-          <textarea
-            className="short-textarea"
-            id="lashmap-notes"
-            name="notes"
-            onChange={(event) => updateDraft({ notes: event.target.value })}
-            value={draft.notes ?? ""}
-          />
-        </div>
+        </details>
 
         {renderEyeEditor("right", rightZones)}
 

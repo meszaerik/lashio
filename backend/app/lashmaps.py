@@ -46,7 +46,7 @@ def create_lashmap(
             payload.workspace_id,
             payload.client_id,
             payload.name.strip(),
-            payload.styling_type.value,
+            payload.styling_type,
             payload.source.value,
             payload.version,
             _optional_text(payload.notes),
@@ -105,7 +105,7 @@ def update_lashmap(
         styling_type = payload.styling_type
         if styling_type is not None:
             assignments.append("styling_type = ?")
-            parameters.append(styling_type.value)
+            parameters.append(styling_type)
 
     if "source" in changes:
         source = payload.source
@@ -169,7 +169,7 @@ def list_lashmaps(
     workspace_id: int | None = None,
     client_id: int | None = None,
     source: LashmapSource | None = None,
-    styling_type: StylingType | None = None,
+    styling_type: str | None = None,
 ) -> list[Lashmap]:
     clauses: list[str] = []
     parameters: list[int | str] = []
@@ -184,7 +184,7 @@ def list_lashmaps(
         parameters.append(source.value)
     if styling_type is not None:
         clauses.append("styling_type = ?")
-        parameters.append(styling_type.value)
+        parameters.append(styling_type)
 
     where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = connection.execute(

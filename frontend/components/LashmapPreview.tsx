@@ -56,6 +56,23 @@ export function LashmapPreview({ eyeSide = "right", lashmap }: LashmapPreviewPro
               zone={zone}
             />
           ))}
+
+          <text
+            className="lashmap-corner-label"
+            x={isMirrored ? ARC_LEFT + ARC_WIDTH : ARC_LEFT}
+            y={ARC_BASE_Y + 40}
+            textAnchor={isMirrored ? "end" : "start"}
+          >
+            Belső
+          </text>
+          <text
+            className="lashmap-corner-label"
+            x={isMirrored ? ARC_LEFT : ARC_LEFT + ARC_WIDTH}
+            y={ARC_BASE_Y + 40}
+            textAnchor={isMirrored ? "start" : "end"}
+          >
+            Külső
+          </text>
         </svg>
       </div>
 

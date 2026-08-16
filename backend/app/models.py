@@ -843,7 +843,7 @@ class LashmapCreate(BaseModel):
     workspace_id: int = Field(ge=1)
     client_id: int = Field(ge=1)
     name: str = Field(min_length=1)
-    styling_type: StylingType
+    styling_type: str = Field(min_length=1, max_length=60)
     source: LashmapSource = LashmapSource.MANUAL
     version: int = Field(default=1, ge=1)
     notes: str | None = None
@@ -857,7 +857,7 @@ class LashmapCreate(BaseModel):
 class LashmapUpdate(BaseModel):
     client_id: int | None = Field(default=None, ge=1)
     name: str | None = Field(default=None, min_length=1)
-    styling_type: StylingType | None = None
+    styling_type: str | None = Field(default=None, min_length=1, max_length=60)
     source: LashmapSource | None = None
     version: int | None = Field(default=None, ge=1)
     notes: str | None = None
@@ -873,7 +873,7 @@ class Lashmap(BaseModel):
     workspace_id: int
     client_id: int
     name: str
-    styling_type: StylingType
+    styling_type: str = Field(min_length=1, max_length=60)
     source: LashmapSource = LashmapSource.MANUAL
     version: int = 1
     notes: str | None = None

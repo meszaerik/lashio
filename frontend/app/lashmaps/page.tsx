@@ -2,18 +2,18 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Sparkles,
-  UserRound,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
   API_BASE_URL,
-  sourceLabelByValue,
-  stylingLabelByValue,
+  stylingLabel,
   type Lashmap,
+  type StylingType,
 } from "@/lib/lashmaps";
+import { LashmapEditor } from "./[id]/LashmapEditor";
+import { OwnLashmapsList } from "./OwnLashmapsList";
 
 export const metadata: Metadata = {
   title: "Lashmapek",
@@ -24,7 +24,38 @@ type ClientSummary = {
   name: string;
 };
 
-export default async function LashmapsPage() {
+type LashmapsTab = "editor" | "base" | "own";
+
+const TABS: { key: LashmapsTab; label: string }[] = [
+  { key: "editor", label: "Lashmap szerkesztő" },
+  { key: "base", label: "Alap lashmapek" },
+  { key: "own", label: "Saját lashmapek" },
+];
+
+const BASE_STYLINGS: StylingType[] = [
+  "doll",
+  "cat_eye",
+  "squirrel",
+  "wet",
+  "lami",
+  "anime",
+  "fox",
+  "eyeliner",
+];
+
+function resolveTab(raw: string | string[] | undefined): LashmapsTab {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === "editor" || value === "base") return value;
+  return "own";
+}
+
+export default async function LashmapsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const activeTab = resolveTab(params.tab);
   const [{ lashmaps, error: lashmapError }, clients] = await Promise.all([
     fetchLashmaps(),
     fetchClients(),
@@ -47,68 +78,116 @@ export default async function LashmapsPage() {
         </div>
       </header>
 
-      {lashmapError ? (
-        <section className="admin-empty-state" aria-live="polite">
-          <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Lashmap lista nem elérhető</h2>
-          <p>{lashmapError}</p>
-        </section>
-      ) : lashmaps.length === 0 ? (
-        <section className="admin-empty-state" aria-live="polite">
-          <Sparkles aria-hidden="true" size={22} strokeWidth={1.9} />
-          <h2>Még nincs mentett lashmap</h2>
-          <p>Az elemzésből vagy a sablontárból mentett lashmapek itt jelennek meg.</p>
-        </section>
-      ) : (
-        <section className="lashmap-list-section" aria-label="Mentett lashmap lista">
+      <nav className="lashmap-tabs" role="tablist" aria-label="Lashmap nézet">
+        {TABS.map((tab) => {
+          const isActive = tab.key === activeTab;
+          return (
+            <Link
+              key={tab.key}
+              className={"lashmap-tab" + (isActive ? " is-active" : "")}
+              href={tab.key === "own" ? "/lashmaps" : `/lashmaps?tab=${tab.key}`}
+              role="tab"
+              aria-selected={isActive}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {activeTab === "editor" ? (
+        <LashmapEditor initialLashmap={buildBlankDraft()} />
+      ) : null}
+
+      {activeTab === "base" ? (
+        <section className="lashmap-list-section" aria-label="Alap lashmapek">
           <div className="client-list-heading">
             <div>
-              <h2>Legutóbb szerkesztett</h2>
-              <span>{lashmaps.length} lashmap, friss sorrendben</span>
+              <h2>Alap lashmapek stylingonként</h2>
+              <span>
+                {BASE_STYLINGS.length} styling · előre elkészített kiindulási
+                lashmapek
+              </span>
             </div>
           </div>
 
           <div className="lashmap-card-list">
-            {lashmaps.map((lashmap) => (
+            {BASE_STYLINGS.map((styling) => (
               <Link
-                className="client-lashmap-card lashmap-list-card"
-                href={`/lashmaps/${lashmap.id}`}
-                key={lashmap.id}
+                className="client-lashmap-card lashmap-list-card lashmap-base-card"
+                href={`/lashmaps/base/${styling}`}
+                key={styling}
               >
                 <div>
                   <div className="client-card-topline">
                     <span className="template-type">
-                      {stylingLabelByValue[lashmap.styling_type]}
+                      {stylingLabel(styling)}
                     </span>
-                    <span className="template-eye">
-                      {sourceLabelByValue[lashmap.source]}
-                    </span>
-                    {lashmap.is_asymmetric ? (
-                      <span className="template-eye">Bal szem külön</span>
-                    ) : null}
+                    <span className="template-eye">Alap lashmap</span>
                   </div>
-                  <h3>{lashmap.name}</h3>
-                  <div className="lashmap-list-meta">
-                    <span>
-                      <UserRound aria-hidden="true" size={14} strokeWidth={1.9} />
-                      {clientsById.get(lashmap.client_id) ?? `Vendég #${lashmap.client_id}`}
-                    </span>
-                    <span>
-                      <BookOpen aria-hidden="true" size={14} strokeWidth={1.9} />
-                      {lashmap.zones.length} főzóna
-                    </span>
-                  </div>
-                  {lashmap.notes ? <p>{lashmap.notes}</p> : null}
+                  <h3>{stylingLabel(styling)} alap lashmap</h3>
+                  <p>
+                    Nyitáskor betöltöd a sablont, majd hozzárendelheted egy
+                    vendéghez.
+                  </p>
                 </div>
                 <ArrowRight aria-hidden="true" size={17} strokeWidth={1.9} />
               </Link>
             ))}
           </div>
         </section>
-      )}
+      ) : null}
+
+      {activeTab === "own" ? (
+        lashmapError ? (
+          <section className="admin-empty-state" aria-live="polite">
+            <AlertTriangle aria-hidden="true" size={22} strokeWidth={1.9} />
+            <h2>Lashmap lista nem elérhető</h2>
+            <p>{lashmapError}</p>
+          </section>
+        ) : lashmaps.length === 0 ? (
+          <section className="admin-empty-state" aria-live="polite">
+            <Sparkles aria-hidden="true" size={22} strokeWidth={1.9} />
+            <h2>Még nincs mentett lashmap</h2>
+            <p>Az elemzésből vagy a sablontárból mentett lashmapek itt jelennek meg.</p>
+          </section>
+        ) : (
+          <OwnLashmapsList lashmaps={lashmaps} clientsById={clientsById} />
+        )
+      ) : null}
     </main>
   );
 }
+
+function buildBlankDraft(): Lashmap {
+  return {
+    id: 0,
+    workspace_id: 1,
+    client_id: 0,
+    name: "",
+    styling_type: "cat_eye",
+    source: "manual",
+    version: 1,
+    notes: null,
+    zones: [
+      {
+        zone_index: 1,
+        name: "1. zóna",
+        start_percent: 0,
+        end_percent: 100,
+        length_mm: 10,
+        curl: "C",
+        notes: null,
+        subzones: [],
+      },
+    ],
+    is_asymmetric: false,
+    left_zones: null,
+    source_template_id: null,
+    source_analysis_id: null,
+  };
+}
+
 
 async function fetchLashmaps(): Promise<{
   lashmaps: Lashmap[];

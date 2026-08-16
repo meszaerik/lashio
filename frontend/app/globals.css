@@ -1610,6 +1610,187 @@ h2 {
   max-width: 1180px;
 }
 
+.lashmap-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.lashmap-tab {
+  padding: 8px 16px;
+  border-radius: 7px;
+  font-weight: 550;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.lashmap-tab:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.lashmap-tab.is-active {
+  background: var(--brand-soft);
+  color: var(--text);
+}
+
+.lashmap-base-card p {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin-top: 6px;
+}
+
+.lashmap-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.lashmap-search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 8px 0;
+  font: inherit;
+  color: var(--text);
+  outline: none;
+  min-width: 0;
+}
+
+.lashmap-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.lashmap-empty-hint {
+  padding: 20px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.lashmap-editor-landing {
+  display: grid;
+  gap: 14px;
+}
+
+.lashmap-editor-landing-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.lashmap-editor-landing-intro svg {
+  color: var(--brand);
+  margin-top: 2px;
+}
+
+.lashmap-editor-landing-intro strong {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.lashmap-editor-landing-intro p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lashmap-editor-form {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.lashmap-editor-form textarea.analysis-select {
+  resize: vertical;
+  min-height: 68px;
+}
+
+.lashmap-base-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lashmap-base-detail-body {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.lashmap-base-detail-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.lashmap-base-detail-heading svg {
+  color: var(--brand);
+  margin-top: 2px;
+}
+
+.lashmap-base-detail-heading strong {
+  display: block;
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.lashmap-base-detail-heading p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lashmap-base-detail-placeholder {
+  padding: 14px 16px;
+  border: 1px dashed color-mix(in srgb, var(--border) 60%, var(--text-muted) 40%);
+  border-radius: 8px;
+  background: var(--app-bg);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.lashmap-base-detail-placeholder p {
+  margin: 0;
+}
+
 .lashmap-list-section {
   display: grid;
   gap: 12px;
@@ -1774,13 +1955,168 @@ h2 {
 .lashmap-zone-label,
 .lashmap-subzone-length-label {
   fill: var(--text);
-  font-weight: 850;
+  font-weight: 500;
   letter-spacing: 0;
   paint-order: stroke;
   stroke: var(--surface-muted);
   stroke-linejoin: round;
   stroke-width: 4px;
   text-anchor: middle;
+}
+
+.lashmap-corner-label {
+  fill: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.lashmap-editor-collapse {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--app-bg);
+  overflow: hidden;
+}
+
+.lashmap-styling-selected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.lashmap-styling-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent);
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.lashmap-styling-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.lashmap-editor-collapse-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.lashmap-editor-collapse-summary::-webkit-details-marker {
+  display: none;
+}
+
+.lashmap-editor-collapse-summary > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lashmap-editor-collapse-summary strong {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lashmap-editor-collapse-summary span {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lashmap-editor-collapse-summary svg {
+  color: var(--brand);
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.lashmap-editor-collapse[open] .lashmap-editor-collapse-summary svg {
+  transform: rotate(180deg);
+}
+
+.lashmap-editor-collapse-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.lashmap-editor-zone.lashmap-editor-collapse {
+  padding: 0;
+}
+
+.lashmap-editor-zone .lashmap-editor-controls,
+.lashmap-editor-zone .lashmap-subzone-panel {
+  padding: 12px 14px;
+}
+
+.lashmap-editor-zone .lashmap-subzone-panel {
+  padding-top: 0;
+}
+
+.lashmap-editor-zone-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  min-height: 40px;
+}
+
+.lashmap-editor-zone-summary::-webkit-details-marker {
+  display: none;
+}
+
+.lashmap-editor-zone-summary strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.lashmap-editor-zone-summary span {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lashmap-editor-zone-summary svg {
+  color: var(--brand);
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.lashmap-editor-zone-collapse[open] .lashmap-editor-zone-summary svg {
+  transform: rotate(180deg);
+}
+
+.lashmap-editor-zone-collapse[open] .lashmap-editor-zone-summary {
+  border-bottom: 1px solid var(--border);
 }
 
 .lashmap-zone-label {
@@ -2715,6 +3051,72 @@ h2 {
   gap: 10px;
 }
 
+.analysis-client-search {
+  position: relative;
+}
+
+.analysis-client-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.analysis-client-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text);
+  transition: background 0.12s;
+}
+
+.analysis-client-result strong {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.analysis-client-result span {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.analysis-client-result:hover,
+.analysis-client-result.is-selected {
+  background: var(--brand-soft);
+}
+
+.analysis-client-results-empty {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  box-shadow: var(--shadow);
+}
+
 .analysis-client-card {
   display: grid;
   gap: 12px;
@@ -3041,7 +3443,8 @@ h2 {
   line-height: 1.25;
 }
 
-.analysis-message-list ul {
+.analysis-message-list ul,
+.analysis-message-list-items {
   display: grid;
   gap: 6px;
   margin: 0;
@@ -3176,6 +3579,71 @@ h2 {
   font-size: 0.86rem;
   font-weight: 400;
   line-height: 1.5;
+}
+
+.styling-recommendation-matrix {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text);
+  table-layout: fixed;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, var(--text-muted) 45%);
+  border-radius: 8px;
+  background: var(--app-bg);
+  overflow: hidden;
+  padding: 4px;
+}
+
+.styling-recommendation-matrix thead th,
+.styling-recommendation-matrix tbody th,
+.styling-recommendation-matrix tbody td {
+  padding: 12px 14px;
+}
+
+.styling-recommendation-matrix thead th:first-child {
+  padding-left: 14px;
+}
+
+.styling-recommendation-matrix thead th {
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.styling-recommendation-matrix tbody th {
+  padding: 10px 10px 10px 0;
+  text-align: left;
+  font-weight: 700;
+  color: var(--brand);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  vertical-align: top;
+  width: 90px;
+}
+
+.styling-recommendation-matrix tbody td {
+  padding: 10px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--text-muted) 78%, var(--text) 22%);
+}
+
+.styling-recommendation-matrix tbody tr + tr th,
+.styling-recommendation-matrix tbody tr + tr td {
+  border-top: 1px solid var(--border);
+}
+
+.styling-recommendation-matrix-empty {
+  color: var(--text-faint, var(--text-muted));
+  opacity: 0.6;
 }
 
 .styling-goal-list {

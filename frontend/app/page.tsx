@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   Camera,
   LibraryBig,
   Sparkles,
@@ -9,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import {
   sourceLabelByValue,
-  stylingLabelByValue,
+  stylingLabel,
   type Lashmap,
 } from "@/lib/lashmaps";
 
@@ -31,7 +30,6 @@ type DashboardStats = {
   clientCount: string;
   recentLashmaps: Lashmap[];
   lashmapCount: string;
-  templateCount: string;
   eyeShapeGuideCount: string;
 };
 
@@ -44,7 +42,6 @@ const baseSummaryTiles: DashboardTile[] = [
   { label: "Elemzések", value: "0", href: "/elemzes", Icon: Camera },
   { label: "Vendégek", value: "0", href: "/vendegek", Icon: Users },
   { label: "Lashmapek", value: "0", href: "/lashmaps", Icon: Sparkles },
-  { label: "Sablonok", value: "0", href: "/tar", Icon: BookOpen },
   { label: "Szemformak", value: "0", href: "/admin/eye-shape-guides", Icon: LibraryBig },
 ];
 
@@ -54,7 +51,6 @@ export default async function DashboardPage() {
     Elemzések: stats.analysisCount,
     Vendégek: stats.clientCount,
     Lashmapek: stats.lashmapCount,
-    Sablonok: stats.templateCount,
     Szemformak: stats.eyeShapeGuideCount,
   };
   const summaryTiles = baseSummaryTiles.map((tile) => ({
@@ -111,7 +107,7 @@ export default async function DashboardPage() {
                 <div>
                   <strong>{lashmap.name}</strong>
                   <span>
-                    {stylingLabelByValue[lashmap.styling_type]} /{" "}
+                    {stylingLabel(lashmap.styling_type)} /{" "}
                     {sourceLabelByValue[lashmap.source]}
                   </span>
                 </div>
@@ -129,12 +125,11 @@ export default async function DashboardPage() {
 }
 
 async function fetchDashboardStats(): Promise<DashboardStats> {
-  const [analysisCount, clientCount, lashmaps, templateCount, eyeShapeGuideCount] =
+  const [analysisCount, clientCount, lashmaps, eyeShapeGuideCount] =
     await Promise.all([
       fetchAnalysisCount(),
       fetchListCount("/clients", { workspace_id: "1" }),
       fetchLashmaps(),
-      fetchListCount("/templates/lashmaps"),
       fetchListCount("/eye-shape-guides"),
     ]);
 
@@ -143,7 +138,6 @@ async function fetchDashboardStats(): Promise<DashboardStats> {
     clientCount,
     recentLashmaps: lashmaps.slice(0, 3),
     lashmapCount: String(lashmaps.length),
-    templateCount,
     eyeShapeGuideCount,
   };
 }
