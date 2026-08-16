@@ -49,10 +49,6 @@ from app.models import (
     SourceDocumentStatus,
     StylingType,
 )
-from app.templates import get_lashmap_template, list_lashmap_templates
-
-
-EXPECTED_BUILTIN_TEMPLATE_COUNT = 70
 
 
 def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> None:
@@ -92,40 +88,23 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
         ).fetchone()
         counts = table_counts(connection)
         demo_extracted_items = list_extracted_knowledge_items(connection)
-        lashmap_templates = list_lashmap_templates(connection)
         demo_lashmaps = list_lashmaps(connection)
         eye_shape_guides = list_eye_shape_guides(connection)
     finally:
         connection.close()
 
-    expected_template_count = EXPECTED_BUILTIN_TEMPLATE_COUNT
     assert demo_user["name"] == "Demo Szakember"
     assert demo_client["workspace_name"] == "Dreamlashes Demo Studio"
     assert counts["users"] == 1
     assert counts["clients"] == 1
     assert counts["lashmaps"] == 1
     assert counts["knowledge_items"] == 1
-    assert counts["lashmap_templates"] == expected_template_count
     assert counts["eye_shape_guides"] == 19
     assert counts["eye_shape_guide_knowledge_links"] == 0
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
     assert counts["extracted_pages"] == 3
     assert counts["extracted_knowledge_items"] == 5
-    assert len(lashmap_templates) == expected_template_count
-    assert all(
-        template.eye_shape_type != EyeShapeType.ASYMMETRIC
-        for template in lashmap_templates
-    )
-    assert all(
-        template.eye_shape_type not in {EyeShapeType.CLOSE_SET, EyeShapeType.WIDE_SET}
-        for template in lashmap_templates
-    )
-    assert {template.eye_distance_type for template in lashmap_templates} == {
-        EyeDistanceType.CLOSE_SET,
-        EyeDistanceType.NORMAL,
-        EyeDistanceType.WIDE_SET,
-    }
     assert len(eye_shape_guides) == 19
     assert {guide.slug for guide in eye_shape_guides} >= {
         "wide_set",
@@ -138,17 +117,6 @@ def test_initialize_database_creates_schema_and_demo_data(tmp_path: Path) -> Non
         "hooded",
         "low_brow",
     }
-    assert lashmap_templates[0].is_builtin is True
-    assert lashmap_templates[0].metadata == {
-        "seed": "built_in_template_catalog",
-        "version": 4,
-        "manual_review_required": True,
-        "symmetry_policy": "templates_are_symmetric_starting_points",
-    }
-    assert len(lashmap_templates[0].zones) == 4
-    assert lashmap_templates[0].zones[0].start_percent == 0
-    assert lashmap_templates[0].zones[-1].end_percent == 100
-    assert "manual_review_required" in lashmap_templates[0].recommendation_tags
     assert len(demo_lashmaps) == 1
     assert demo_lashmaps[0].name == "Demo Cat Eye alap lashmap"
     assert demo_lashmaps[0].source == LashmapSource.TEMPLATE
@@ -182,7 +150,6 @@ def test_database_seed_is_idempotent(tmp_path: Path) -> None:
     assert counts["workspaces"] == 1
     assert counts["clients"] == 1
     assert counts["lashmaps"] == 1
-    assert counts["lashmap_templates"] == EXPECTED_BUILTIN_TEMPLATE_COUNT
     assert counts["eye_shape_guides"] == 19
     assert counts["source_documents"] == 1
     assert counts["rendered_pages"] == 3
@@ -469,186 +436,6 @@ def test_approved_knowledge_coverage_endpoint_returns_summary(
         "approved_count": 1,
         "source_document_count": 1,
     }
-
-
-def test_list_lashmap_templates_filters_by_styling_and_eye_shape(tmp_path: Path) -> None:
-    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
-    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
-
-    connection = connect(database_url)
-    try:
-        cat_eye_templates = list_lashmap_templates(
-            connection,
-            styling_type=StylingType.CAT_EYE,
-        )
-        round_eye_templates = list_lashmap_templates(
-            connection,
-            eye_shape_type=EyeShapeType.ROUND,
-        )
-        combined_templates = list_lashmap_templates(
-            connection,
-            styling_type=StylingType.CAT_EYE,
-            eye_shape_type=EyeShapeType.ROUND,
-        )
-        close_set_templates = list_lashmap_templates(
-            connection,
-            styling_type=StylingType.CAT_EYE,
-            eye_shape_type=EyeShapeType.ROUND,
-            eye_distance_type=EyeDistanceType.CLOSE_SET,
-        )
-        wide_set_templates = list_lashmap_templates(
-            connection,
-            styling_type=StylingType.CAT_EYE,
-            eye_shape_type=EyeShapeType.ROUND,
-            eye_distance_type=EyeDistanceType.WIDE_SET,
-        )
-        normal_templates = list_lashmap_templates(
-            connection,
-            styling_type=StylingType.CAT_EYE,
-            eye_shape_type=EyeShapeType.ROUND,
-            eye_distance_type=EyeDistanceType.NORMAL,
-        )
-        almond_templates = list_lashmap_templates(
-            connection,
-            styling_type=StylingType.CAT_EYE,
-            eye_shape_type=EyeShapeType.ALMOND,
-            eye_distance_type=EyeDistanceType.NORMAL,
-        )
-        asymmetric_templates = list_lashmap_templates(
-            connection,
-            eye_shape_type=EyeShapeType.ASYMMETRIC,
-        )
-    finally:
-        connection.close()
-
-    assert len(cat_eye_templates) == 6
-    assert {template.styling_type for template in cat_eye_templates} == {StylingType.CAT_EYE}
-    assert len(round_eye_templates) == 6
-    assert {template.eye_shape_type for template in round_eye_templates} == {EyeShapeType.ROUND}
-    assert len(combined_templates) == 2
-    assert {template.eye_distance_type for template in combined_templates} == {
-        EyeDistanceType.CLOSE_SET,
-        EyeDistanceType.NORMAL,
-    }
-    assert len(close_set_templates) == 1
-    assert len(normal_templates) == 1
-    assert len(almond_templates) == 1
-    assert wide_set_templates == []
-    assert asymmetric_templates == []
-    assert close_set_templates[0].name == "Cat Eye - kerek - közel ülő"
-    assert close_set_templates[0].styling_type == StylingType.CAT_EYE
-    assert close_set_templates[0].eye_shape_type == EyeShapeType.ROUND
-    assert close_set_templates[0].eye_distance_type == EyeDistanceType.CLOSE_SET
-    assert normal_templates[0].name == "Cat Eye - kerek - normál"
-    assert normal_templates[0].styling_type == StylingType.CAT_EYE
-    assert normal_templates[0].eye_shape_type == EyeShapeType.ROUND
-    assert normal_templates[0].eye_distance_type == EyeDistanceType.NORMAL
-    assert (
-        almond_templates[0].name
-        == "Cat Eye - mandula - normál"
-    )
-    assert almond_templates[0].eye_shape_type == EyeShapeType.ALMOND
-
-
-def test_lashmap_templates_api_filters_items(tmp_path: Path, monkeypatch) -> None:
-    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
-    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
-
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    get_settings.cache_clear()
-    try:
-        client = TestClient(create_app())
-        response = client.get(
-            "/templates/lashmaps",
-            params={
-                "styling_type": StylingType.EYELINER.value,
-                "eye_shape_type": EyeShapeType.ROUND.value,
-                "eye_distance_type": EyeDistanceType.CLOSE_SET.value,
-            },
-        )
-    finally:
-        get_settings.cache_clear()
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert len(payload) == 1
-    template = payload[0]
-    assert template["name"] == "Eyeliner - kerek - közel ülő"
-    assert template["styling_type"] == "eyeliner"
-    assert template["eye_shape_type"] == "round"
-    assert template["eye_distance_type"] == "close_set"
-    assert template["map_notes"] == (
-        "Szimmetrikus sablon. Bal-jobb eltérés csak konkrét vendég "
-        "lashmap szerkesztésekor kerüljön bele."
-    )
-    assert template["metadata"] == {
-        "manual_review_required": True,
-        "seed": "built_in_template_catalog",
-        "symmetry_policy": "templates_are_symmetric_starting_points",
-        "version": 4,
-    }
-    assert len(template["zones"]) == 4
-    assert template["zones"][0]["start_percent"] == 0
-    assert template["zones"][-1]["end_percent"] == 100
-    assert "manual_review_required" in template["recommendation_tags"]
-    assert template["is_asymmetric"] is False
-    assert template["left_zones"] is None
-
-
-def test_lashmap_template_api_updates_builtin_template_and_preserves_manual_edit(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
-    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
-
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    get_settings.cache_clear()
-    try:
-        client = TestClient(create_app())
-        list_response = client.get(
-            "/templates/lashmaps",
-            params={
-                "styling_type": StylingType.CAT_EYE.value,
-                "eye_shape_type": EyeShapeType.ROUND.value,
-                "eye_distance_type": EyeDistanceType.CLOSE_SET.value,
-            },
-        )
-        assert list_response.status_code == 200
-        template = list_response.json()[0]
-        zones = template["zones"]
-        zones[0]["length_mm"] = 9
-
-        response = client.patch(
-            f"/templates/lashmaps/{template['id']}",
-            json={
-                "name": "Fő Cat Eye - kerek próba",
-                "map_notes": "Kézzel finomított fő sablon.",
-                "zones": zones,
-            },
-        )
-    finally:
-        get_settings.cache_clear()
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["name"] == "Fő Cat Eye - kerek próba"
-    assert payload["map_notes"] == "Kézzel finomított fő sablon."
-    assert payload["zones"][0]["length_mm"] == 9
-    assert payload["metadata"]["manual_template_edit"] is True
-    assert payload["metadata"]["manual_template_edit_source"] == "template_editor"
-
-    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
-    connection = connect(database_url)
-    try:
-        preserved_template = get_lashmap_template(connection, int(template["id"]))
-    finally:
-        connection.close()
-
-    assert preserved_template.name == "Fő Cat Eye - kerek próba"
-    assert preserved_template.map_notes == "Kézzel finomított fő sablon."
-    assert preserved_template.zones[0].length_mm == 9
-    assert preserved_template.metadata["manual_template_edit"] is True
 
 
 def test_create_lashmap_saves_zones_and_reopens_for_client(tmp_path: Path) -> None:
@@ -1460,94 +1247,6 @@ def test_client_photo_image_api_prefers_thumbnail(
     assert list_response.json()[0]["content_type"] == "image/webp"
     assert list_response.json()[0]["size_bytes"] == 15
     assert list_response.json()[0]["original_filename"] is None
-
-
-def test_lashmap_api_updates_and_saves_copy_as_template(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    database_url = f"sqlite:///{tmp_path / 'dreamlashes.sqlite3'}"
-    initialize_database(database_url, seed_demo=True, project_root=tmp_path)
-
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    get_settings.cache_clear()
-    try:
-        client = TestClient(create_app())
-        detail_response = client.get("/lashmaps/1")
-        current = detail_response.json()
-        edited_zones = current["zones"]
-        edited_zones[3]["length_mm"] = 12
-        edited_zones[3]["curl"] = "D"
-        edited_zones[3]["subzones"] = [
-            {"subzone_index": 1, "length_mm": 10, "curl": "CC"},
-            {"subzone_index": 2, "length_mm": 12, "curl": "D"},
-        ]
-        left_zones = [dict(zone) for zone in edited_zones]
-        left_zones[0] = {
-            **left_zones[0],
-            "length_mm": 9,
-            "curl": "D",
-        }
-
-        patch_response = client.patch(
-            "/lashmaps/1",
-            json={
-                "name": "API-val modositott lashmap",
-                "notes": "Vendéghez mentett API modositas.",
-                "zones": edited_zones,
-                "is_asymmetric": True,
-                "left_zones": left_zones,
-            },
-        )
-        reopened_response = client.get("/lashmaps/1")
-        template_response = client.post(
-            "/lashmaps",
-            json={
-                "workspace_id": current["workspace_id"],
-                "client_id": current["client_id"],
-                "name": "API-val modositott lashmap sablon",
-                "styling_type": current["styling_type"],
-                "source": "template",
-                "notes": "Sablonkent mentett masolat.",
-                "zones": edited_zones,
-                "is_asymmetric": True,
-                "left_zones": left_zones,
-            },
-        )
-        template_list_response = client.get(
-            "/lashmaps",
-            params={
-                "source": LashmapSource.TEMPLATE.value,
-                "styling_type": current["styling_type"],
-            },
-        )
-    finally:
-        get_settings.cache_clear()
-
-    assert detail_response.status_code == 200
-    assert patch_response.status_code == 200
-    assert patch_response.json()["zones"][3]["length_mm"] == 12
-    assert patch_response.json()["zones"][3]["curl"] == "D"
-    assert patch_response.json()["zones"][3]["subzones"][1]["curl"] == "D"
-    assert patch_response.json()["is_asymmetric"] is True
-    assert patch_response.json()["left_zones"][0]["length_mm"] == 9
-
-    assert reopened_response.status_code == 200
-    assert reopened_response.json()["name"] == "API-val modositott lashmap"
-    assert reopened_response.json()["zones"] == patch_response.json()["zones"]
-    assert reopened_response.json()["left_zones"] == patch_response.json()["left_zones"]
-
-    assert template_response.status_code == 201
-    assert template_response.json()["source"] == "template"
-    assert template_response.json()["name"] == "API-val modositott lashmap sablon"
-    assert template_response.json()["is_asymmetric"] is False
-    assert template_response.json()["left_zones"] is None
-
-    assert template_list_response.status_code == 200
-    assert {item["name"] for item in template_list_response.json()} == {
-        "API-val modositott lashmap",
-        "API-val modositott lashmap sablon",
-    }
 
 
 def test_lashmap_api_rejects_single_subzone(

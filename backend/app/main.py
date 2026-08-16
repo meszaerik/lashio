@@ -8,7 +8,6 @@ from app.routes.eye_shape_guides import router as eye_shape_guides_router
 from app.routes.health import router as health_router
 from app.routes.knowledge import router as knowledge_router
 from app.routes.lashmaps import router as lashmaps_router
-from app.routes.templates import router as templates_router
 
 
 def create_app() -> FastAPI:
@@ -27,7 +26,6 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(knowledge_router)
     app.include_router(lashmaps_router)
-    app.include_router(templates_router)
     return app
 
 

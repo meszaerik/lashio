@@ -112,13 +112,6 @@ class StylingRecommendationStatus(StrEnum):
     BLOCKED = "blocked"
 
 
-class LashmapTemplateRecommendationStatus(StrEnum):
-    READY = "ready"
-    CAUTION = "caution"
-    FALLBACK = "fallback"
-    BLOCKED = "blocked"
-
-
 class LashmapDraftStatus(StrEnum):
     READY = "ready"
     CAUTION = "caution"
@@ -710,54 +703,6 @@ class LashmapDraftResponse(BaseModel):
     fallback_reason: str | None = Field(default=None, max_length=500)
 
 
-class LashmapTemplateRecommendationRequest(BaseModel):
-    workspace_id: int = Field(ge=1)
-    user_id: int | None = Field(default=None, ge=1)
-    selected_styling: str | None = Field(default=None, max_length=120)
-    eye_shape_type: str | None = Field(default=None, max_length=160)
-    limit: int = Field(default=5, ge=1, le=5)
-
-
-class LashmapTemplateRecommendationOption(BaseModel):
-    rank: int = Field(ge=1)
-    score: int = Field(ge=0)
-    template_id: int = Field(ge=1)
-    template_name: str = Field(min_length=1, max_length=180)
-    styling_type: StylingType
-    eye_shape_type: EyeShapeType
-    eye_distance_type: EyeDistanceType
-    rationale: str = Field(min_length=1, max_length=1200)
-    guest_explanation: str = Field(min_length=1, max_length=1200)
-    warnings: list[str] = Field(default_factory=list)
-    zones: list["LashmapZone"] = Field(default_factory=list)
-    is_asymmetric: bool = False
-    left_zones: list["LashmapZone"] | None = None
-    recommendation_tags: list[str] = Field(default_factory=list)
-    caution_tags: list[str] = Field(default_factory=list)
-    avoid_tags: list[str] = Field(default_factory=list)
-
-
-class LashmapTemplateRecommendationResponse(BaseModel):
-    analysis_id: int = Field(ge=1)
-    workspace_id: int = Field(ge=1)
-    client_id: int = Field(ge=1)
-    status: LashmapTemplateRecommendationStatus
-    decision_basis: str = Field(min_length=1, max_length=80)
-    effective_eye_shape: str | None = Field(default=None, max_length=160)
-    selected_styling: str | None = Field(default=None, max_length=120)
-    guide_id: int | None = Field(default=None, ge=1)
-    guide_slug: str | None = Field(default=None, max_length=80)
-    guide_name_hu: str | None = Field(default=None, max_length=120)
-    warnings: list[str] = Field(default_factory=list)
-    recommendations: list[LashmapTemplateRecommendationOption] = Field(default_factory=list)
-    source_pages: list["EyeShapeGuideSourcePage"] = Field(default_factory=list)
-    linked_knowledge_items: list["EyeShapeGuideLinkedKnowledgeItem"] = Field(
-        default_factory=list
-    )
-    requires_caution: bool = False
-    fallback_reason: str | None = Field(default=None, max_length=500)
-
-
 class EyePhotoValidationSummary(BaseModel):
     workspace_id: int = Field(ge=1)
     total_analyses: int = Field(ge=0)
@@ -882,33 +827,6 @@ class Lashmap(BaseModel):
     left_zones: list[LashmapZone] | None = None
     source_template_id: int | None = None
     source_analysis_id: int | None = None
-
-
-class LashmapTemplate(BaseModel):
-    id: int
-    name: str
-    styling_type: StylingType
-    eye_shape_type: EyeShapeType
-    eye_distance_type: EyeDistanceType
-    description: str
-    rationale: str
-    map_notes: str | None = None
-    is_builtin: bool = True
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    zones: list[LashmapZone] = Field(default_factory=list)
-    is_asymmetric: bool = False
-    left_zones: list[LashmapZone] | None = None
-    recommendation_tags: list[str] = Field(default_factory=list)
-    caution_tags: list[str] = Field(default_factory=list)
-    avoid_tags: list[str] = Field(default_factory=list)
-
-
-class LashmapTemplateUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=180)
-    description: str | None = Field(default=None, min_length=1, max_length=1000)
-    rationale: str | None = Field(default=None, min_length=1, max_length=1600)
-    map_notes: str | None = Field(default=None, max_length=1200)
-    zones: list[LashmapZone] | None = Field(default=None, min_length=1)
 
 
 class KnowledgeItem(BaseModel):
